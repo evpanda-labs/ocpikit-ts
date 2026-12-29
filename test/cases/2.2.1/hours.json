@@ -1,0 +1,46 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "Hours",
+  "cases": [
+    {
+      "name": "open around the clock",
+      "input": {"twentyfourseven": true},
+      "issues": []
+    },
+    {
+      "name": "open around the clock, with no regular hours in the list",
+      "input": {"twentyfourseven": true, "regular_hours": []},
+      "issues": []
+    },
+    {
+      "name": "open on some days",
+      "input": {"twentyfourseven": false, "regular_hours": [{"weekday": 1, "period_begin": "08:00", "period_end": "20:00"}]},
+      "issues": []
+    },
+    {
+      "name": "regular hours are only for a place that is not open around the clock",
+      "input": {"twentyfourseven": true, "regular_hours": [{"weekday": 1, "period_begin": "08:00", "period_end": "20:00"}]},
+      "issues": [{"path": "regular_hours", "rule": "hours_not_needed"}]
+    },
+    {
+      "name": "a place that is not open around the clock needs regular hours",
+      "input": {"twentyfourseven": false},
+      "issues": [{"path": "regular_hours", "rule": "hours_missing"}]
+    },
+    {
+      "name": "an empty list is no regular hours",
+      "input": {"twentyfourseven": false, "regular_hours": []},
+      "issues": [{"path": "regular_hours", "rule": "hours_missing"}]
+    },
+    {
+      "name": "a period ends after it begins",
+      "input": {"twentyfourseven": false, "regular_hours": [{"weekday": 1, "period_begin": "08:00", "period_end": "20:00"}, {"weekday": 2, "period_begin": "20:00", "period_end": "08:00"}, {"weekday": 3, "period_begin": "08:00", "period_end": "08:00"}]},
+      "issues": [{"path": "regular_hours[1].period_end", "rule": "end_before_start"}, {"path": "regular_hours[2].period_end", "rule": "end_before_start"}]
+    },
+    {
+      "name": "an object's logic waits for its own fields and those inside it, not for another object's",
+      "input": {"twentyfourseven": true, "regular_hours": [{"weekday": 2, "period_begin": "20:00", "period_end": "08:00"}, {"weekday": 9, "period_begin": "20:00", "period_end": "08:00"}]},
+      "issues": [{"path": "regular_hours[0].period_end", "rule": "end_before_start"}, {"path": "regular_hours[1].weekday", "rule": "maximum"}]
+    }
+  ]
+}

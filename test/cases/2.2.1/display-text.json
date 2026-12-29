@@ -1,0 +1,16 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "DisplayText",
+  "cases": [
+    {
+      "name": "a language in its list",
+      "input": {"language": "en", "text": "Entrance at the back"},
+      "issues": []
+    },
+    {
+      "name": "a language that is not an ISO 639-1 code",
+      "input": {"language": "xx", "text": "Entrance at the back"},
+      "issues": [{"path": "language", "rule": "unknown_code"}]
+    }
+  ]
+}

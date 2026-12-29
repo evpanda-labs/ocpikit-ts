@@ -1,0 +1,23 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "Price",
+  "cases": [
+    {
+      "name": "a price with two taxes",
+      "input": {"before_taxes": 10.0000, "taxes": [{"name": "CGST", "percentage": 9, "amount": 0.9000}, {"name": "SGST", "percentage": 9, "amount": 0.9000}]},
+      "issues": []
+    },
+    {
+      "name": "a tax without its amount, inside a list",
+      "input": {"before_taxes": 10.0000, "taxes": [{"name": "GST", "percentage": 18}]},
+      "issues": [{"path": "taxes[0].amount", "rule": "required"}]
+    },
+    {
+      "name": "the 2.2.1 fields, which 2.3.0 does not define",
+      "input": {"excl_vat": 10.00, "incl_vat": 12.10},
+      "issues": [
+        {"path": "before_taxes", "rule": "required"}
+      ]
+    }
+  ]
+}

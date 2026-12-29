@@ -1,0 +1,267 @@
+# ocpikit
+
+> The open-source TypeScript framework for OCPI.
+
+ocpikit is for eMSPs, CPOs, and CMSs that host several CPOs. A client sends requests to other companies by their codes, and a server runs your handlers. ocpikit provides the OCPI endpoints, sends the requests and performs the registration (the credentials handshake), with typed objects, validation against the specification, and exact numbers. It requires Node.js 22 or later, and is an ES module (`require` loads it from Node.js 22.12).
+
+OCPI (Open Charge Point Interface) is the protocol that EV charging platforms use to exchange charging stations, prices, driver tokens, sessions and billing records. Each platform runs a REST server and sends requests to the servers of its partners. This is ocpikit for TypeScript (`npm install @evpanda/ocpikit`), not the Rust crate `ocpi-kit`.
+
+The essentials are below. The lists of links after them name the page with the details.
+
+### The shape of a program
+
+```ts
+import { createServer } from "node:http";
+import type { OcpiConfig, Party, v221 } from "@evpanda/ocpikit";
+import { createOcpiClient, createOcpiServer, memoryPlatformRegistry, OcpiError } from "@evpanda/ocpikit";
+import { toNodeHandler } from "@evpanda/ocpikit/node";
+
+const received = new Map<string, v221.CDR>();
+const key = (cpo: Pick<Party, "country_code" | "party_id"> | undefined, id: string) => `${cpo?.country_code}/${cpo?.party_id}/${id}`.toUpperCase(); // the id of a CDR is unique only within its CPO
+
+// One handler for each module side that you serve: a plain object, typed by its interface.
+const cdrs: v221.CDRsReceiver = {
+  postCdr(_req, cdr) {
+    received.set(key(cdr, cdr.id), cdr);
+  },
+  getCdr(req) {
+    const cdr = received.get(key(req.fromParty, req.params.cdr_id));
+    if (!cdr) throw OcpiError.notFound();
+    return cdr;
+  },
+};
+
+// The settings that the server and the client have in common.
+const config: OcpiConfig<"2.2.1"> = {
+  ocpiVersion: "2.2.1",
+  identities: [{ country_code: "IN", party_id: "VLT", role: "EMSP", business_details: { name: "Volt Mobility" } }],
+  registry: memoryPlatformRegistry(), // use a PlatformRegistry on your database in production
+};
+const server = createOcpiServer({
+  ...config,
+  baseUrl: "https://emsp.example.com/ocpi",
+  handlers: { cdrs: { receiver: cdrs } },
+});
+createServer(toNodeHandler(server)).listen(8080);
+
+// Register with the partner's invite, then send requests to its party.
+await server.acceptInvite({ versionsUrl: "https://cpo.example.com/ocpi/versions", token: "token-from-the-cpo" });
+const client = createOcpiClient(config);
+const acme = client.party({ country_code: "IN", party_id: "ACM" });
+let next: string | undefined;
+do {
+  const { items, page } = await acme.locations.listLocations({ next });
+  for (const location of items) console.log(location.id);
+  next = page.next;
+} while (next);
+```
+
+### The client, the server and their configuration
+
+- There are two objects. `createOcpiServer(config)` receives requests from partners and registers them. `createOcpiClient(config)` sends requests to partners. Neither takes the other: each has its own settings, middleware, hooks and event listeners. There is no settings file.
+- Give both the same `ocpiVersion`, `identities` and `registry`. The server saves each connection in the registry, and the client reads it from there. Define the common settings once, with the type `OcpiConfig<"2.2.1">`, and add the settings of each object: `createOcpiServer({ ...config, baseUrl, handlers })`, `createOcpiClient({ ...config, middleware })`. Create one server and one client for each program.
+- A program that only receives requests, including registration, needs no client. A program that sends requests needs both. A background job can use a client alone, after a server has registered the partner.
+- Settings of both. Required: `ocpiVersion`, `identities`, `registry`. Defaults: `validators: {}`, `timeoutMs: 30000`, `retry: { attempts: 3, delayMs: 1000 }`, `maxBodyBytes: 10485760`, `httpsOnly: true`, `logging: true`.
+- Settings of the server. Required: `baseUrl`. Defaults: `handlers: {}`, `authentication` with the registry's `getPlatformByToken`, `middleware: []`, `beforeHandle: []`, `afterHandle: []`, `blockInvalidRequests: true`, `blockInvalidResponses: true`, `maxPageSize: 100`.
+- Settings of the client: `middleware: []`, `beforeCall: []`, `afterCall: []`, `blockInvalidRequests: true`.
+- The server's `timeoutMs`, `retry` and `httpsOnly` apply to the requests that the server sends itself: during registration, and to read the parties behind a hub. On `http://localhost`, set `httpsOnly: false` on both objects.
+- The server handles `{baseUrl}/versions`, `{baseUrl}/{version}` and `{baseUrl}/{version}/{module}`, such as `/ocpi/2.2.1/locations`.
+- `retry` applies only to `GET` requests. If another request receives no response, the call throws, and your code decides whether to send it again.
+- `blockInvalidRequests: true` on the server refuses a request with an invalid object, with OCPI status 2001 and HTTP 200. With `false`, your handler receives the object, and its issues in `req.issues`.
+- `blockInvalidResponses: true`: if a handler returns an invalid object, it is not sent, and the partner receives OCPI status 3000. `blockInvalidRequests: true` on the client: a call with an invalid object throws `invalid_object`, and nothing is sent.
+- There is no setting for the responses that you receive: the call returns them unchanged, also if they are invalid. `v221.validate("Location", location)` lists the issues, and so does the `object.flagged` event.
+- `maxPageSize` is the most objects on a page of the lists that you serve, and the page size if a partner sends no `limit`. To read a list with smaller pages, pass `limit` to the call.
+- `httpsOnly: true`: requests go only to HTTPS URLs on public addresses, and redirects are not followed. Set it to `false` for local development on `http://localhost`.
+- `logging: true` writes one line with `console.info` for every request that you receive or send: `ocpikit: received PUT /ocpi/2.2.1/tokens/IN/VLT/T1, answered 200` or `ocpikit: sent GET https://cpo.example.com/ocpi/2.2.1/locations, got 200` (`no answer` if there was no response). `false` writes no lines. A function receives each line as a `LogLine`, with `direction` (`incoming` or `outgoing`) and the HTTP status in `httpStatus`.
+- Both objects check their configuration when they are created. A missing required setting (all are named), an unknown setting, or a value with the wrong type or outside its limits throws an `OcpikitError` with the code `invalid_config`. Let it stop the program at startup.
+- `ocpiVersion` is `"2.2.1"` or `"2.3.0"`, the same for the client and the server. For partners on the other version, create a second client and server with their own `baseUrl` and registry.
+- A program usually exports `party` from the client, and `createInvite` and `acceptInvite` from the server: `export const { party } = client;`. They work without their object.
+- Keep the server and the client in separate files, so that a handler can import the client without importing the server.
+
+### Handlers
+
+- OCPI has configuration modules (Versions, Credentials, Hub Client Info) and functional modules (all others, such as Locations, Sessions and CDRs). ocpikit implements the configuration modules: it serves them, performs registration both ways, and saves the parties a hub reports. You implement only the functional modules, with handlers. Versions and Credentials take no handler: register through `createInvite`, `acceptInvite`, `updateCredentials` and `unregister`. A Hub Client Info receiver handler is optional, and ocpikit calls it after it has saved the parties. Authentication can be replaced with your own function.
+- Implement one handler for each functional module side that you serve, with its interface as the type: `const locations: v221.LocationsReceiver = { putLocation(req, location) { ... }, ... }`, with `import type { v221 } from "@evpanda/ocpikit"`.
+- A company that is both a CPO and an eMSP can set both sides of a module: `{ locations: { sender, receiver } }`. The role of the calling party and the owner in the URL determine the side of a request.
+- Implement every method that the specification requires.
+- Implement an optional method (the five commands of the Commands receiver, `putChargingPreferences`, `authorizeToken`), or set it to `notImplemented`, imported from `@evpanda/ocpikit`. Never leave it out.
+- Implement both `sendStartSession` and `sendStopSession`, or set both to `notImplemented`. The same applies to `sendReserveNow` and `sendCancelReservation`. TypeScript and `createOcpiServer` refuse anything else.
+- A partner that calls a `notImplemented` command receives `NOT_SUPPORTED`. For charging preferences it receives HTTP 404 with OCPI status 2001, and for `authorizeToken` HTTP 501 with OCPI status 2000.
+- `authorizeToken(req, references)` returns `{ allowed, token, location }`, where `allowed` is `ALLOWED`, `BLOCKED`, `EXPIRED`, `NO_CREDIT` or `NOT_ALLOWED`. Throw `OcpiError.notFound()` only for an unknown token. `references` can be undefined, and so can `req.query.type`, which then means `RFID`.
+- Method names follow one pattern: the HTTP method and the object (`putLocation`, `patchEvse`, `postCdr`); `list` and the objects for a paginated `GET` (`listLocations`); `send` and the command for the Commands receiver (`sendStartSession`); the action and the object for a `POST` that performs an action (`activateTerminal`, `authorizeToken`). Results sent to a `response_url` are `postCommandResult` and `postChargingProfileResult`.
+- `req.params` and `req.query` use OCPI's names. Both are validated, and the codes in `req.params` are in upper case.
+- Sides: a CPO implements the sender of `locations`, `tariffs`, `sessions` and `cdrs`, and the receiver of `tokens`, `commands` and `chargingprofiles`. An eMSP implements the other side of each. In 2.3.0, a CPO also implements the sender of `bookings` and the receiver of `payments`.
+- `listLocations` and the other lists: `date_from` is inclusive and `date_to` is exclusive, both on `last_updated`. Use a stable order across pages, such as `last_updated` and then the id.
+- A `PATCH` can arrive late: ignore it if its `last_updated` is older than that of the stored object.
+- A list method returns one page and the total number: `{ items, total }`. With several identities, filter by `req.toParty`. A CPO also filters its sessions and CDRs by `req.fromParty`, so that each eMSP sees only its own.
+- An object of another identity than `req.toParty` is never sent: the partner receives OCPI status 3000, and the console shows the reason.
+- To return an OCPI error, throw `OcpiError.notFound()`, `OcpiError.invalid()`, `OcpiError.notEnoughInformation()` (each with an optional message) or `new OcpiError(ocpiStatus, message)`. The HTTP status is 200, unless a third argument sets another, from 400 to 599. `notFound` uses HTTP 404.
+- Return an object where OCPI requires one. Returning nothing results in OCPI status 3000.
+- `getCdr` has two URLs: `{module URL}/{cdr_id}`, which is the `Location` header of a CDR that you receive, and `{module URL}/{country_code}/{party_id}/{cdr_id}`. `req.params.country_code` and `req.params.party_id` are set only for the second, and must be those of one of the partner's parties. Find the CDR by them if they are set, and by `req.fromParty` otherwise. `postCdr` can receive the same CDR twice: keep the first, by the country code, party id and id in the CDR.
+
+### Identities, parties and the platform registry
+
+- A platform is always the partner's system. Yours is the server.
+- Two types describe every party: `Role` (`"CPO"`, `"EMSP"`, `"HUB"`, `"NAP"`, `"NSP"`, `"OTHER"`, `"SCSP"`) and `Party`, `{ country_code, party_id, role }` with optional `business_details`, `status` and `last_updated`. Where only a company is meant, a setting takes `{ country_code, party_id }`: the `identity` option, `platform.identity`, `req.fromParty` and the `toParty` option.
+- `identities` lists your own parties, one for each role: `{ country_code: "IN", party_id: "ACM", role: "CPO", business_details: { name: "Acme Charging" } }`. A company that is both is two entries with the same codes and the roles `CPO` and `EMSP`. Parties with the same codes are one company. A CMS lists one party for each CPO that it hosts.
+- `identities` is a list, or a function that returns one. ocpikit calls the function for every request and call, so it must be fast. Your identities are never stored. The role `HUB` is refused, because ocpikit does not act as a hub.
+- Each platform is connected to one company of yours, with its own tokens. An eMSP that works with two CPOs of one CMS has two connections.
+- If all your parties have the same codes, you never name the company. With several companies, or with a function, pass `{ identity: { country_code, party_id } }` to `createInvite`, `acceptInvite` and `party`, or they throw `missing_identity`.
+- A party of a partner is a country code, a party id and a role, which together are unique for each identity.
+- Modules have OCPI's ModuleIDs as names: `locations`, `cdrs`, `chargingprofiles`, `hubclientinfo`.
+- `registry` is a `PlatformRegistry` on your database, with two tables. Platforms, by `id`: `getPlatformById`, `getPlatformByToken`, `getPlatformByParty` (for one identity, ignoring `SUSPENDED` parties and platforms), `savePlatform`. The `incomingToken` of a platform is also unique, because `getPlatformByToken` finds the platform by it. The partner's parties, stored with the id of their platform: `listParties(platformId)`, `saveParties(platformId, parties)`. ocpikit always sets `status` and `last_updated` on the parties that it saves; a party without a `status` is not treated as `SUSPENDED`.
+- Both save methods insert a record, or replace the complete record. Nothing is ever deleted.
+- A missing platform can be `null` or `undefined`. `memoryPlatformRegistry()` is for development and tests.
+- Handlers, hooks, the identities function, the registry, `authentication` and listeners can return their result directly or as a promise. Middleware always returns a promise.
+
+### Serving
+
+- Node.js: `createServer(toNodeHandler(server))`, with `toNodeHandler` from `@evpanda/ocpikit/node`. Mount it before any JSON body parser.
+- Runtimes with web-standard `Request` and `Response`: `server.fetch(request)`.
+- Cloudflare Workers are not supported.
+
+### Registering with partners
+
+- An invite is a versions URL and a one-time token, which one company sends to the other outside OCPI.
+- `server.createInvite({ name?, identity? })` returns `{ platformId, versionsUrl, token }`, if the partner starts the registration. Send it the last two. `server.acceptInvite(invite, { name?, identity? })` registers with the partner's invite, and returns the platform. Your server must already run, because the partner sends requests to it during the registration.
+- ocpikit creates the id of a platform. `name` is a label for people.
+- ocpikit recognizes a hub from its credentials during registration, and sets `platform.hub`. A hub can act for parties that it does not list. You do not mark it.
+- ocpikit saves the parties behind a hub from its Hub Client Info, when the hub registers and on every update, without a handler. `server.syncParties(platformId)` reads them again. A party that is no longer in the complete list becomes `SUSPENDED`.
+- A platform is `PENDING` until its registration is complete. Its token can only read the versions and send credentials: other requests receive 401, and a `PUT` or `DELETE` of credentials receives 405.
+- It is `REGISTERED` after the registration, and `SUSPENDED` after either side unregisters, with its tokens removed and its parties `SUSPENDED`. A partner that registers again becomes a new platform, with a new invite.
+- `server.unregister(platformId)` also suspends the platform if the partner has already ended the connection and returns 401 or 405.
+- `server.updateCredentials(platformId)` renews the tokens, reads the partner's endpoints again, sends your identity again, and changes the platform to the server's `ocpiVersion`. Call it for every platform after you add a module or change `baseUrl` or an identity, and once a month for new tokens.
+- If every call receives HTTP 401, the partner no longer knows you: call `server.unregister(platformId)`, then send a new invite.
+- For each identity, a party is on one platform. A partner with a party that another platform already has cannot register (`party_taken`). Behind a hub, only that party is skipped. A party on a `SUSPENDED` platform can register again.
+- Your code never receives a token: `req.platform`, `req.headers`, `call.headers`, events, errors, log lines and the platforms that these methods return contain none. To change a platform, read it from your registry, never from `req.platform`.
+
+### Sending requests
+
+- `client.party({ country_code, party_id, role? }).<module>.<operation>(...)`, such as `party(emsp).cdrs.postCdr(cdr)`. ocpikit finds the platform, its URL and its token (`outgoingToken`) in the registry, also behind a hub.
+- The role is optional. Without it, ocpikit looks for the party in the roles that the operation goes to (those on that side of the module, `OTHER`, and `HUB` for a hub itself), with one registry query for each, at the same time. Give the role if the codes are on two platforms in those roles, or for a `GET` on both sides of a module to a company in both roles: otherwise the call throws `missing_party`.
+- Arguments: the parameters in one object (path and query together), then the body, then the options. A `put` call takes only its object and reads the ids from it: `tokens.putToken(token)`. `putEvse` and `putConnector` also take the ids that the object does not contain: `locations.putEvse({ location_id }, evse)`. A `patch` call takes the ids and the fields: `locations.patchEvse({ location_id, evse_uid }, { status, last_updated })`.
+- Options of every call, all optional: `correlationId`, `toParty`, `signal`, `timeoutMs`.
+- A call returns the OCPI object from `data`. A command result `REJECTED` and a token `BLOCKED` are normal results, and do not throw.
+- A call does not name the side of the module: the operation determines it. For a `GET` that exists on both sides (`getLocation`, `getEvse`, `getConnector`; in 2.3.0 also `getBookingLocation`, `getCalendar`, `getTerminal`, `getFinancialAdviceConfirmation`), the role of the party determines the side: the CPO's own location, or the eMSP's copy. Without a role, ocpikit uses the role that it finds the party in.
+- ocpikit checks that the partner lists the endpoint (`no_endpoint`), not whether your role may call it.
+- Objects are validated before they are sent, and must belong to your identity (`foreign_party`).
+- A call throws a `PlatformError` if the partner returns an error or an object of another company, or does not respond. Without a response, `answered` is false, `httpStatus` is undefined, and `cause` contains the network error. `invalid_object` always concerns your own object, and nothing was sent.
+- Send a failed request again later if the `PlatformError` has `answered` false, `httpStatus` 401, 429 or 5xx, or `ocpiStatus` undefined or 3000 or more (a partner whose database is down returns OCPI status 3000 with HTTP 200). Also send it again for any other error except `invalid_object`, `invalid_param` and `foreign_party`. A request refused with OCPI status 2xxx is refused again every time. `docs/guides/send-requests.md` has this rule as the function `worthSendingAgain`. OCPI advises against queues for updates: use one for CDRs and for tokens that you blocked. Store a CDR before you send it, and send it until it is accepted or refused.
+- A CDR never changes after it was sent. Correct it with a credit CDR: its own id, `credit: true`, `credit_reference_id`, and a negative `total_cost`.
+- `cdrs.postCdr(cdr)` returns the URL of the CDR at the partner (its `Location` header, or undefined). `cdrs.getCdr(url)` takes that URL, not an id.
+- Commands and charging profiles that you send: set `response_url` to `server.responseUrl("commands", ref)`. The result reaches your sender handler with `req.params.ref`. It arrives only after a first result of `ACCEPTED`, within its `timeout`, in seconds.
+- Commands and charging profiles that you receive: store the `response_url`, `req.fromParty` and `req.correlationId`, and send the result later: `party(fromParty).commands.postCommandResult(responseUrl, result, { correlationId })`. Without a role, ocpikit finds the sender in the roles of that side, such as an `SCSP` for a charging profile. For a profile that you set, send every change to its sender with `chargingprofiles.putActiveChargingProfile`.
+- Call a party behind a hub by its own codes, as any other party. Call the hub itself by its own codes, with or without the role `HUB`: a list then contains the objects of all its parties, and a location, tariff or token that you send goes to every party. The `toParty` option names a party that is not in the registry.
+- Every call has its own `X-Request-ID`, and an `X-Correlation-ID`: the one from the option, the one of the request that you are handling, or a new one.
+
+### Reading lists
+
+- A list call returns one page: `{ items, page: { next, total, limit }, rejected }`. Repeat the call with `next: page.next` until it is undefined. An empty page can still have a `next`.
+- `next` is a plain string. You can store it to continue later. Pass it only to the same call, for the same party and identity.
+- `items` contains the objects unchanged, also if they are invalid. An object of a company that the partner does not represent is in `rejected` instead, with the rule `owner`. A call for one object throws a `PlatformError` for it.
+- To read only what changed, store the `date_to` of the last reading that reached the end of the list, and send it as the next `date_from`, minus one minute.
+- To reach every partner, loop over the `REGISTERED` rows of your own platforms table, and call `registry.listParties(platform.id)`. The registry has no method that lists platforms, because ocpikit never needs one.
+- Sessions are always requested with a `date_from`, as OCPI requires: `1970-01-01T00:00:00Z` if you set none.
+
+### Middleware and authentication
+
+- There are two separate lists: the server's `ServerMiddleware`, `(req, next)`, around every request that you receive, and the client's `ClientMiddleware`, `(call, next)`, around every call. They run in the order of the list.
+- Call `next()` once, and return the response: `{ httpStatus, ocpiStatus, message, headers, data }`. To refuse a request, throw an `OcpiError`.
+- On the server, `next()` never rejects, also if the request is refused or fails. On the client, it also resolves with an error response, and throws only if there was no response.
+- Set a header on a call with `call.headers.set(...)`. Pass a value to a handler in `req.values`, a `Map`.
+- The order of a request is fixed: logging, authentication, the checks of the parties, your middleware, the body and the query read and validated, `beforeHandle`, the handler, `afterHandle`, the result validated. For a call: the object validated, `beforeCall`, logging, your middleware, the request, the response validated, `afterCall`. ocpikit sets the request ids, the correlation ids and the routing headers.
+- `req.fromParty` and `req.toParty` are set also if the headers are missing. `req.fromParty` is undefined if a platform with several parties does not name one.
+- `authentication({ token, headers })` replaces the token lookup, and returns the id of the platform or undefined (401). It must also accept the tokens of invites, for example with `registry.getPlatformByToken(token)`. Authentication cannot be turned off.
+- The requests that a server sends itself, during registration or to read the parties behind a hub, are logged, but run no middleware and no hooks.
+
+### Hooks
+
+- Hooks run directly before and after your code, after validation: `beforeHandle` and `afterHandle` on the server, around a handler, and `beforeCall` and `afterCall` on the client, around a call. Each is a list that runs in order, and ocpikit waits for each hook. If a hook throws, the following hooks do not run.
+- Where a check belongs: a check of one object alone goes in `validators`; a check that needs a database or the request goes in `beforeHandle`; code that must also see refused requests, or set a header on a call, goes in middleware.
+- `beforeHandle: [v221.only("postCdr", async (req) => { if (!(await db.tokens.has(req.body.cdr_token.uid))) throw new OcpiError(2004, "cdr_token: no such token"); })]`: an `OcpiError` refuses the request, any other error results in OCPI status 3000, and the handler is not called. `req` is what the handler receives, with the object in `req.body`: do not change it. Pass values to the handler in `req.values`.
+- `afterHandle` runs only if the handler succeeded, so an audit log of every response belongs in middleware. `req.response` is `{ httpStatus, ocpiStatus, message, headers, data }`: assign another object to `data`, or set a header, and it is validated and sent. Removing objects from a list there changes neither its total nor its next page: do that in the handler.
+- `beforeCall`: if it throws, the call stops, and nothing is sent. `afterCall` runs only if the call succeeded, with `call.response`. An error response is a `PlatformError` in your code, and runs no hook. Both hooks can only read the call. If an `afterCall` hook throws, the call throws, although the partner has accepted the request: catch errors in the hook.
+- `v221.only(names, hook)` limits a server hook, and `v221.onlyCalls(names, hook)` a client hook, to a module (`"cdrs"`), an operation (`"postCdr"`) or a list of them, and sets the type of `body`. Without them, a hook runs for every operation. `v230` has its own two. An unknown name, or a module that ocpikit implements itself (`credentials`), throws `invalid_config`.
+- A hook in a separate constant, or inside a spread, needs its type: `v221.BeforeHandle`, `v221.AfterHandle`, `v221.BeforeCall` or `v221.AfterCall`, as in `const invoice: v221.AfterHandle = v221.only("postCdr", (req) => { ... })`.
+- A hook returns nothing, and TypeScript refuses a hook that returns a value: put braces around a single line that calls a database.
+- Hooks do not run for Versions, Credentials, a `notImplemented` method, or the requests that a server sends itself.
+
+### Your own validation rules
+
+- `validators` contains your rules by object and rule name, in addition to the built-in rules: `{ CDR: { my_rule: (cdr) => Issue.of("total_cost", "is too high") }, Tariff: { end_before_start: false } }`. Its type is `v221.Validators`.
+- A function receives the complete object with its type, and returns an `Issue` (`Issue.of(path, message)`, imported from `@evpanda/ocpikit`), a list of issues, or undefined. It is synchronous and never throws. A rule that needs a database belongs in a `beforeHandle` hook.
+- `false` turns a built-in rule off.
+- There are no warnings: an object with an issue is invalid. An object has at most 100 issues.
+
+### Events
+
+- `on(type, listener)` or `on("*", listener)`, on the server and on the client. Each has its own listeners. The server emits the events of the requests that you receive, of registrations and of its own requests. The client emits `object.flagged` and `call.retried` for the calls that you make. Listeners can only observe, and receive a copy of the event.
+- There is no event for each request: use middleware to see every request and its response.
+- A request that is refused before its handler, by ocpikit, your middleware or a `beforeHandle` hook, causes a `request.refused` event. An `OcpiError` that your handler or an `afterHandle` hook throws causes no event: middleware receives it as the result of `next()`.
+- Each problem has its own event: `request.refused`, `handler.failed`, `handshake.failed`, `party.refused` and `object.flagged`.
+
+### Types and errors
+
+- `Decimal` keeps OCPI's numbers exact: `Decimal.of("18.000")`. Compare values with `toNumber()`, and calculate amounts from `toString()` with a decimal library. `DateTime`, `CiString` and `UrlString` are strings at runtime and separate types in TypeScript, so a plain string does not compile where one is required: write `CiString.of("LOC1")`, `DateTime.now()`, `UrlString.of(url)`. The ids in a call are plain strings, and `date_from` and `date_to` are `DateTime` values.
+- Enums are string unions: `"IEC_62196_T2"`, not a constant. Country and currency codes are unions too: in an object that you spread into another, write `country_code: "IN" as const`.
+- The fields of every OCPI object and the values of every enum are in the types: `node_modules/@evpanda/ocpikit/dist/gen/v221/types.d.ts` and `dist/gen/v230/types.d.ts`. The handler interfaces, and with them the parameters of every call, are in `dist/v221.d.ts` and `dist/v230.d.ts`.
+- In a `PATCH` handler, `v221.patch("Session", current, fields)` returns the object after the `PATCH`, by OCPI's rules: fields replace, and the `charging_periods` of a Session are added. `v221.withEvse(location, evse)` and `v221.withConnector(evse, connector)` replace or add an EVSE or a connector, and move the parent's `last_updated` forward, never back. `v230.withCalendar(bookingLocation, calendar)` does the same for a calendar. None of them validates or stores. They are functions, as `v221.validate` and `v221.decode` are, so import `v221` as a value: `import { v221 } from "@evpanda/ocpikit"`, not `import type`.
+- `JSON.stringify` writes an object with exact numbers, because a `Decimal` writes its own text, and `v221.decode` reads it back. `JSON.parse` rounds numbers. Store objects in a database as JSON text: `structuredClone` and the MongoDB driver do not keep a `Decimal`.
+- `null` in an optional field counts as a missing field. In a `PATCH`, it clears the field: the handler receives `null`, and `v221.patch` removes the field.
+- Every error is an `OcpikitError` with a `code`. Its two subclasses are `OcpiError`, which your handler, server hooks and server middleware throw, and `PlatformError`, an error from a partner. An invalid object of yours has the code `invalid_object`, with `err.issues`. An invalid setting has the code `invalid_config`.
+- A mistake in your code throws a standard JavaScript error: `Decimal.of("x")` and an invalid HTTP status in `OcpiError` throw a `RangeError`, and an unknown object name throws an `Error`.
+- ocpikit's own names use camelCase. A field with the id of a platform is `platformId` (`req.platform` is the complete platform), durations end in `Ms`, and errors and responses have OCPI's status code in `ocpiStatus`, next to `httpStatus`.
+- Requests to partners use the global `fetch`: replace it in tests.
+
+## Getting started
+
+- [README](README.md): What ocpikit is, how to install it, a short example, and where to read on
+- [Documentation index](docs/README.md): Every page, in reading order
+- [Introduction](docs/introduction.md): What ocpikit is, how it works and what you provide
+- [Installation](docs/installation.md): Requirements, installation and import paths
+- [Quickstart](docs/quickstart.md): Run a CPO and an eMSP on your machine, and see the steps to build your own
+
+## Concepts
+
+- [OCPI overview](docs/concepts/ocpi-overview.md): Roles, modules, a typical charging session, and the message format
+- [Architecture and scope](docs/concepts/architecture.md): Where ocpikit sits in your stack, what it handles and what it does not
+- [Platforms, parties and identities](docs/concepts/platforms-and-parties.md): How ocpikit models companies, connections, registration and hubs
+- [Request lifecycle](docs/concepts/request-lifecycle.md): Every step of a request, with authentication and validation
+
+## Guides
+
+- [Configure the client and server](docs/guides/configure.md): What each one does, and how to create, start and use them
+- [Implement the platform registry](docs/guides/platform-registry.md): What the registry is for, how the server, the client and authentication use it, and how to implement it
+- [Implement handlers](docs/guides/handlers.md): What a handler is, the interface of each module, what ocpikit does around it and what you do, with examples
+- [Send requests](docs/guides/send-requests.md): When to call a partner, the methods of each role, what ocpikit does around a call and what you do, lists, errors and examples
+- [Register with a partner](docs/guides/registration.md): How registration works, create or accept an invite, what ocpikit does and what you do, events, failures, renewal, ending a connection, and hubs
+- [Create and validate objects](docs/guides/objects.md): Create objects and exact numbers, what is validated and when, your own rules, updates and storage
+- [Send and receive commands](docs/guides/commands.md): Send a command as an eMSP, receive one as a CPO, the response and the later result, and charging profiles
+- [Add middleware and hooks](docs/guides/middleware.md): Run your own code around requests and calls, and replace the logger or the authentication
+- [Production checklist](docs/guides/production.md): What to check before you go live, events to monitor, correlation ids, and testing handlers without a network
+
+## API reference
+
+- [Modules and methods](docs/reference/methods.md): The method name for every OCPI operation
+- [Configuration options](docs/reference/configuration.md): Every setting of `createOcpiClient` and `createOcpiServer`
+- [Client API](docs/reference/client.md): Every call, with its arguments, result and errors
+- [Server API](docs/reference/server.md): Every method of the server
+- [Request and handler types](docs/reference/request.md): The types of handlers, middleware, hooks, authentication and logging
+- [Platform registry interface](docs/reference/platform-registry.md): The six methods, and the fields of a platform and a party
+- [Types](docs/reference/types.md): OCPI types, and everything you can import
+- [OCPI 2.2.1 modules](docs/reference/modules-2.2.1.md): Every handler interface and operation of OCPI 2.2.1
+- [OCPI 2.3.0 modules](docs/reference/modules-2.3.0.md): Every handler interface and operation of OCPI 2.3.0
+- [Validation rules](docs/reference/validation.md): Every built-in rule, and the format of an issue
+- [Events](docs/reference/events.md): Every event and its fields
+- [Errors and error codes](docs/reference/errors.md): Every error class and code
+- [Troubleshooting](docs/troubleshooting.md): Common errors, their causes and solutions
+
+## Examples
+
+- [Examples](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/README.md): two whole apps that run against each other, a CPO on SQLite and an eMSP on MongoDB, each with its client and server, platform registry, one handler file for each module, pushes and command line tools
+- [The quickstart's CPO](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/quickstart/cpo.ts) and [its eMSP](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/quickstart/emsp.ts): one file each, with no database
+
+## Design
+
+- [The framework's design](https://github.com/evpanda-labs/ocpikit-ts/blob/master/design/framework.md): the design every ocpikit language shares
+- [OCPI as OpenAPI](https://github.com/evpanda-labs/ocpikit-ts/blob/master/design/openapi.md): how OCPI is described and the types generated

@@ -1,0 +1,21 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "StartSession",
+  "cases": [
+    {
+      "name": "at a Location",
+      "input": {"response_url": "https://emsp.example.com/r/1", "token": {"country_code": "NL", "party_id": "EMS", "uid": "T1", "type": "RFID", "contract_id": "NL-EMS-C1", "issuer": "EMS", "valid": true, "whitelist": "ALWAYS", "last_updated": "2026-12-21T10:00:00Z"}, "location_id": "L1"},
+      "issues": []
+    },
+    {
+      "name": "at a connector of an EVSE",
+      "input": {"response_url": "https://emsp.example.com/r/1", "token": {"country_code": "NL", "party_id": "EMS", "uid": "T1", "type": "RFID", "contract_id": "NL-EMS-C1", "issuer": "EMS", "valid": true, "whitelist": "ALWAYS", "last_updated": "2026-12-21T10:00:00Z"}, "location_id": "L1", "evse_uid": "E1", "connector_id": "1"},
+      "issues": []
+    },
+    {
+      "name": "a connector is one of an EVSE",
+      "input": {"response_url": "https://emsp.example.com/r/1", "token": {"country_code": "NL", "party_id": "EMS", "uid": "T1", "type": "RFID", "contract_id": "NL-EMS-C1", "issuer": "EMS", "valid": true, "whitelist": "ALWAYS", "last_updated": "2026-12-21T10:00:00Z"}, "location_id": "L1", "connector_id": "1"},
+      "issues": [{"path": "evse_uid", "rule": "evse_missing"}]
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "Connector",
+  "cases": [
+    {
+      "name": "a valid connector",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "tariff_ids": ["11"], "last_updated": "2015-03-16T10:10:02Z"},
+      "issues": []
+    },
+    {
+      "name": "a timestamp without Z and with fractional seconds is UTC",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02.123"},
+      "issues": []
+    },
+    {
+      "name": "required fields missing",
+      "input": {"standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16},
+      "issues": [
+        {"path": "id", "rule": "required"},
+        {"path": "last_updated", "rule": "required"}
+      ]
+    },
+    {
+      "name": "an id longer than CiString(36)",
+      "input": {"id": "0123456789012345678901234567890123456", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z"},
+      "issues": [{"path": "id", "rule": "max_length"}]
+    },
+    {
+      "name": "a CiString with a character outside printable ASCII",
+      "input": {"id": "Ü1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z"},
+      "issues": [{"path": "id", "rule": "charset"}]
+    },
+    {
+      "name": "a value a closed enum does not list",
+      "input": {"id": "1", "standard": "SAE_J3400", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z"},
+      "issues": [{"path": "standard", "rule": "enum"}]
+    },
+    {
+      "name": "a field 2.2.1 does not define",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z", "x_custom": true},
+      "issues": []
+    },
+    {
+      "name": "a timestamp with an offset is not UTC",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02+00:00"},
+      "issues": [{"path": "last_updated", "rule": "format"}]
+    },
+    {
+      "name": "a timestamp that is not a real date",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-13-16T10:10:02Z"},
+      "issues": [{"path": "last_updated", "rule": "format"}]
+    },
+    {
+      "name": "a timestamp in year 0001, which some platforms write for a time never set, is a real date",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "0001-01-01T00:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "a timestamp in year 0099 on a day that month does not have",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "0099-02-29T23:59:59Z"},
+      "issues": [{"path": "last_updated", "rule": "format"}]
+    },
+    {
+      "name": "a leap second, which RFC 3339 has and no Date can hold",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2016-12-31T23:59:60Z"},
+      "issues": [{"path": "last_updated", "rule": "format"}]
+    },
+    {
+      "name": "integers sent as a string and with a fraction",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": "220", "max_amperage": 16.5, "last_updated": "2015-03-16T10:10:02Z"},
+      "issues": [
+        {"path": "max_amperage", "rule": "type"},
+        {"path": "max_voltage", "rule": "type"}
+      ]
+    },
+    {
+      "name": "a list item longer than CiString(36)",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z", "tariff_ids": ["11", "0123456789012345678901234567890123456"]},
+      "issues": [{"path": "tariff_ids[1]", "rule": "max_length"}]
+    },
+    {
+      "name": "a URL that is not a URL",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z", "terms_and_conditions": "not a url"},
+      "issues": [{"path": "terms_and_conditions", "rule": "format"}]
+    },
+    {
+      "name": "a URL with a space in it, which a URI may not have",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z", "terms_and_conditions": "https://example.com/terms and conditions"},
+      "issues": [{"path": "terms_and_conditions", "rule": "format"}]
+    },
+    {
+      "name": "a URI that is no web address is a URL to OCPI, which follows the URI specification",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z", "terms_and_conditions": "mailto:legal@example.com"},
+      "issues": []
+    },
+    {
+      "name": "a field that is null is one left out",
+      "input": {"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z", "max_electric_power": null, "tariff_ids": null, "terms_and_conditions": null, "x_custom": null},
+      "issues": []
+    },
+    {
+      "name": "a required field that is null is missing, and null is not a value in a list",
+      "input": {"id": "1", "standard": null, "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 220, "max_amperage": 16, "last_updated": "2015-03-16T10:10:02Z", "tariff_ids": ["11", null]},
+      "issues": [
+        {"path": "standard", "rule": "required"},
+        {"path": "tariff_ids[1]", "rule": "type"}
+      ]
+    }
+  ]
+}

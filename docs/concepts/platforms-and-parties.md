@@ -1,0 +1,157 @@
+# Platforms, parties and identities
+
+ocpikit describes every connection with three terms: your **identity**, the **platform** that you are connected to, and the **parties** on that platform. This page defines each one, and explains how they are connected.
+
+```text
+        YOUR SIDE                                    PARTNER SIDE
+
+  Identity  IN-ACM                               Platform  "Volt Mobility"
+    │                        one connection      status: REGISTERED
+    └── Party  IN-ACM  CPO <────────────────>    tokens, endpoints, version
+                                                   │
+                                                   └── Party  IN-VLT  EMSP
+```
+
+| Term | Definition | Where it comes from |
+|---|---|---|
+| Identity | A company you represent: your parties with the same codes | Your configuration |
+| Platform | A partner's OCPI system, and your connection to it | Registration. Saved in your platform registry |
+| Party | A company in one role: one of yours, or a partner's | Your configuration, or the partner's credentials or hub. A partner's are saved in your platform registry |
+
+## Identities
+
+An identity is a company that you represent in OCPI. You define it as your own [parties](#parties), one for each of its roles, each with a country code, a party id, the role and business details such as a name:
+
+```ts
+const identities: Party[] = [
+  {
+    country_code: "IN",
+    party_id: "ACM",
+    role: "CPO",
+    business_details: { name: "Acme Charging" },
+  },
+];
+```
+
+You define your identities in the [configuration](../guides/configure.md#define-your-identities), and ocpikit never stores them. Parties with the same codes are one company. Most applications have one company. Its roles determine which of your modules partners can access.
+
+### Supported setups
+
+| Your company | Identities | Connections |
+|---|---|---|
+| A CPO | One party, with the role `CPO` | One for each eMSP or hub |
+| An eMSP | One party, with the role `EMSP` | One for each CPO or hub |
+| A company that is both | Two parties with the same codes, with the roles `CPO` and `EMSP` | One for each partner, whatever its roles |
+| A charging management system (CMS) that hosts several CPOs | One party for each CPO | Separate connections for each CPO, each with its own tokens |
+
+One client and one server are enough for each of these setups. In a CMS, the token of a request determines which CPO the request is for. See [Host several CPOs](../guides/configure.md#host-several-cpos).
+
+## Platforms
+
+A [platform](../reference/platform-registry.md#platform) is a partner's OCPI system. In ocpikit, the word always refers to the partner's side, never to your own.
+
+ocpikit creates a platform when you invite a partner or accept its invite. A platform represents one connection between that partner and one of your identities. It stores:
+
+- the identity it is connected to;
+- its status;
+- one token for each direction;
+- the partner's versions URL, OCPI version and endpoints;
+- whether it is a hub.
+
+| Status | Meaning |
+|---|---|
+| `PENDING` | Registration has started but is not complete |
+| `REGISTERED` | Registration is complete, and both sides can send requests |
+| `SUSPENDED` | The connection has ended, or registration failed after your credentials were sent |
+
+A `SUSPENDED` platform has no tokens, and never becomes active again. If the partner registers again, ocpikit creates a new platform with a new id.
+
+## Parties
+
+A [party](../reference/platform-registry.md#party) is a company in one role. It is identified by a country code, a party id and a [role](../reference/platform-registry.md#role), for example `IN`, `VLT` and `EMSP`. A company that is both a CPO and an eMSP is two parties. Your identities and your partners' parties are the same type, `Party`.
+
+During registration, each side lists its parties in its credentials. ocpikit stores the partner's parties with the platform they belong to:
+
+```text
+ Regular platform                     Hub
+
+ Acme Charging                        Hub X
+   └── IN-ACM  CPO                      ├── NL-HBX  HUB    the hub itself
+                                        ├── IN-ZAP  CPO    behind the hub
+                                        └── IN-WAT  CPO    behind the hub
+```
+
+You send requests to a party, and ocpikit finds its platform:
+
+```ts
+const volt = client.party({ country_code: "IN", party_id: "VLT" });
+await volt.sessions.putSession(session);
+```
+
+Your data already contains these values. For example, the token of a session contains the codes of the eMSP, and a location contains the codes of its CPO. The role is optional: ocpikit looks for the party in the roles that the operation goes to, and asks for the role only if the codes alone are ambiguous. See [Select the partner](../guides/send-requests.md#select-the-partner).
+
+### Party status
+
+| Status | Meaning |
+|---|---|
+| `CONNECTED` | The party is available |
+| `OFFLINE` | The hub reports that the party is offline |
+| `PLANNED` | The hub reports that the party will be connected in the future |
+| `SUSPENDED` | The party is no longer available through this platform |
+
+OCPI defines these values for parties behind a hub. ocpikit uses them for every party. A party on a regular platform is either `CONNECTED` or `SUSPENDED`.
+
+## Registration
+
+Two platforms register with each other once. OCPI calls this the credentials handshake. Registration starts with an **invite**: a versions URL and a one-time token, which one company sends to the other outside OCPI, for example by email.
+
+```text
+  Inviting platform                          Accepting platform
+         │                                            │
+         │  1. Invite: versions URL and token A       │
+         │ ─────────────────────────────────────────> │
+         │  2. GET versions and endpoints, token A    │
+         │ <───────────────────────────────────────── │
+         │  3. POST credentials, with token B         │
+         │ <───────────────────────────────────────── │
+         │  4. Response, with token C                 │
+         │ ─────────────────────────────────────────> │
+         │                                            │
+  sends token B                              sends token C
+```
+
+Token A is valid only for registration. Afterwards, each side has its own token for its requests to the other. ocpikit stores them as the `incomingToken`, which the partner sends to you, and the `outgoingToken`, which you send to the partner.
+
+You can send the invite or accept one from the partner. [Register with a partner](../guides/registration.md) shows both.
+
+## Hubs
+
+A hub is a platform that forwards messages between many parties. You connect to it once, and can then reach every party behind it.
+
+ocpikit recognizes a hub during registration, stores the parties behind it, and applies the status updates that the hub sends. You send requests to a party behind a hub in the same way as to any other party, so your code does not depend on how a partner is connected. See [Connect through a hub](../guides/registration.md#connect-through-a-hub).
+
+## One platform for each party
+
+For each of your identities, a party belongs to one active platform, so a request always has exactly one destination. If a second platform lists the same party, ocpikit refuses it:
+
+| Situation | Result |
+|---|---|
+| A partner registers with a party that another platform already has | Registration is refused |
+| A hub reports a party that you are connected to directly | That party is skipped. The other parties of the hub are not affected |
+
+To move a party to another platform, [end its current connection](../guides/registration.md#end-a-connection) first. If the party is behind a hub, set only that party to `SUSPENDED` in your platform registry instead.
+
+## Mapping to OCPI terms
+
+OCPI has no name for some of these terms, and uses other names for the rest:
+
+| ocpikit | OCPI |
+|---|---|
+| Identity | Your parties with the same codes: the `CredentialsRole` objects you send |
+| Platform | A platform, together with the credentials exchanged with it |
+| Party | A `CredentialsRole`, or a `ClientInfo` object behind a hub |
+| `incomingToken`, `outgoingToken` | The `token` in each side's `Credentials` object |
+| Invite | `CREDENTIALS_TOKEN_A` and a versions URL |
+| Party status | `ConnectionStatus` |
+
+[Platform registry interface](../reference/platform-registry.md) lists every field of a platform and a party. [Implement the platform registry](../guides/platform-registry.md) shows how to store them.

@@ -1,0 +1,10 @@
+// Sessions, pushed: the eMSP that issued the token is sent the session when it
+// starts, and again whenever it changes.
+
+import type { v221 } from "@evpanda/ocpikit";
+import { party } from "../ocpi.ts";
+
+export async function pushSession(session: v221.Session, correlationId?: string): Promise<void> {
+  const { country_code, party_id } = session.cdr_token;
+  await party({ country_code, party_id }).sessions.putSession(session, { correlationId });
+}

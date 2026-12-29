@@ -1,0 +1,24 @@
+node_modules/
+dist/
+# Written from openapi/ by npm run generate, on npm install (prepare) and
+# before every pack or publish (prepack).
+src/gen/
+*.tgz
+coverage/
+
+# What the examples write when they are run by hand: the CPO's SQLite file,
+# and invites, which hold a token.
+examples/*/data/
+examples/quickstart/invite.json
+
+# This repository commits no lockfile: consumers resolve their own
+# dependencies.
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+
+# Local tool settings
+.claude/
+.idea/
+.vscode/
+.DS_Store

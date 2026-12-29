@@ -1,0 +1,21 @@
+name: Feature request
+description: A change or an addition to ocpikit.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you want to do with ocpikit, and why it is hard today. Name the OCPI module and version if it concerns one.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Your proposal
+      description: How it could work, for example as code that uses the new API.
+  - type: textarea
+    id: specification
+    attributes:
+      label: The specification
+      description: The section of OCPI that applies, if any.

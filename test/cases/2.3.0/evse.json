@@ -1,0 +1,36 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "EVSE",
+  "cases": [
+    {
+      "name": "an EVSE with two connectors",
+      "input": {"uid": "E1", "status": "AVAILABLE", "connectors": [{"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}, {"id": "2", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "the connectors of one EVSE have ids of their own, whatever the case of the letters",
+      "input": {"uid": "E1", "status": "AVAILABLE", "connectors": [{"id": "a", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}, {"id": "b", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}, {"id": "A", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": [{"path": "connectors[2].id", "rule": "repeated_connector"}]
+    },
+    {
+      "name": "an EVSE has at least one connector",
+      "input": {"uid": "E1", "status": "AVAILABLE", "connectors": [], "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": [{"path": "connectors", "rule": "min_items"}]
+    },
+    {
+      "name": "a planned status without an end",
+      "input": {"uid": "E1", "status": "AVAILABLE", "connectors": [{"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z", "status_schedule": [{"period_begin": "2026-12-21T10:00:00Z", "status": "INOPERATIVE"}]},
+      "issues": []
+    },
+    {
+      "name": "a planned status cannot end before it begins",
+      "input": {"uid": "E1", "status": "AVAILABLE", "connectors": [{"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z", "status_schedule": [{"period_begin": "2026-12-21T10:00:00Z", "period_end": "2026-12-20T10:00:00Z", "status": "INOPERATIVE"}]},
+      "issues": [{"path": "status_schedule[0].period_end", "rule": "end_before_start"}]
+    },
+    {
+      "name": "text in a list has no control characters either",
+      "input": {"uid": "E1", "status": "AVAILABLE", "connectors": [{"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}, {"id": "2", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z", "accepted_service_providers": ["Volt", "Volt\n"]},
+      "issues": [{"path": "accepted_service_providers[1]", "rule": "charset"}]
+    }
+  ]
+}

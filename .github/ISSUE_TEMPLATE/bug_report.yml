@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in ocpikit does not work as the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Report a security problem privately, as SECURITY.md describes, and not here.
+  - type: input
+    id: version
+    attributes:
+      label: ocpikit version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: ocpi
+    attributes:
+      label: OCPI version
+      options: ["2.2.1", "2.3.0"]
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      placeholder: "22.18.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what you expected
+      description: Include the error message, and the log line or event if there is one. Remove tokens and other secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The smallest code that shows it
+      render: ts
+    validations:
+      required: true

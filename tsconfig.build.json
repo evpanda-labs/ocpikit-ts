@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    // No source maps: the package ships no src/ for them to point to, and the
+    // emitted JavaScript is the source with its types removed.
+    "declaration": true
+  },
+  "include": ["src"]
+}

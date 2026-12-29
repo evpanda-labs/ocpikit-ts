@@ -1,0 +1,199 @@
+# Validation rules
+
+This page describes the format of an issue, every built-in validation rule, and how your own validators run. For an introduction, see [Validate objects](../guides/objects.md#validate-objects).
+
+## Issue
+
+```ts
+import type { Rule } from "@evpanda/ocpikit";
+
+interface Issue {
+  path: string;
+  rule: Rule;
+  message: string;
+}
+```
+
+Every problem in an object is an `Issue`, whether a built-in rule or your own validator found it. There are no warnings: an object with an issue is invalid.
+
+| Field | Type | Description |
+|---|---|---|
+| `path` | `string` | The location: `evses[0].connectors[1].id`, or `""` for the object itself |
+| `rule` | `Rule` | The name of the rule, from the tables below or your own |
+| `message` | `string` | The problem, as text that follows the path: `must have at most 36 characters` |
+
+The message is intended for people, and its wording can change. Use `rule` in your code. A message from ocpikit never contains the value.
+
+The issues of an object are sorted by `path`, and then by `rule`.
+
+### Issue.of
+
+```ts
+const issue: Issue = Issue.of("total_cost", "must not be negative");
+```
+
+Creates an issue for [your own validators](#your-own-validators), from a path and a message. Its `rule` is `""`, and ocpikit sets it to the name of the validator.
+
+### Rule
+
+The type of the `rule` of an issue: the name of every rule in the two tables below, which your editor suggests, or any other string for your own rules.
+
+## What is validated
+
+| Object | When | If it is invalid |
+|---|---|---|
+| The body of a request from a partner | Before your `beforeHandle` hooks and your handler | Refused, if the server's [`blockInvalidRequests`](configuration.md#blockinvalidrequests-server) is `true` |
+| The result of your handler | After your `afterHandle` hooks, before it is sent | Not sent, if the server's [`blockInvalidResponses`](configuration.md#blockinvalidresponses) is `true` |
+| The body of a call that you make | Before your `beforeCall` hooks, and before the request is sent | Not sent, if the client's [`blockInvalidRequests`](configuration.md#blockinvalidrequests-client) is `true`. The call throws |
+| The partner's response to a call, and each object of a list | Before the call returns it | [Returned unchanged](client.md#invalid-objects-in-a-response) |
+
+The three settings are `true` by default. In every case, an [`object.flagged`](events.md#objectflagged) event contains the issues. See [Invalid objects](../guides/objects.md#invalid-objects).
+
+## How an object is validated
+
+ocpikit validates the fields of an object one by one, against OCPI's definitions, and then its logic: the rules that involve several fields. Your own validators can add rules and replace built-in rules.
+
+- **Fields first.** Every object inside another object, and every item of a list, is validated separately.
+- **Logic second.** The logic of an object is checked only if its own fields, and those of the objects inside it, are valid, so that one mistake is not reported twice. An issue in one tariff of a CDR does not stop the logic check of the next tariff.
+- **Unknown fields.** A field that OCPI does not define is not an issue, because OCPI 2.3.0 does not allow a request to be refused for one. It is kept, and your handler receives it.
+- **`#NA`.** OCPI allows `#NA` for text that a platform cannot know. It is accepted in free text fields, such as the `evse_uid` of a CDR, and is an issue where a code or a fixed format is required, such as a country code or a currency.
+
+### The limit of 100 issues
+
+An object has at most 100 issues. Validation stops at this limit, including your own validators, so that a very large invalid body does not use your server's time and memory.
+
+A list of 100 issues can be incomplete. A shorter list is complete. Each object on a page has its own limit.
+
+## Field rules
+
+The rules for single fields, from OCPI's definitions.
+
+| Rule | Meaning |
+|---|---|
+| `required` | A required field is missing |
+| `type` | The wrong JSON type. `null` in an optional field counts as a missing field, and is not an issue. In a `PATCH`, `null` clears the field, so it is an issue in a field that the object requires |
+| `min_items` | A list has too few items |
+| `min_length` | Text is too short |
+| `max_length` | Text is too long |
+| `pattern` | Text has the wrong shape |
+| `charset` | Text has characters that OCPI does not allow: a `string` must be printable text, a `CiString` printable ASCII |
+| `format` | Text is not a real date, time or URL |
+| `enum` | The value is not in the enum |
+| `minimum` | A number is below its minimum, compared exactly |
+| `maximum` | A number is above its maximum, compared exactly |
+| `multiple_of` | The `limit` or `min_charging_rate` of a charging profile has more than one decimal place, such as 8.25 |
+| `unknown_code` | A country, currency, language or time zone is not in its ISO or IANA list |
+
+- **Every enum is closed,** also those that OCPI 2.3.0 leaves open to new values, so that a misspelled value is found.
+- **Codes ignore case,** except time zones: a country, a currency and a language can be in upper or lower case.
+
+## Logic rules
+
+The rules that involve several fields. They are the same in both versions, unless the table states otherwise. Each rule is stated in the specification, or describes something that cannot be true.
+
+| Object | Rule | Meaning |
+|---|---|---|
+| `Location` | `limited_but_published` | `publish_allowed_to` limits who sees a location, but `publish` shows it to everyone |
+| `Location` | `repeated_evse` | Two EVSEs have one `uid` |
+| `Location` (2.3.0) | `repeated_parking` | Two of the `parking_places` have one `id` |
+| `Location` (2.3.0) | `unknown_parking` | An EVSE refers to a parking place that the location does not have |
+| `EVSE` | `repeated_connector` | Two connectors have one `id` |
+| `PublishTokenType` | `names_no_token` | None of `uid`, `visual_number` and `group_id` is set |
+| `PublishTokenType` | `type_missing` | A `uid` without its `type` |
+| `PublishTokenType` | `issuer_missing` | A `visual_number` without its `issuer` |
+| `Hours` | `hours_missing` | Not open `twentyfourseven`, and no `regular_hours` |
+| `Hours` | `hours_not_needed` | Open `twentyfourseven`, and also `regular_hours` |
+| `RegularHours` | `end_before_start` | `period_end` is not later than `period_begin` |
+| `ExceptionalPeriod`, `StatusSchedule` | `end_before_start` | `period_end` is before `period_begin` |
+| `Session`, `CDR`, `Tariff`, `Period`, `Timeslot` | `end_before_start` | `end_date_time` is before `start_date_time` |
+| `TariffRestrictions` | `end_before_start` | `end_date` is before `start_date` |
+| `Calendar` | `end_before_start` | `end_before` is before `begin_from` |
+| `TariffElement` | `dimension_not_allowed` | The cost of a reservation or a booking has a price other than `FLAT` or `TIME` |
+| `CDR` | `credit_reference_missing` | A credit CDR does not name the CDR that it credits |
+| `CDR` | `credits_itself` | A credit CDR has the `id` of the CDR that it credits |
+| `CDR` | `id_too_long` | More than 36 characters. Only the `id` of a credit CDR can have up to 39 |
+| `CDR` | `session_only` | A dimension that OCPI defines only for sessions: `CURRENT`, `ENERGY_EXPORT`, `ENERGY_IMPORT`, `POWER`, `STATE_OF_CHARGE` |
+| `CdrDimension` | `not_a_percentage` | A `STATE_OF_CHARGE` below 0 or above 100 |
+| `StartSession` | `evse_missing` | A `connector_id` without its `evse_uid` |
+| `Credentials` | `repeated_role` | One party is listed twice in one role |
+
+A CDR can end on `1970-01-01T00:00:00Z`, which OCPI uses for an unknown end time. This is not an `end_before_start` issue. OCPI's text writes it as `1970-1-1T00:00:00Z`, which is not a valid `DateTime` by OCPI's own rules, and is refused.
+
+## Your own validators
+
+The [`validators`](configuration.md#validators) setting of the server and the client contains rules by object, and then by name. Its type is `v221.Validators` or `v230.Validators`, for validators in a separate file. See [Add your own rules](../guides/objects.md#add-your-own-rules).
+
+```ts
+const validators: v221.Validators = {
+  CDR: {
+    cost_without_energy: (cdr) => (cdr.total_energy.toNumber() === 0 && cdr.total_cost.excl_vat.toNumber() > 0 ? Issue.of("total_cost", "must be 0 when no energy was delivered") : undefined),
+    id_too_long: false,
+  },
+  Tariff: { unknown_code: false },
+};
+```
+
+The value under a name determines what it does:
+
+| Value | Under a new name | Under the name of a built-in rule |
+|---|---|---|
+| A function | Adds a rule | Replaces the built-in rule for this object |
+| `false` | Refused, because there is nothing to turn off | Turns the rule off |
+
+### Check
+
+```ts
+type Check<T> = (object: T) => Issue | Issue[] | undefined;
+```
+
+A validator function: it receives a complete object, and returns its issues.
+
+- **Argument:** the complete object, with its type and with `Decimal` numbers. It is a copy, so changing it has no effect.
+- **When it runs:** after the object's fields are valid, so every field that the type requires exists, unless you turned off `required`, `type` or `format`.
+- **Return value:** an `Issue`, a list of issues, or `undefined` if the object is valid. Create an issue with [`Issue.of(path, message)`](#issueof). The path starts at the object of the function: `"total_cost"`, `"elements[0].tariff_id"`, or `""` for the object itself.
+- **It returns issues and does not throw,** so that every problem of an object is found, not only the first.
+- **It is synchronous.** A rule that needs to wait for something belongs in a `beforeHandle` [hook](../guides/middleware.md#hooks).
+
+When an object is refused, the partner that sent it receives your message, unless ten other issues come first: the response contains only the first ten.
+
+### ChecksOf
+
+```ts
+type Check<T> = (object: T) => Issue | Issue[] | undefined;
+
+interface ChecksOf<T> {
+  [rule: string]: Check<T> | false;
+}
+```
+
+The validators of one object, each under the name of its rule. `v221.Validators` has one `ChecksOf` for each object: `ChecksOf<v221.CDR>` under `CDR`.
+
+### Where a validator runs
+
+Wherever the object occurs.
+
+- A validator of `EVSE` runs for an EVSE that is sent alone, and for each EVSE in a `Location`. A validator of `Price` runs for every price in a CDR, a session and a tariff.
+- An object with another name is another object. A CDR contains a `CdrLocation`, so a validator of `Location` does not run for it.
+- Turning off or replacing the rule of a field also applies to the objects inside.
+- **`PATCH`:** its fields follow the rules of their object, such as `Location` for a `PATCH` of a location. Functions need the complete object, so they do not run for the `PATCH` itself, only for complete objects inside it.
+
+### Objects that take no validators
+
+| Objects | Reason |
+|---|---|
+| `Credentials`, `CredentialsRole`, `ClientInfo`, `Version`, `VersionDetails`, `Endpoint` | They identify a platform, so they always use the built-in rules, including everything inside them |
+| The fields of a `PATCH`, such as `LocationPatch` | Set the validators for the object itself, `Location` |
+| Simple types, such as `Currency` | Check them in the object that contains them |
+
+A validator for one of these, for an object that the version does not have, or `false` for a rule that does not exist, is refused when the server or the client is created. See [Configuration errors](configuration.md#configuration-errors).
+
+[`v221.validate` and `v221.decode`](types.md#validate) do not read the configuration, so they use only the built-in rules.
+
+### When a validator fails
+
+If a validator throws, or returns something other than an issue, a list of issues or `undefined`, ocpikit throws an `OcpikitError` with the code `validator_failed`. An `async` function returns a promise, so it always fails. The message names the validator: `config.validators.CDR.cost_without_energy failed: ...`.
+
+| Where the object was | Result |
+|---|---|
+| In a request, or in the result of your handler or a hook | The partner receives OCPI status 3000, and a `handler.failed` event is emitted |
+| In a call that you make, in its response, or in a page of a list | The call throws the error |

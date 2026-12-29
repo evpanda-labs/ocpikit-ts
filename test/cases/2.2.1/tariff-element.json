@@ -1,0 +1,31 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "TariffElement",
+  "cases": [
+    {
+      "name": "the cost of charging",
+      "input": {"price_components": [{"type": "ENERGY", "price": 1, "step_size": 1}, {"type": "TIME", "price": 1, "step_size": 1}, {"type": "PARKING_TIME", "price": 1, "step_size": 1}, {"type": "FLAT", "price": 1, "step_size": 1}]},
+      "issues": []
+    },
+    {
+      "name": "the cost of a reservation is FLAT or by TIME",
+      "input": {"price_components": [{"type": "FLAT", "price": 1, "step_size": 1}, {"type": "TIME", "price": 1, "step_size": 1}], "restrictions": {"reservation": "RESERVATION"}},
+      "issues": []
+    },
+    {
+      "name": "a reservation uses no energy",
+      "input": {"price_components": [{"type": "FLAT", "price": 1, "step_size": 1}, {"type": "ENERGY", "price": 1, "step_size": 1}, {"type": "PARKING_TIME", "price": 1, "step_size": 1}], "restrictions": {"reservation": "RESERVATION_EXPIRES"}},
+      "issues": [{"path": "price_components[1].type", "rule": "dimension_not_allowed"}, {"path": "price_components[2].type", "rule": "dimension_not_allowed"}]
+    },
+    {
+      "name": "the last day is not before the first",
+      "input": {"price_components": [{"type": "ENERGY", "price": 1, "step_size": 1}], "restrictions": {"start_date": "2026-12-21", "end_date": "2026-12-20"}},
+      "issues": [{"path": "restrictions.end_date", "rule": "end_before_start"}]
+    },
+    {
+      "name": "a night ends on the next day",
+      "input": {"price_components": [{"type": "ENERGY", "price": 1, "step_size": 1}], "restrictions": {"start_time": "22:00", "end_time": "06:00"}},
+      "issues": []
+    }
+  ]
+}

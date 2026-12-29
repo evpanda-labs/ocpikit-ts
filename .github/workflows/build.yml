@@ -1,0 +1,143 @@
+# The gate every push to master, every pull request and every release clears:
+# the lint, the type check and the tests on three Node versions, the example
+# apps, and the packed tarball used as a consumer would. release.yml runs this
+# same workflow before it publishes, so a release clears exactly the same bar.
+# After a push to master that clears it, Context7 is asked to read the
+# repository again (the last job).
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  # Called by release.yml for a version tag. Not a manual trigger.
+  workflow_call:
+
+permissions:
+  contents: read
+
+# One run per ref. A new push to a pull request replaces the running one;
+# master and release runs are never cancelled.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      # No lockfile is committed (see .gitignore). Installing also writes
+      # src/gen/ from openapi/ (the prepare script).
+      - run: npm install --no-audit --no-fund
+
+      - run: npm run lint
+
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The tests and scripts run as TypeScript directly, which needs Node
+        # 22.18 or later; the published package needs Node 22.
+        node: [22, 24, 26]
+    services:
+      # MongoDB for the eMSP example app, at localhost:27017. The step that
+      # runs the examples starts once it answers.
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - run: npm install --no-audit --no-fund
+
+      - run: npm run typecheck
+
+      # Includes the validator's cases in test/cases/ and the check that
+      # the handler interfaces name every operation of the documents.
+      - run: npm test
+
+      # The two example apps, run against each other from an invite to a
+      # CDR: a CPO on SQLite and an eMSP on MongoDB, each a process of its own.
+      - run: npm run examples
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - run: npm install --no-audit --no-fund
+
+      # npm pack runs prepack, as npm publish does: src/gen/ is written again
+      # from openapi/ and dist/ is built. The packed tarball must work
+      # installed away from the source tree, with only its declared
+      # dependencies (ajv and ajv-formats).
+      - name: Use the packed tarball as a consumer would
+        run: |
+          set -euo pipefail
+          tarball="$(npm pack --silent)"
+          mkdir -p /tmp/pack-check && mv "$tarball" /tmp/pack-check/
+          cd /tmp/pack-check
+          npm init -y >/dev/null
+          npm pkg set type=module
+          npm install --no-audit --no-fund "./$tarball"
+          node --input-type=module -e "
+            const { v221 } = await import('@evpanda/ocpikit');
+            const { value, issues } = v221.decode('Price', '{\"excl_vat\":18.000}');
+            if (JSON.stringify(value) !== '{\"excl_vat\":18.000}') throw new Error('decimal not kept');
+            if (issues.length !== 0) throw new Error('unexpected issues');
+            console.log('packed tarball works');
+          "
+
+  # Context7 (context7.com) gives coding agents the docs of libraries. After
+  # every push to master that passes, it reads this repository again, as
+  # context7.json says, so agents get the docs on master. Pull requests and
+  # releases skip it. CONTEXT7_API_KEY is an organization secret. A failure
+  # here (Context7 down, the key revoked) shows on the job without failing the
+  # build: it checks nothing of ours.
+  context7:
+    name: Refresh Context7
+    needs: [lint, test, package]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Ask Context7 to read the repository again
+        env:
+          CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+          LIBRARY: /${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CONTEXT7_API_KEY" ]; then
+            echo "::error::CONTEXT7_API_KEY is not available to this repository: give it access to the organization secret."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 30 \
+            -X POST https://context7.com/api/v1/refresh \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $CONTEXT7_API_KEY" \
+            -d "{\"libraryName\": \"$LIBRARY\"}"

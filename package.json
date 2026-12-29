@@ -1,0 +1,95 @@
+{
+  "name": "@evpanda/ocpikit",
+  "version": "1.0.0",
+  "description": "The open-source TypeScript framework for OCPI.",
+  "keywords": [
+    "ocpi",
+    "open-charge-point-interface",
+    "ocpi-2.2.1",
+    "ocpi-2.3.0",
+    "ocpi-server",
+    "ocpi-client",
+    "ev-charging",
+    "ev-roaming",
+    "emobility",
+    "cpo",
+    "emsp",
+    "framework",
+    "typescript"
+  ],
+  "author": "PandaGrid Inc.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/evpanda-labs/ocpikit-ts.git"
+  },
+  "homepage": "https://ocpikit.com",
+  "bugs": {
+    "url": "https://github.com/evpanda-labs/ocpikit-ts/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "ocpikit-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./v221": {
+      "ocpikit-source": "./src/v221.ts",
+      "types": "./dist/v221.d.ts",
+      "default": "./dist/v221.js"
+    },
+    "./v230": {
+      "ocpikit-source": "./src/v230.ts",
+      "types": "./dist/v230.d.ts",
+      "default": "./dist/v230.js"
+    },
+    "./node": {
+      "ocpikit-source": "./src/adapter.ts",
+      "types": "./dist/adapter.d.ts",
+      "default": "./dist/adapter.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "llms.txt",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "generate": "node scripts/generate.ts",
+    "spec:audit": "node scripts/audit.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome check --error-on-warnings .",
+    "fix": "biome check --write .",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "prepare": "npm run generate",
+    "prepack": "npm run generate && npm run build",
+    "examples": "node --conditions=ocpikit-source examples/run.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.3",
+    "@types/node": "^22.20.5",
+    "mongodb": "^7.10.1",
+    "openapi-typescript": "7.13.0",
+    "typescript": "~6.0.3",
+    "yaml": "^2.9.1"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
+  }
+}

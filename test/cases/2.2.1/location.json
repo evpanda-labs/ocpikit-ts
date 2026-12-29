@@ -1,0 +1,45 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "Location",
+  "cases": [
+    {
+      "name": "a valid location",
+      "input": {"country_code": "NL", "party_id": "TNM", "id": "LOC1", "publish": true, "address": "Stationsplein 1", "city": "Amsterdam", "country": "NLD", "coordinates": {"latitude": "52.378930", "longitude": "4.900160"}, "time_zone": "Europe/Amsterdam", "last_updated": "2026-10-26T10:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "codes compare without regard to case, except time zones",
+      "input": {"country_code": "nl", "party_id": "tnm", "id": "LOC1", "publish": true, "address": "Stationsplein 1", "city": "Amsterdam", "country": "nld", "coordinates": {"latitude": "52.378930", "longitude": "4.900160"}, "time_zone": "europe/amsterdam", "last_updated": "2026-10-26T10:00:00Z"},
+      "issues": [{"path": "time_zone", "rule": "unknown_code"}]
+    },
+    {
+      "name": "codes that are not in their lists",
+      "input": {"country_code": "NLD", "party_id": "TNM", "id": "LOC1", "publish": true, "address": "Stationsplein 1", "city": "Amsterdam", "country": "XYZ", "coordinates": {"latitude": "52.378930", "longitude": "4.900160"}, "time_zone": "Mars/Olympus_Mons", "last_updated": "2026-10-26T10:00:00Z"},
+      "issues": [
+        {"path": "country", "rule": "unknown_code"},
+        {"path": "country_code", "rule": "unknown_code"},
+        {"path": "time_zone", "rule": "unknown_code"}
+      ]
+    },
+    {
+      "name": "a party id that is not three letters or digits",
+      "input": {"country_code": "NL", "party_id": "T-N", "id": "LOC1", "publish": true, "address": "Stationsplein 1", "city": "Amsterdam", "country": "NLD", "coordinates": {"latitude": "52.378930", "longitude": "4.900160"}, "time_zone": "Europe/Amsterdam", "last_updated": "2026-10-26T10:00:00Z"},
+      "issues": [{"path": "party_id", "rule": "pattern"}]
+    },
+    {
+      "name": "an address of 255 characters, a state of 45",
+      "input": {"country_code": "NL", "party_id": "TNM", "id": "LOC1", "publish": true, "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "city": "Amsterdam", "state": "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS", "country": "NLD", "coordinates": {"latitude": "52.378930", "longitude": "4.900160"}, "time_zone": "Europe/Amsterdam", "last_updated": "2026-10-26T10:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "an address of 256 characters, a state of 46",
+      "input": {"country_code": "NL", "party_id": "TNM", "id": "LOC1", "publish": true, "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "city": "Amsterdam", "state": "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS", "country": "NLD", "coordinates": {"latitude": "52.378930", "longitude": "4.900160"}, "time_zone": "Europe/Amsterdam", "last_updated": "2026-10-26T10:00:00Z"},
+      "issues": [{"path": "address", "rule": "max_length"}, {"path": "state", "rule": "max_length"}]
+    },
+    {
+      "name": "text may be in any script, without control characters",
+      "input": {"country_code": "NL", "party_id": "TNM", "id": "LOC1", "publish": true, "address": "Z\u00fcrich, \u6771\u4eac\u0007", "city": "Z\u00fcrich, \u6771\u4eac", "country": "NLD", "coordinates": {"latitude": "52.378930", "longitude": "4.900160"}, "time_zone": "Europe/Amsterdam", "last_updated": "2026-10-26T10:00:00Z"},
+      "issues": [{"path": "address", "rule": "charset"}]
+    }
+  ]
+}

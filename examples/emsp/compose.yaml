@@ -1,0 +1,16 @@
+# MongoDB for the eMSP example.
+#
+#   docker compose up -d      start it
+#   docker compose down       stop it; add -v to delete its data too
+name: ocpikit-example-emsp
+
+services:
+  mongo:
+    image: mongo:8
+    ports:
+      - "127.0.0.1:27017:27017" # this machine only
+    volumes:
+      - mongo:/data/db
+
+volumes:
+  mongo:

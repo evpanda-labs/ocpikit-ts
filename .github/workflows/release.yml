@@ -1,0 +1,176 @@
+# Publishes to npm when a version tag is pushed. That is the only way to
+# release: no workflow here has a manual trigger, and this one stops unless
+# the tag is the version in package.json, on master, and not yet on npm.
+#
+# To release:
+#   1. set "version" in package.json, write its section in CHANGELOG.md,
+#      merge to master
+#   2. git tag v1.0.0 && git push origin v1.0.0
+#
+# The GitHub release takes its notes from the version's section in CHANGELOG.md.
+#
+# npm accepts the release in one of two ways, tried in this order:
+#   - trusted publishing (OIDC): the package's settings on npm name this
+#     repository and release.yml as its trusted publisher. No token is stored.
+#   - the secret NPM_TOKEN, which 0.0.1 was published with: npm takes a
+#     trusted publisher only for a package that exists. It is not needed once
+#     the package has a trusted publisher.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# One release run for a tag at a time, never cancelled: a second run of the
+# same tag waits, and then stops at "not yet on npm".
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-tag:
+    name: Validate tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: The tag is a version and matches package.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::'$TAG' is not a version (want vX.Y.Z or vX.Y.Z-pre)"
+            exit 1
+          fi
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::package.json says $version but the tag is $TAG"
+            exit 1
+          fi
+
+      - name: The tag is on master
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin master:refs/remotes/origin/master
+          if ! git merge-base --is-ancestor "$TAG" origin/master; then
+            echo "::error::$TAG is not on master; release from master only"
+            exit 1
+          fi
+
+      - name: CHANGELOG.md has notes for the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(awk -v heading="## ${TAG#v}" '$0 == heading { found = 1; next } found && /^## / { exit } found { print }' CHANGELOG.md | tr -d '[:space:]')" ]; then
+            echo "::error::CHANGELOG.md has no section '## ${TAG#v}': write the notes of this release there"
+            exit 1
+          fi
+
+      # npm refuses a version twice anyway; this says so before anything is built.
+      - name: The version is not on npm yet
+        run: |
+          set -euo pipefail
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "$name@$version" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "::error::$name@$version is already on npm: set a new version in package.json, and tag that"
+            exit 1
+          fi
+
+  # The same checks as every push and pull request.
+  build:
+    needs: validate-tag
+    uses: ./.github/workflows/build.yml
+
+  # Built and packed without publishing rights: install scripts and the
+  # build (prepack: generate, then compile) never run where the npm
+  # publishing token can be minted.
+  pack:
+    name: Pack
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - run: npm install --no-audit --no-fund
+
+      # prepack writes src/gen/ from openapi/ and builds dist/.
+      - run: npm pack
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: evpanda-ocpikit-*.tgz
+          if-no-files-found: error
+
+  # Publishes the packed tarball and nothing else: no checkout, no install,
+  # and --ignore-scripts.
+  publish:
+    name: Publish to npm
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # npm trusted publishing
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or later; pinned, not latest.
+      - run: npm install -g npm@11.21.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+
+      # No --provenance: npm refuses it from a private repository, and trusted
+      # publishing adds it by itself from a public one.
+      - name: Publish
+        env:
+          TAG: ${{ github.ref_name }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          flags=(--access public --ignore-scripts)
+          case "$TAG" in
+            *-*) flags+=(--tag next) ;;
+          esac
+          npm publish ./evpanda-ocpikit-*.tgz "${flags[@]}"
+
+  github-release:
+    name: Create the GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Create it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          awk -v heading="## ${TAG#v}" '$0 == heading { found = 1; next } found && /^## / { exit } found { print }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          flags=(--notes-file "$RUNNER_TEMP/notes.md" --title "$TAG")
+          case "$TAG" in
+            v0.*|*-*) flags+=(--prerelease) ;;
+          esac
+          gh release create "$TAG" "${flags[@]}"

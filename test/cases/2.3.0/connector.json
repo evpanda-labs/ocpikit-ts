@@ -1,0 +1,26 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "Connector",
+  "cases": [
+    {
+      "name": "a connector type 2.3.0 lists",
+      "input": {"id": "1", "standard": "SAE_J3400", "format": "CABLE", "power_type": "DC", "max_voltage": 500, "max_amperage": 250, "last_updated": "2025-02-21T10:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "a value an open enum does not list: every enum is taken as closed",
+      "input": {"id": "1", "standard": "FUTURE_PLUG", "format": "CABLE", "power_type": "DC", "max_voltage": 500, "max_amperage": 250, "last_updated": "2025-02-21T10:00:00Z"},
+      "issues": [{"path": "standard", "rule": "enum"}]
+    },
+    {
+      "name": "a custom field, allowed in 2.3.0",
+      "input": {"id": "1", "standard": "SAE_J3400", "format": "CABLE", "power_type": "DC", "max_voltage": 500, "max_amperage": 250, "last_updated": "2025-02-21T10:00:00Z", "x_custom": "kept"},
+      "issues": []
+    },
+    {
+      "name": "a value a closed enum does not list",
+      "input": {"id": "1", "standard": "SAE_J3400", "format": "PLUG", "power_type": "DC", "max_voltage": 500, "max_amperage": 250, "last_updated": "2025-02-21T10:00:00Z"},
+      "issues": [{"path": "format", "rule": "enum"}]
+    }
+  ]
+}

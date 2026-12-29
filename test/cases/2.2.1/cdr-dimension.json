@@ -1,0 +1,26 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "CdrDimension",
+  "cases": [
+    {
+      "name": "a full battery",
+      "input": {"type": "STATE_OF_CHARGE", "volume": 100},
+      "issues": []
+    },
+    {
+      "name": "fuller than full",
+      "input": {"type": "STATE_OF_CHARGE", "volume": 101},
+      "issues": [{"path": "volume", "rule": "not_a_percentage"}]
+    },
+    {
+      "name": "emptier than empty",
+      "input": {"type": "STATE_OF_CHARGE", "volume": -1},
+      "issues": [{"path": "volume", "rule": "not_a_percentage"}]
+    },
+    {
+      "name": "other volumes go on past 100, and below 0",
+      "input": {"type": "CURRENT", "volume": -125},
+      "issues": []
+    }
+  ]
+}

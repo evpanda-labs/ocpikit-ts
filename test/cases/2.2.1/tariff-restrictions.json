@@ -1,0 +1,39 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "TariffRestrictions",
+  "cases": [
+    {
+      "name": "valid restrictions with exact decimals",
+      "input": {"start_time": "13:30", "end_time": "19:00", "start_date": "2026-01-01", "min_kwh": 1.5000, "max_power": 22.000, "day_of_week": ["MONDAY", "FRIDAY"]},
+      "issues": []
+    },
+    {
+      "name": "times and dates that break their patterns",
+      "input": {"start_time": "25:00", "end_date": "2026-1-01"},
+      "issues": [
+        {"path": "end_date", "rule": "format"},
+        {"path": "start_time", "rule": "pattern"}
+      ]
+    },
+    {
+      "name": "a number sent as a string",
+      "input": {"min_kwh": "1.5"},
+      "issues": [{"path": "min_kwh", "rule": "type"}]
+    },
+    {
+      "name": "a list of enum values with one unlisted",
+      "input": {"day_of_week": ["MONDAY", "FUNDAY"]},
+      "issues": [{"path": "day_of_week[1]", "rule": "enum"}]
+    },
+    {
+      "name": "a date that is not a real date",
+      "input": {"start_date": "2015-02-31"},
+      "issues": [{"path": "start_date", "rule": "format"}]
+    },
+    {
+      "name": "a date in year 0001 is a real date",
+      "input": {"start_date": "0001-01-01", "end_date": "0099-12-31"},
+      "issues": []
+    }
+  ]
+}

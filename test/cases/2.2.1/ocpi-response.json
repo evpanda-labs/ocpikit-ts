@@ -1,0 +1,19 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "OCPIResponse",
+  "cases": [
+    {
+      "name": "a success envelope with data",
+      "input": {"data": [{"any": "value"}], "status_code": 1000, "status_message": "Success", "timestamp": "2015-06-30T21:59:59Z"},
+      "issues": []
+    },
+    {
+      "name": "a status code sent as a string, and no timestamp",
+      "input": {"status_code": "1000"},
+      "issues": [
+        {"path": "status_code", "rule": "type"},
+        {"path": "timestamp", "rule": "required"}
+      ]
+    }
+  ]
+}

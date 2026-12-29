@@ -1,0 +1,21 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "Calendar",
+  "cases": [
+    {
+      "name": "a day with one free hour",
+      "input": {"id": "K1", "begin_from": "2026-12-21T00:00:00Z", "end_before": "2026-12-22T00:00:00Z", "available_timeslots": [{"start_date_time": "2026-12-21T10:00:00Z", "end_date_time": "2026-12-21T11:00:00Z"}], "last_updated": "2026-12-20T00:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "a calendar cannot end before it begins",
+      "input": {"id": "K1", "begin_from": "2026-12-21T00:00:00Z", "end_before": "2026-12-20T00:00:00Z", "available_timeslots": [{"start_date_time": "2026-12-21T10:00:00Z", "end_date_time": "2026-12-21T11:00:00Z"}], "last_updated": "2026-12-20T00:00:00Z"},
+      "issues": [{"path": "end_before", "rule": "end_before_start"}]
+    },
+    {
+      "name": "nor can a timeslot",
+      "input": {"id": "K1", "begin_from": "2026-12-21T00:00:00Z", "end_before": "2026-12-22T00:00:00Z", "available_timeslots": [{"start_date_time": "2026-12-21T10:00:00Z", "end_date_time": "2026-12-21T11:00:00Z"}, {"start_date_time": "2026-12-21T11:00:00Z", "end_date_time": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-20T00:00:00Z"},
+      "issues": [{"path": "available_timeslots[1].end_date_time", "rule": "end_before_start"}]
+    }
+  ]
+}

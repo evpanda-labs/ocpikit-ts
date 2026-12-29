@@ -1,0 +1,16 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "Tariff",
+  "cases": [
+    {
+      "name": "a currency in its list, in any case",
+      "input": {"country_code": "NL", "party_id": "TNM", "id": "T1", "currency": "eur", "elements": [{"price_components": [{"type": "ENERGY", "price": 0.25, "step_size": 1}]}], "last_updated": "2026-10-26T10:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "a currency that is not an ISO 4217 code",
+      "input": {"country_code": "NL", "party_id": "TNM", "id": "T1", "currency": "EUX", "elements": [{"price_components": [{"type": "ENERGY", "price": 0.25, "step_size": 1}]}], "last_updated": "2026-10-26T10:00:00Z"},
+      "issues": [{"path": "currency", "rule": "unknown_code"}]
+    }
+  ]
+}

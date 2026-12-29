@@ -1,0 +1,21 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "ChargingProfile",
+  "cases": [
+    {
+      "name": "a limit in whole numbers, or with one digit after the point",
+      "input": {"charging_rate_unit": "A", "charging_profile_period": [{"start_period": 0, "limit": 8.1}], "min_charging_rate": 0.7},
+      "issues": []
+    },
+    {
+      "name": "one digit after the point at most",
+      "input": {"charging_rate_unit": "A", "charging_profile_period": [{"start_period": 0, "limit": 8.15}], "min_charging_rate": 0.75},
+      "issues": [{"path": "charging_profile_period[0].limit", "rule": "multiple_of"}, {"path": "min_charging_rate", "rule": "multiple_of"}]
+    },
+    {
+      "name": "a large limit",
+      "input": {"charging_rate_unit": "A", "charging_profile_period": [{"start_period": 0, "limit": 22000.3}]},
+      "issues": []
+    }
+  ]
+}

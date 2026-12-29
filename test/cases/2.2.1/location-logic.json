@@ -1,0 +1,61 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "Location",
+  "cases": [
+    {
+      "name": "published to the tokens it names",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": false, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Kolkata", "last_updated": "2026-12-21T10:00:00Z", "publish_allowed_to": [{"uid": "T1", "type": "RFID"}, {"visual_number": "0042", "issuer": "EMS"}, {"group_id": "G1"}]},
+      "issues": []
+    },
+    {
+      "name": "published to all, so to nobody in particular",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": true, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Kolkata", "last_updated": "2026-12-21T10:00:00Z", "publish_allowed_to": [{"group_id": "G1"}]},
+      "issues": [{"path": "publish_allowed_to", "rule": "limited_but_published"}]
+    },
+    {
+      "name": "an empty list limits nobody",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": true, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Kolkata", "last_updated": "2026-12-21T10:00:00Z", "publish_allowed_to": []},
+      "issues": []
+    },
+    {
+      "name": "a token is named by its uid, its visual number or its group",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": false, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Kolkata", "last_updated": "2026-12-21T10:00:00Z", "publish_allowed_to": [{"issuer": "EMS"}]},
+      "issues": [{"path": "publish_allowed_to[0]", "rule": "names_no_token"}]
+    },
+    {
+      "name": "a uid takes a type, and a visual number an issuer",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": false, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Kolkata", "last_updated": "2026-12-21T10:00:00Z", "publish_allowed_to": [{"uid": "T1"}, {"visual_number": "0042"}, {"uid": "T1", "visual_number": "0042"}]},
+      "issues": [{"path": "publish_allowed_to[0].type", "rule": "type_missing"}, {"path": "publish_allowed_to[1].issuer", "rule": "issuer_missing"}, {"path": "publish_allowed_to[2].issuer", "rule": "issuer_missing"}, {"path": "publish_allowed_to[2].type", "rule": "type_missing"}]
+    },
+    {
+      "name": "the EVSEs of a Location have uids of their own",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": false, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Kolkata", "last_updated": "2026-12-21T10:00:00Z", "evses": [{"uid": "E1", "status": "AVAILABLE", "connectors": [{"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z"}, {"uid": "E2", "status": "AVAILABLE", "connectors": [{"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z"}, {"uid": "e1", "status": "AVAILABLE", "connectors": [{"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z"}]},
+      "issues": [{"path": "evses[2].uid", "rule": "repeated_evse"}]
+    },
+    {
+      "name": "connectors of two EVSEs may have the same id",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": false, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Kolkata", "last_updated": "2026-12-21T10:00:00Z", "evses": [{"uid": "E1", "status": "AVAILABLE", "connectors": [{"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z"}, {"uid": "E2", "status": "AVAILABLE", "connectors": [{"id": "1", "standard": "IEC_62196_T2", "format": "SOCKET", "power_type": "AC_3_PHASE", "max_voltage": 230, "max_amperage": 32, "last_updated": "2026-12-21T10:00:00Z"}], "last_updated": "2026-12-21T10:00:00Z"}]},
+      "issues": []
+    },
+    {
+      "name": "an exceptional opening cannot end before it begins",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": false, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Kolkata", "last_updated": "2026-12-21T10:00:00Z", "opening_times": {"twentyfourseven": true, "exceptional_openings": [{"period_begin": "2026-12-25T10:00:00Z", "period_end": "2026-12-25T09:00:00Z"}]}},
+      "issues": [{"path": "opening_times.exceptional_openings[0].period_end", "rule": "end_before_start"}]
+    },
+    {
+      "name": "a share of the energy is a percentage",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": false, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Kolkata", "last_updated": "2026-12-21T10:00:00Z", "energy_mix": {"is_green_energy": false, "energy_sources": [{"source": "SOLAR", "percentage": 100}, {"source": "WIND", "percentage": 100.5}, {"source": "COAL", "percentage": -1}]}},
+      "issues": [{"path": "energy_mix.energy_sources[1].percentage", "rule": "maximum"}, {"path": "energy_mix.energy_sources[2].percentage", "rule": "minimum"}]
+    },
+    {
+      "name": "every name of the time zone database, older ones as well",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": false, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Zulu", "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "not a time zone",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "L1", "publish": false, "address": "MG Road 1", "city": "Bengaluru", "country": "IND", "coordinates": {"latitude": "12.97160", "longitude": "77.59460"}, "time_zone": "Asia/Bangalore", "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": [{"path": "time_zone", "rule": "unknown_code"}]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "EVSEPatch",
+  "cases": [
+    {
+      "name": "a new status",
+      "input": {"status": "CHARGING", "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "a PATCH does not take the last connector away",
+      "input": {"connectors": [], "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": [{"path": "connectors", "rule": "min_items"}]
+    }
+  ]
+}

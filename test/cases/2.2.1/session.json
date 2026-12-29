@@ -1,0 +1,26 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "Session",
+  "cases": [
+    {
+      "name": "a session that is going on has no end",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "S1", "start_date_time": "2026-12-21T10:00:00Z", "kwh": 1.5, "cdr_token": {"country_code": "NL", "party_id": "EMS", "uid": "T1", "type": "RFID", "contract_id": "NL-EMS-C1"}, "auth_method": "WHITELIST", "location_id": "L1", "evse_uid": "E1", "connector_id": "1", "currency": "INR", "status": "ACTIVE", "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "a session may end the moment it starts",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "S1", "start_date_time": "2026-12-21T10:00:00Z", "kwh": 1.5, "cdr_token": {"country_code": "NL", "party_id": "EMS", "uid": "T1", "type": "RFID", "contract_id": "NL-EMS-C1"}, "auth_method": "WHITELIST", "location_id": "L1", "evse_uid": "E1", "connector_id": "1", "currency": "INR", "status": "COMPLETED", "last_updated": "2026-12-21T10:00:00Z", "end_date_time": "2026-12-21T10:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "a session cannot end before it starts",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "S1", "start_date_time": "2026-12-21T10:00:00Z", "kwh": 1.5, "cdr_token": {"country_code": "NL", "party_id": "EMS", "uid": "T1", "type": "RFID", "contract_id": "NL-EMS-C1"}, "auth_method": "WHITELIST", "location_id": "L1", "evse_uid": "E1", "connector_id": "1", "currency": "INR", "status": "COMPLETED", "last_updated": "2026-12-21T10:00:00Z", "end_date_time": "2026-12-21T09:00:00Z"},
+      "issues": [{"path": "end_date_time", "rule": "end_before_start"}]
+    },
+    {
+      "name": "times are compared as times, with or without Z and fractions",
+      "input": {"country_code": "IN", "party_id": "ACM", "id": "S1", "start_date_time": "2026-12-21T10:00:00.500", "kwh": 1.5, "cdr_token": {"country_code": "NL", "party_id": "EMS", "uid": "T1", "type": "RFID", "contract_id": "NL-EMS-C1"}, "auth_method": "WHITELIST", "location_id": "L1", "evse_uid": "E1", "connector_id": "1", "currency": "INR", "status": "COMPLETED", "last_updated": "2026-12-21T10:00:00Z", "end_date_time": "2026-12-21T10:00:00Z"},
+      "issues": [{"path": "end_date_time", "rule": "end_before_start"}]
+    }
+  ]
+}

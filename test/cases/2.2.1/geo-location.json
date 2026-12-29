@@ -1,0 +1,42 @@
+{
+  "ocpi_version": "2.2.1",
+  "object": "GeoLocation",
+  "cases": [
+    {
+      "name": "valid coordinates",
+      "input": {"latitude": "51.047599", "longitude": "3.729944"},
+      "issues": []
+    },
+    {
+      "name": "seven decimals after a minus sign, which OCPI's pattern allows and the length beside it does not",
+      "input": {"latitude": "-34.9284989", "longitude": "-118.2427660"},
+      "issues": []
+    },
+    {
+      "name": "coordinates with too few decimals, and as numbers",
+      "input": {"latitude": "51.04", "longitude": 3.729944},
+      "issues": [
+        {"path": "latitude", "rule": "pattern"},
+        {"path": "longitude", "rule": "type"}
+      ]
+    },
+    {
+      "name": "coordinates outside the earth's ranges",
+      "input": {"latitude": "95.000000", "longitude": "-181.000000"},
+      "issues": [
+        {"path": "latitude", "rule": "maximum"},
+        {"path": "longitude", "rule": "minimum"}
+      ]
+    },
+    {
+      "name": "the poles, on the line where the date changes",
+      "input": {"latitude": "90.000000", "longitude": "-180.000000"},
+      "issues": []
+    },
+    {
+      "name": "the same from the other side",
+      "input": {"latitude": "-90.000000", "longitude": "180.000000"},
+      "issues": []
+    }
+  ]
+}
