@@ -34,6 +34,7 @@ The exports of `@evpanda/ocpikit` that exist at runtime. All other exports are t
 | `notImplemented` | Marks an optional handler method as not supported | [Request and handler types](request.md#notimplemented) |
 | `OcpikitError`, `OcpiError`, `PlatformError` | The error classes | [Errors and error codes](errors.md) |
 | `Issue` | `Issue.of`, for your own validators | [Validation rules](validation.md#issueof) |
+| `evseId`, `contractId` | Make an EVSE id and a contract id | [Ids](ids.md) |
 | `CiString`, `UrlString`, `DateTime`, `Decimal` | OCPI's value types | [OCPI's types in TypeScript](#ocpis-types-in-typescript) |
 | `v221`, `v230` | The two versions | [Version modules](#version-modules) |
 
@@ -548,6 +549,7 @@ Import every type below from `@evpanda/ocpikit` by name, with `import type`. The
 | `UrlString` | OCPI's URL | [UrlString](#urlstring) |
 | `DateTime` | OCPI's date and time | [DateTime](#datetime) |
 | `Decimal` | OCPI's number, kept exact | [Decimal](#decimal) |
+| `EvseIdOptions`, `ContractIdOptions` | The options of `evseId` and `contractId` | [Ids](ids.md) |
 
 ### Types of a version
 

@@ -29,6 +29,7 @@ The documentation of ocpikit for TypeScript. If you are new to ocpikit, start wi
 | [Send requests](guides/send-requests.md) | Send objects, read lists and handle errors |
 | [Register with a partner](guides/registration.md) | Create or accept an invite, renew credentials, end a connection, and use a hub |
 | [Create and validate objects](guides/objects.md) | Create, validate, update and store OCPI objects, and add your own rules |
+| [Generate EVSE and contract ids](guides/ids.md) | Make the `evse_id` of an EVSE and the `contract_id` of a token in OCPI's format, with a chosen or random instance |
 | [Send and receive commands](guides/commands.md) | Start and stop sessions remotely, and handle the result that arrives later |
 | [Add middleware and hooks](guides/middleware.md) | Run your own code around requests and calls, and use your own logger or authentication |
 | [Production checklist](guides/production.md) | What to check before you go live, how to monitor events, and how to test your handlers |
@@ -47,6 +48,7 @@ The documentation of ocpikit for TypeScript. If you are new to ocpikit, start wi
 | [OCPI 2.2.1 modules](reference/modules-2.2.1.md) | Every handler interface and operation of OCPI 2.2.1 |
 | [OCPI 2.3.0 modules](reference/modules-2.3.0.md) | Every handler interface and operation of OCPI 2.3.0 |
 | [Validation rules](reference/validation.md) | Every built-in rule, and the format of an issue |
+| [Ids](reference/ids.md) | `evseId` and `contractId`: the format of an EVSE id and a contract id, and every option |
 | [Events](reference/events.md) | Every event and its fields |
 | [Errors and error codes](reference/errors.md) | Every error class and code |
 | [Troubleshooting](troubleshooting.md) | Common errors, their causes and solutions |

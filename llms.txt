@@ -217,6 +217,12 @@ do {
 - ocpikit's own names use camelCase. A field with the id of a platform is `platformId` (`req.platform` is the complete platform), durations end in `Ms`, and errors and responses have OCPI's status code in `ocpiStatus`, next to `httpStatus`.
 - Requests to partners use the global `fetch`: replace it in tests.
 
+### Ids
+
+- `evseId({ countryCode, partyId, type?, instance?, separator? })` makes an `evse_id`, `NL*TNM*E1234`, and `contractId({ countryCode, partyId, instance?, checkDigit?, separator? })` a `contract_id`, `NL-TST-C12345678-S`, with its check digit. Import them from `@evpanda/ocpikit`: the format is the same in both versions.
+- `partyId` is the operator or provider id that the ID registration office issued, usually your `party_id`. `instance` is your own part, without the type letter: 1 to 30 letters or digits for an EVSE id, exactly 8 for a contract id. Without it, the instance is random, and ocpikit does not check that it is unused.
+- `separator: false` leaves out `*` or `-`, and `checkDigit: false` the check digit. A wrong part, or a flag that is not `true` or `false`, throws a `TypeError` that names it.
+
 ## Getting started
 
 - [README](README.md): What ocpikit is, how to install it, a short example, and where to read on
@@ -240,6 +246,7 @@ do {
 - [Send requests](docs/guides/send-requests.md): When to call a partner, the methods of each role, what ocpikit does around a call and what you do, lists, errors and examples
 - [Register with a partner](docs/guides/registration.md): How registration works, create or accept an invite, what ocpikit does and what you do, events, failures, renewal, ending a connection, and hubs
 - [Create and validate objects](docs/guides/objects.md): Create objects and exact numbers, what is validated and when, your own rules, updates and storage
+- [Generate EVSE and contract ids](docs/guides/ids.md): What an id is made of, an EVSE id for a CPO, a contract id for an eMSP, random instances, separators and errors
 - [Send and receive commands](docs/guides/commands.md): Send a command as an eMSP, receive one as a CPO, the response and the later result, and charging profiles
 - [Add middleware and hooks](docs/guides/middleware.md): Run your own code around requests and calls, and replace the logger or the authentication
 - [Production checklist](docs/guides/production.md): What to check before you go live, events to monitor, correlation ids, and testing handlers without a network
@@ -256,6 +263,7 @@ do {
 - [OCPI 2.2.1 modules](docs/reference/modules-2.2.1.md): Every handler interface and operation of OCPI 2.2.1
 - [OCPI 2.3.0 modules](docs/reference/modules-2.3.0.md): Every handler interface and operation of OCPI 2.3.0
 - [Validation rules](docs/reference/validation.md): Every built-in rule, and the format of an issue
+- [Ids](docs/reference/ids.md): `evseId` and `contractId`: the format of an EVSE id and a contract id, and every option
 - [Events](docs/reference/events.md): Every event and its fields
 - [Errors and error codes](docs/reference/errors.md): Every error class and code
 - [Troubleshooting](docs/troubleshooting.md): Common errors, their causes and solutions

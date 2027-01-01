@@ -196,7 +196,7 @@ test("a path a coding agent is sent to, in node_modules/@evpanda/ocpikit, is a f
 
 /** What a fragment may use from the package without importing it. */
 const FRAGMENT_IMPORTS =
-  'import { CiString, createOcpiClient, createOcpiServer, DateTime, Decimal, Issue, memoryPlatformRegistry, notImplemented, OcpiError, OcpikitError, PlatformError, UrlString, v221, v230 } from "@evpanda/ocpikit"; ' +
+  'import { CiString, contractId, createOcpiClient, createOcpiServer, DateTime, Decimal, evseId, Issue, memoryPlatformRegistry, notImplemented, OcpiError, OcpikitError, PlatformError, UrlString, v221, v230 } from "@evpanda/ocpikit"; ' +
   'import type { ClientCall, ClientMiddleware, ClientResult, Invite, ListPage, LogLine, OcpiConfig, OcpiRequest, Party, Platform, PlatformRegistry, ServerMiddleware, ServerRequest } from "@evpanda/ocpikit"; ' +
   'import { toNodeHandler } from "@evpanda/ocpikit/node"; ' +
   'import * as ocpi from "@evpanda/ocpikit/v221"; ';

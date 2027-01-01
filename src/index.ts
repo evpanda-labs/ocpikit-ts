@@ -13,6 +13,9 @@
 export type { OcpiClient, OcpiClientConfig } from "./client/ocpi-client.ts";
 // The client: calls to the parties your identities are connected to.
 export { createOcpiClient } from "./client/ocpi-client.ts";
+export type { ContractIdOptions, EvseIdOptions } from "./core/ids.ts";
+// Ids with a format of their own, the same in every OCPI version.
+export { contractId, evseId } from "./core/ids.ts";
 export { CiString, DateTime, Decimal, UrlString } from "./core/types.ts";
 export type { Check, ChecksOf, Rule } from "./core/validator.ts";
 export { Issue } from "./core/validator.ts";
