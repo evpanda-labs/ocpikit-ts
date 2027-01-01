@@ -11,7 +11,7 @@ import type { ClientMiddleware, Endpoint, OcpiEvent, OcpiResponse, Party, Platfo
 import { memoryPlatformRegistry, notImplemented, OcpiError, OcpikitError, PlatformError } from "../src/index.ts";
 import { tokenCandidates, unsafeUrl } from "../src/shared/protocol.ts";
 import type { Ocpi, Setup, TestRegistry } from "./stand-ins.ts";
-import { auth, connected, hasCode, network, ocpi, onEvery, standIns, statusesOf, testRegistry, written } from "./stand-ins.ts";
+import { auth, connected, hasCode, network, ocpi, onEvery, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -376,6 +376,42 @@ describe("who a platform may act for", () => {
       await statusesOf(putLocation(emspServer(registered([cpo])), "IN", "ACM", { "OCPI-from-country-code": "\xb5\xff", "OCPI-from-party-id": "ACM" })),
       [200, 2001],
     );
+  });
+
+  test("the ids in a Bookings URL are CiStrings, as OCPI 2.3.0's tables give them", async () => {
+    const asked: string[] = [];
+    const bookingLocation = { country_code: "IN", party_id: "ACM", id: "BL1", location_id: "LOC1", last_updated: "2026-12-30T00:00:00Z" };
+    const get = async (id: string, blockInvalidRequests: boolean) => {
+      const server = ocpi({
+        baseUrl: "https://cpo.test/ocpi",
+        ocpiVersion: "2.3.0",
+        identities: [cpoRole],
+        registry: connected("p", cpo, [emsp], { incomingToken: "in", version: "2.3.0" }),
+        blockInvalidRequests,
+        handlers: {
+          bookings: {
+            sender: {
+              listBookingLocations: unused,
+              getBookingLocation: (req: { params: { booking_location_id: string } }) => {
+                asked.push(req.params.booking_location_id);
+                return bookingLocation;
+              },
+              getCalendar: unused,
+              listBookings: unused,
+              postBooking: unused,
+            },
+          },
+        } as never,
+      });
+      const url = `https://cpo.test/ocpi/2.3.0/bookings/booking_locations/${encodeURIComponent(id)}`;
+      return statusesOf(server.fetch(new Request(url, { headers: { Authorization: auth("in") } })));
+    };
+    for (const id of ["\0", "ü"]) {
+      assert.deepEqual(await get(id, true), [200, 2001]);
+      assert.deepEqual(await get(id, false), [200, 1000]);
+    }
+    assert.deepEqual(await get("BL1", true), [200, 1000]);
+    assert.deepEqual(asked, ["\0", "ü", "BL1"]);
   });
 
   test("a body naming only one of country_code and party_id must still match the URL", async () => {

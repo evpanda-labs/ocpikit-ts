@@ -42,9 +42,9 @@ export interface BookingsSender {
   /** Get list of BookingLocations. */
   listBookingLocations: Handle<None, never, Page<m.BookingLocation>, PageQuery & { timeslot_from?: DateTime; timeslot_to?: DateTime }>;
   /** Get a BookingLocation. */
-  getBookingLocation: Handle<{ booking_location_id: string }, never, m.BookingLocation>;
+  getBookingLocation: Handle<{ booking_location_id: CiString }, never, m.BookingLocation>;
   /** Get a Calendar. */
-  getCalendar: Handle<{ booking_location_id: string; calendar_id: string }, never, m.Calendar>;
+  getCalendar: Handle<{ booking_location_id: CiString; calendar_id: CiString }, never, m.Calendar>;
   /** Get list of Bookings. */
   listBookings: Handle<None, never, Page<m.Booking>, PageQuery>;
   /** Create a new Booking. */
@@ -54,23 +54,23 @@ export interface BookingsSender {
 /** Bookings, receiver side (EMSP). */
 export interface BookingsReceiver {
   /** Retrieve a BookingLocation. */
-  getBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: string }, never, m.BookingLocation>;
+  getBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString }, never, m.BookingLocation>;
   /** Push new or updated BookingLocation. */
-  putBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: string }, m.BookingLocation, void>;
+  putBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString }, m.BookingLocation, void>;
   /** Partial update of BookingLocation. */
-  patchBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: string }, m.BookingLocationPatch, void>;
+  patchBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString }, m.BookingLocationPatch, void>;
   /** Retrieve a Calendar. */
-  getCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: string; calendar_id: string }, never, m.Calendar>;
+  getCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString; calendar_id: CiString }, never, m.Calendar>;
   /** Push new or updated Calendar. */
-  putCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: string; calendar_id: string }, m.Calendar, void>;
+  putCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString; calendar_id: CiString }, m.Calendar, void>;
   /** Partial update of Calendar. */
-  patchCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: string; calendar_id: string }, m.CalendarPatch, void>;
+  patchCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString; calendar_id: CiString }, m.CalendarPatch, void>;
   /** Retrieve a Booking. */
-  getBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: string }, never, m.Booking>;
+  getBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: CiString }, never, m.Booking>;
   /** Push new or updated Booking. */
-  putBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: string }, m.Booking, void>;
+  putBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: CiString }, m.Booking, void>;
   /** Partial update of Booking. */
-  patchBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: string }, m.BookingPatch, void>;
+  patchBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: CiString }, m.BookingPatch, void>;
 }
 
 // CDRs

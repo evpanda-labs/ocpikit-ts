@@ -339,7 +339,7 @@ paths:
           description: BookingLocation.id of the BookingLocation object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       responses:
         "200":
@@ -361,14 +361,14 @@ paths:
           description: BookingLocation.id of the BookingLocation object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
         - name: calendar_id
           in: path
           description: Calendar.id of the Calendar object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       responses:
         "200":
@@ -461,7 +461,7 @@ paths:
           description: BookingLocation.id of the BookingLocation object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       responses:
         "200":
@@ -494,7 +494,7 @@ paths:
           description: BookingLocation.id of the BookingLocation object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       requestBody:
         required: true
@@ -529,7 +529,7 @@ paths:
           description: BookingLocation.id of the BookingLocation object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       requestBody:
         required: true
@@ -565,14 +565,14 @@ paths:
           description: BookingLocation.id of the BookingLocation object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
         - name: calendar_id
           in: path
           description: Calendar.id of the Calendar object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       responses:
         "200":
@@ -605,14 +605,14 @@ paths:
           description: BookingLocation.id of the BookingLocation object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
         - name: calendar_id
           in: path
           description: Calendar.id of the Calendar object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       requestBody:
         required: true
@@ -647,14 +647,14 @@ paths:
           description: BookingLocation.id of the BookingLocation object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
         - name: calendar_id
           in: path
           description: Calendar.id of the Calendar object.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       requestBody:
         required: true
@@ -690,7 +690,7 @@ paths:
           description: Booking.id of the Booking object to retrieve.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       responses:
         "200":
@@ -723,7 +723,7 @@ paths:
           description: Booking.id of the (new) Booking object, or the Booking to replace.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       requestBody:
         required: true
@@ -758,7 +758,7 @@ paths:
           description: Booking.id of the (new) Booking object, or the Booking to replace.
           required: true
           schema:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
       requestBody:
         required: true
