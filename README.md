@@ -37,19 +37,119 @@ Supports OCPI 2.2.1 and 2.3.0. Requires Node.js 22 or later.
 
 ## Features
 
-- **Server:** one handler for each module that you support. ocpikit routes each URL to its operation, checks the token, validates the body, pages lists with the `Link`, `X-Total-Count` and `X-Limit` headers, and answers in OCPI's envelope. It runs on Node.js, Express, Hono, Bun and Deno. See [Implement handlers](docs/guides/handlers.md).
-- **Client:** one typed method for each OCPI operation. You name a partner by its codes, and each call returns an outcome (`valid`, `invalid`, `unreadable`, `refused` or `unreachable`) with the data and its issues. Lists come one page at a time, a `GET` is retried, and every call has a timeout. See [Send requests](docs/guides/send-requests.md).
-- **Registration:** the credentials handshake in both directions, from an invite that you create or accept, and the renewal and end of a connection. Behind a hub, the parties that it lists are kept up to date. See [Register with a partner](docs/guides/registration.md).
-- **Typed objects and validation:** a TypeScript type for every object of both versions. Every object that you send or receive is checked against the OCPI 2.2.1 or 2.3.0 schemas and the rules that OCPI states across fields, and you can add rules of your own. Each issue has a path, a rule and a message. See [Create and validate objects](docs/guides/objects.md) and [Validation rules](docs/reference/validation.md).
-- **Updates by OCPI's rules:** `patch` applies a `PATCH` to the object you have, and `withEvse`, `withConnector` and `withCalendar` change one part of it. See [Update objects](docs/guides/objects.md#update-objects).
-- **Cost calculation:** `calculateCost` prices a charging session from its charging periods and tariffs, in both versions, and returns the totals of the CDR. See [Calculate CDR costs](docs/guides/costs.md).
-- **Checks:** `checkTariff` finds the problems in a tariff that its schema cannot see, and `checkChargingPeriods` those in a list of charging periods. See [Check a tariff](docs/guides/check-tariffs.md) and [Check charging periods](docs/guides/check-charging-periods.md).
-- **Ids:** `evseId` and `contractId` make EVSE ids and contract ids in the E-mobility ID format, with the check digit. See [Generate EVSE and contract ids](docs/guides/ids.md).
-- **Commands:** send a command with one call and receive its result in a handler. ocpikit creates the `response_url` and brings the result to you. See [Send and receive commands](docs/guides/commands.md).
-- **Middleware and hooks:** your own code around every request that you receive or send, such as a rate limit, tracing or an audit log, written once for all handlers. See [Add middleware and hooks](docs/guides/middleware.md).
-- **Logging and events:** one log line for every request, without your credentials tokens, or each line passed to your own logger. An event for each refused request, invalid object, retried `GET` and change of a registration. See [`logging`](docs/reference/configuration.md#logging) and [Events](docs/reference/events.md).
-- **Secure defaults:** requests go only to HTTPS URLs on public addresses, bodies have limits on size and depth, every wait has a timeout, and every loop has an end. See the [Production checklist](docs/guides/production.md).
-- **Your database:** your connections live in a platform registry of six methods that you write for your own database, and your OCPI data stays in your own tables. `memoryPlatformRegistry` is for development and tests. See [Implement the platform registry](docs/guides/platform-registry.md).
+### Protocol
+
+<details>
+<summary><b>Server</b>: one handler for each module that you support.</summary>
+
+ocpikit routes each URL to its operation, checks the token, validates the body, pages lists with the `Link`, `X-Total-Count` and `X-Limit` headers, and answers in OCPI's envelope. It runs on Node.js, Express, Hono, Bun and Deno.
+
+See [Implement handlers](docs/guides/handlers.md).
+
+</details>
+
+<details>
+<summary><b>Client</b>: one typed method for each OCPI operation.</summary>
+
+You name a partner by its codes, and each call returns an outcome (`valid`, `invalid`, `unreadable`, `refused` or `unreachable`) with the data and its issues. Lists come one page at a time, a `GET` is retried, and every call has a timeout.
+
+See [Send requests](docs/guides/send-requests.md).
+
+</details>
+
+<details>
+<summary><b>Registration</b>: the credentials handshake in both directions.</summary>
+
+It starts from an invite that you create or accept, and covers the renewal and end of a connection. Behind a hub, the parties that it lists are kept up to date.
+
+See [Register with a partner](docs/guides/registration.md).
+
+</details>
+
+<details>
+<summary><b>Commands</b>: send a command with one call, and receive its result in a handler.</summary>
+
+ocpikit creates the `response_url` and brings the result to you.
+
+See [Send and receive commands](docs/guides/commands.md).
+
+</details>
+
+### Objects
+
+<details>
+<summary><b>Typed objects and validation</b>: a TypeScript type for every object, checked in both directions.</summary>
+
+The types cover both versions. Every object that you send or receive is checked against the OCPI 2.2.1 or 2.3.0 schemas and the rules that OCPI states across fields, and you can add rules of your own. Each issue has a path, a rule and a message.
+
+See [Create and validate objects](docs/guides/objects.md) and [Validation rules](docs/reference/validation.md).
+
+</details>
+
+<details>
+<summary><b>Updates by OCPI's rules</b>: <code>patch</code> applies a <code>PATCH</code> to the object you have.</summary>
+
+`withEvse`, `withConnector` and `withCalendar` change one part of it.
+
+See [Update objects](docs/guides/objects.md#update-objects).
+
+</details>
+
+<details>
+<summary><b>Costs and checks</b>: price a charging session, and find the problems in its tariff and charging periods.</summary>
+
+`calculateCost` prices a charging session from its charging periods and tariffs, in both versions, and returns the totals of the CDR. `checkTariff` finds the problems in a tariff that its schema cannot see, and `checkChargingPeriods` those in a list of charging periods.
+
+See [Calculate CDR costs](docs/guides/costs.md), [Check a tariff](docs/guides/check-tariffs.md) and [Check charging periods](docs/guides/check-charging-periods.md).
+
+</details>
+
+<details>
+<summary><b>Ids</b>: <code>evseId</code> and <code>contractId</code> make ids with the check digit.</summary>
+
+They make EVSE ids and contract ids in the E-mobility ID format.
+
+See [Generate EVSE and contract ids](docs/guides/ids.md).
+
+</details>
+
+### Production
+
+<details>
+<summary><b>Middleware and hooks</b>: your own code around every request that you receive or send.</summary>
+
+A rate limit, tracing or an audit log, for example, written once for all handlers.
+
+See [Add middleware and hooks](docs/guides/middleware.md).
+
+</details>
+
+<details>
+<summary><b>Logging and events</b>: one log line for every request, without your credentials tokens.</summary>
+
+Each line can go to your own logger instead. You get an event for each refused request, invalid object, retried `GET` and change of a registration.
+
+See [`logging`](docs/reference/configuration.md#logging) and [Events](docs/reference/events.md).
+
+</details>
+
+<details>
+<summary><b>Secure defaults</b>: requests go only to HTTPS URLs on public addresses.</summary>
+
+Bodies have limits on size and depth, every wait has a timeout, and every loop has an end.
+
+See the [Production checklist](docs/guides/production.md).
+
+</details>
+
+<details>
+<summary><b>Your database</b>: your connections live in a platform registry of six methods that you write.</summary>
+
+You write it for your own database, and your OCPI data stays in your own tables. `memoryPlatformRegistry` is for development and tests.
+
+See [Implement the platform registry](docs/guides/platform-registry.md).
+
+</details>
 
 ## Install
 
