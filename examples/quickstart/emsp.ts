@@ -63,12 +63,16 @@ const client = createOcpiClient(config);
 
 // Read a list one page at a time. A call returns a result: its outcome says
 // whether the answer was read. Then data holds the page's locations, and
-// page.next is the next page, undefined on the last one.
+// page.next is the next page, undefined on the last one. The other outcomes
+// have no data, and their fields say why.
 const cpo = client.party({ country_code: "IN", party_id: "ACM" });
 let next: string | undefined;
 do {
   const result = await cpo.locations.listLocations({ next });
-  if (result.outcome !== "valid" && result.outcome !== "invalid") throw new Error(`the list was not read: ${result.outcome}`);
+  if (result.outcome === "unreachable") throw new Error(`unreachable: ${result.message}`);
+  if (result.outcome === "unreadable") throw new Error(`unreadable: ${result.issues.map((i) => `${i.rule}: ${i.message}`).join("; ")}`);
+  if (result.outcome === "refused")
+    throw new Error(`refused: HTTP ${result.httpStatus}, OCPI ${result.ocpiStatus ?? "none"}${result.message ? `, ${result.message}` : ""}`);
   for (const location of result.data) console.log(`${location.id}: ${location.name}, ${location.city}`);
   next = result.page.next;
 } while (next);

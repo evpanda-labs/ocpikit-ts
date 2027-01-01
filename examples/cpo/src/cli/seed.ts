@@ -2,14 +2,16 @@
 //
 //   node src/cli/seed.ts
 
-import { CiString, DateTime, Decimal, v221 } from "@evpanda/ocpikit";
-import { US } from "../config.ts";
+import { CiString, DateTime, Decimal, evseId } from "@evpanda/ocpikit";
+import * as ocpi from "@evpanda/ocpikit/v221";
+import { OWNER } from "../config.ts";
 import { save } from "../db.ts";
+import { issuesText } from "../ocpi.ts";
 
 const now = DateTime.now();
 
-const tariff: v221.Tariff = {
-  ...US,
+const tariff: ocpi.Tariff = {
+  ...OWNER,
   id: CiString.of("DC-FAST"),
   currency: "INR",
   // 18.50 for a kilowatt-hour, before 18% VAT. A Decimal keeps the text exact: 18.50 is sent as 18.50.
@@ -25,8 +27,8 @@ const sites = [
   { id: "MAA-01", name: "OMR Tech Park", address: "Rajiv Gandhi Salai, Perungudi", city: "Chennai", latitude: "12.961160", longitude: "80.240930" },
 ];
 
-const locations: v221.Location[] = sites.map((site, n) => ({
-  ...US,
+const locations: ocpi.Location[] = sites.map((site, n) => ({
+  ...OWNER,
   id: CiString.of(site.id),
   publish: true,
   name: site.name,
@@ -37,7 +39,8 @@ const locations: v221.Location[] = sites.map((site, n) => ({
   time_zone: "Asia/Kolkata",
   evses: [1, 2].map((k) => ({
     uid: CiString.of(`${site.id}-${k}`),
-    evse_id: CiString.of(`IN*ACM*E${n + 1}0${k}`),
+    // The id on the charger, such as IN*ACM*E101: our codes, E for an EVSE, and a number of our own.
+    evse_id: CiString.of(evseId({ countryCode: OWNER.country_code, partyId: OWNER.party_id, instance: `${n + 1}0${k}` })),
     status: "AVAILABLE",
     capabilities: ["REMOTE_START_STOP_CAPABLE", "RFID_READER"], // what handlers/commands.ts and cardTapped offer
     connectors: [
@@ -59,8 +62,9 @@ const locations: v221.Location[] = sites.map((site, n) => ({
 }));
 
 // What we publish is checked before it is stored: the same rules ocpikit checks it by when it is sent.
-const issues = [...v221.validate("Tariff", tariff), ...locations.flatMap((location) => v221.validate("Location", location))];
-if (issues.length > 0) throw new Error(`the seed has issues: ${issues.map((i) => `${i.path}: ${i.message}`).join("; ")}`);
+// checkTariff runs them on the tariff, then looks for what they cannot see, such as a price that is never charged.
+const issues = [...ocpi.checkTariff(tariff), ...locations.flatMap((location) => ocpi.validate("Location", location))];
+if (issues.length > 0) throw new Error(`the seed has issues: ${issuesText(issues)}`);
 
 save("tariffs", tariff);
 for (const location of locations) save("locations", location);

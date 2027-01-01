@@ -1,6 +1,6 @@
 # Quickstart
 
-In this tutorial, you run two OCPI platforms on your machine: a CPO that shares a charging location, and an eMSP that registers with the CPO and reads the location. Each platform is one file, without a database. The end of the page lists the steps to a complete [CPO](#build-a-cpo) or [eMSP](#build-an-emsp).
+In this tutorial, you run two OCPI platforms on your machine: a CPO that shares a charging location, and an eMSP that registers with the CPO and reads the location. Each platform is one file of under 100 lines, without a database, and ocpikit does the registration, the tokens and the paging between them. The end of the page lists the steps to a complete [CPO](#build-a-cpo) or [eMSP](#build-an-emsp).
 
 ## What you build
 
@@ -98,7 +98,7 @@ const locations: ocpi.LocationsSender = {
 };
 ```
 
-ocpikit validates the request before it calls your method. `listLocations` receives `offset` and `limit`, and returns one page of locations and the total number. ocpikit adds the pagination headers to the response. See [Implement handlers](guides/handlers.md).
+ocpikit checks the token and validates the request before it calls your method, so each method holds only the lookup. `listLocations` receives `offset` and `limit`, always set, and returns one page of locations and the total number. ocpikit adds the pagination headers to the response. See [Implement handlers](guides/handlers.md).
 
 ## Step 3: Create the server
 
@@ -247,12 +247,16 @@ const client = createOcpiClient(config);
 
 // Read a list one page at a time. A call returns a result: its outcome says
 // whether the answer was read. Then data holds the page's locations, and
-// page.next is the next page, undefined on the last one.
+// page.next is the next page, undefined on the last one. The other outcomes
+// have no data, and their fields say why.
 const cpo = client.party({ country_code: "IN", party_id: "ACM" });
 let next: string | undefined;
 do {
   const result = await cpo.locations.listLocations({ next });
-  if (result.outcome !== "valid" && result.outcome !== "invalid") throw new Error(`the list was not read: ${result.outcome}`);
+  if (result.outcome === "unreachable") throw new Error(`unreachable: ${result.message}`);
+  if (result.outcome === "unreadable") throw new Error(`unreadable: ${result.issues.map((i) => `${i.rule}: ${i.message}`).join("; ")}`);
+  if (result.outcome === "refused")
+    throw new Error(`refused: HTTP ${result.httpStatus}, OCPI ${result.ocpiStatus ?? "none"}${result.message ? `, ${result.message}` : ""}`);
   for (const location of result.data) console.log(`${location.id}: ${location.name}, ${location.city}`);
   next = result.page.next;
 } while (next);
@@ -264,7 +268,7 @@ http.close();
 
 The client has the same platform registry as the server, so it finds the CPO that the server has registered. [`client.party`](reference/client.md#party) provides every OCPI operation as a method. You identify a partner by its country code and party id. Its role is optional, because the operation already says where the request goes.
 
-Every call returns a [`ClientResult`](reference/types.md#clientresult). Its `outcome` is `valid` or `invalid` when the CPO answered and the answer was read: then `data` holds what the call reads, here one page of locations. An `invalid` result has issues, which are in `issues`. The other outcomes, `unreadable`, `refused` and `unreachable`, have no data. See [Send requests](guides/send-requests.md).
+Every call returns a [`ClientResult`](reference/types.md#clientresult). Its `outcome` is `valid` or `invalid` when the CPO answered and the answer was read: then `data` holds what the call reads, here one page of locations. An `invalid` result has issues, which are in `issues`. The other outcomes have no data, and the error that the example throws says why: the reason that there is no response (`unreachable`), the [rule](reference/validation.md#rules-of-a-response) that the response breaks, such as `not_json` (`unreadable`), or the HTTP status, the OCPI status and the message of the CPO (`refused`). See [Use the result](guides/send-requests.md#use-the-result).
 
 `listLocations` returns one page. To read the complete list, repeat the call with `page.next` until it is `undefined`. All lists in ocpikit work this way. See [Read a list](guides/send-requests.md#read-a-list).
 
@@ -298,6 +302,8 @@ The lines that start with `ocpikit:` are the request log. `sent` is a request th
 | 7 | The eMSP requests the locations |
 | 8 | The location that was returned |
 
+Neither file contains code for the five requests of the registration: ocpikit sends and answers them, and saves the new tokens in the platform registry of each side.
+
 The terminal of the CPO shows the same requests from the other side:
 
 ```text
@@ -328,10 +334,10 @@ The CPO in this tutorial serves one location from memory. A complete CPO uses a 
 | Step | Guide | Example |
 |---|---|---|
 | 1. Store your connections in a database | [Implement the platform registry](guides/platform-registry.md) | [`registry.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/registry.ts) |
-| 2. Serve your locations and tariffs | [Implement handlers](guides/handlers.md) | [`handlers/locations.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/handlers/locations.ts), [`handlers/tariffs.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/handlers/tariffs.ts) |
+| 2. Serve your locations and tariffs | [Implement handlers](guides/handlers.md), [Generate EVSE and contract ids](guides/ids.md#make-an-evse-id-as-a-cpo), [Check a tariff](guides/check-tariffs.md) | [`handlers/locations.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/handlers/locations.ts), [`handlers/tariffs.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/handlers/tariffs.ts), [`cli/seed.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/cli/seed.ts) |
 | 3. Receive the tokens of drivers who may charge | [Implement handlers](guides/handlers.md) | [`handlers/tokens.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/handlers/tokens.ts) |
 | 4. Send the status of EVSEs and sessions as it changes | [Send requests](guides/send-requests.md) | [`push/locations.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/push/locations.ts), [`push/sessions.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/push/sessions.ts) |
-| 5. Send a CDR after each session | [Handle errors](guides/send-requests.md#handle-errors) | [`push/cdrs.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/push/cdrs.ts), [`handlers/cdrs.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/handlers/cdrs.ts) |
+| 5. Price each session and send its CDR | [Calculate CDR costs](guides/costs.md#price-a-cdr-as-a-cpo), [Send a CDR](guides/send-requests.md#send-a-cdr) | [`chargers.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/chargers.ts), [`push/cdrs.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/push/cdrs.ts), [`handlers/cdrs.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/handlers/cdrs.ts) |
 | 6. Start and stop sessions on request | [Send and receive commands](guides/commands.md) | [`handlers/commands.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/handlers/commands.ts), [`push/commands.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/push/commands.ts) |
 | 7. Prepare for production | [Production checklist](guides/production.md) |  |
 
@@ -346,8 +352,8 @@ The eMSP in this tutorial reads the locations once. A complete eMSP keeps its co
 | 1. Store your connections in a database | [Implement the platform registry](guides/platform-registry.md) | [`registry.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/registry.ts) |
 | 2. Read the locations and tariffs of each CPO | [Read a list](guides/send-requests.md#read-a-list) | [`pull.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/pull.ts) |
 | 3. Receive their updates | [Implement handlers](guides/handlers.md) | [`handlers/locations.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/handlers/locations.ts), [`handlers/tariffs.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/handlers/tariffs.ts) |
-| 4. Share your drivers' tokens | [Send requests](guides/send-requests.md) | [`handlers/tokens.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/handlers/tokens.ts), [`push/tokens.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/push/tokens.ts) |
-| 5. Receive sessions and CDRs | [Implement handlers](guides/handlers.md) | [`handlers/sessions.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/handlers/sessions.ts), [`handlers/cdrs.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/handlers/cdrs.ts) |
+| 4. Share your drivers' tokens | [Send requests](guides/send-requests.md), [Generate EVSE and contract ids](guides/ids.md#make-a-contract-id-as-an-emsp) | [`handlers/tokens.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/handlers/tokens.ts), [`push/tokens.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/push/tokens.ts), [`cli/seed.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/cli/seed.ts) |
+| 5. Receive sessions and CDRs | [Implement handlers](guides/handlers.md), [Check a CDR as an eMSP](guides/costs.md#check-a-cdr-as-an-emsp) | [`handlers/sessions.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/handlers/sessions.ts), [`handlers/cdrs.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/handlers/cdrs.ts) |
 | 6. Start and stop sessions from your app | [Send and receive commands](guides/commands.md) | [`push/commands.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/push/commands.ts), [`handlers/commands.ts`](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/handlers/commands.ts) |
 | 7. Prepare for production | [Production checklist](guides/production.md) |  |
 

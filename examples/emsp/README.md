@@ -10,8 +10,8 @@ Volt Mobility (IN-VLT): an e-mobility service provider's OCPI service, on MongoD
 | Tariffs | Receiver | CPOs send their tariffs, and take them back |
 | Sessions | Receiver | A CPO sends the session of one of the eMSP's drivers when it starts and when it changes. The charging periods of a PATCH are added to those the session has, as OCPI says |
 | CDRs | Receiver | A CPO posts the charge detail record of a session that has ended. It is kept as it first came |
-| Tokens | Sender | CPOs read the eMSP's tokens in pages, and ask whether a token may charge. `pushToken` sends one token to every connected CPO: call it when a token is new or has changed |
-| Commands | Sender | The app asks a CPO to start or stop a session. The charger's result arrives at the `response_url` it gave, and is taken only from the platform the command went to |
+| Tokens | Sender | CPOs read the eMSP's tokens in pages, and ask whether a token may charge. `pushToken` sends one token to every connected CPO at once: call it when a token is new or has changed |
+| Commands | Sender | The app asks a CPO to start or stop a session. The charger's result arrives at the `response_url` it gave, and is taken only from the platform the command went to. A command with no answer is still waited for: the CPO may have taken it |
 
 ## Files
 
@@ -20,7 +20,7 @@ Volt Mobility (IN-VLT): an e-mobility service provider's OCPI service, on MongoD
 | [`compose.yaml`](compose.yaml) | MongoDB, for this machine |
 | [`src/main.ts`](src/main.ts) | The service: `node:http` and events |
 | [`src/config.ts`](src/config.ts) | Who the app is, and the settings |
-| [`src/ocpi.ts`](src/ocpi.ts) | `createOcpiClient` and `createOcpiServer`, and what the rest of the app uses of them: `party`, `acceptInvite`, `unregister`, `responseUrl` |
+| [`src/ocpi.ts`](src/ocpi.ts) | `createOcpiClient` and `createOcpiServer`, and what the rest of the app uses of them: `party`, `acceptInvite`, `unregister`, `responseUrl`. Also `failed`, `issuesText` and `errorText`, which put what went wrong in words |
 | [`src/db.ts`](src/db.ts) | The connection, the indexes, and `find`, `first`, `save`, `change`, `remove` and `page` for OCPI objects |
 | [`src/registry.ts`](src/registry.ts) | The `PlatformRegistry` on the `platforms` and `parties` collections |
 | [`src/sent-commands.ts`](src/sent-commands.ts) | The commands the app sent |
@@ -62,7 +62,7 @@ Two rules keep what is stored right when requests arrive together. An object is 
 | `node src/cli/seed.ts` | Stores three tokens, one of them blocked |
 | `node src/cli/connect.ts <name> <invite file>` | Connects to a CPO with its invite, under a name of your choice, and prints the id of its platform |
 | `node src/cli/pull.ts` | Reads the CPOs' locations, tariffs, sessions and CDRs, page by page: everything the first time, then only what changed |
-| `node src/cli/send-tokens.ts` | Sends every token to every connected CPO |
+| `node src/cli/send-tokens.ts` | Sends every token to every connected CPO, also to one that missed a push |
 | `node src/cli/start.ts <location id> [EVSE uid] [token uid]` | Starts a session, and waits for the charger's result and the session |
 | `node src/cli/stop.ts [session id]` | Stops a session, and waits for the charger's result and the CDR |
 | `node src/cli/list.ts` | Shows the platforms with their ids, without their tokens, and how many of each object there are |

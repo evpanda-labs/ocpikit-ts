@@ -2,7 +2,8 @@
 // the command line tools open the same database.
 
 import type { Page, PageQuery } from "@evpanda/ocpikit";
-import { DateTime, Decimal, v221 } from "@evpanda/ocpikit";
+import { DateTime, Decimal } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 import type { Document, Filter } from "mongodb";
 import { Decimal128, MongoClient, MongoServerError, MongoServerSelectionError } from "mongodb";
 import { MONGODB_DATABASE, MONGODB_URL } from "./config.ts";
@@ -10,6 +11,8 @@ import { MONGODB_DATABASE, MONGODB_URL } from "./config.ts";
 const client = new MongoClient(MONGODB_URL, {
   ignoreUndefined: true, // a field that is absent stays absent, never null
   serverSelectionTimeoutMS: 5000,
+  // No operation waits longer: a request from a CPO is answered, with an error if it must be, before the CPO gives up.
+  timeoutMS: 10_000,
 });
 
 export const db = client.db(MONGODB_DATABASE);
@@ -20,7 +23,7 @@ export const close = (): Promise<void> => client.close();
 /** The collections that hold OCPI objects, and the object each holds. */
 const OBJECTS = { locations: "Location", tariffs: "Tariff", sessions: "Session", cdrs: "CDR", tokens: "Token" } as const;
 export type Kind = keyof typeof OBJECTS;
-export type ObjectOf<K extends Kind> = v221.Objects[(typeof OBJECTS)[K]];
+export type ObjectOf<K extends Kind> = ocpi.Objects[(typeof OBJECTS)[K]];
 
 /** One OCPI object, kept whole under `object`, next to the fields it is found by. */
 interface Stored {
@@ -48,7 +51,7 @@ export interface Key {
 const keyOf = (key: Key): string => `${key.country_code}/${key.party_id}/${key.id}`.toUpperCase();
 
 /** What stands for a token's id: OCPI knows a token by its uid and its type together. */
-export const tokenId = ({ type, uid }: Pick<v221.Token, "type" | "uid">): string => `${type}/${uid}`;
+export const tokenId = ({ type, uid }: Pick<ocpi.Token, "type" | "uid">): string => `${type}/${uid}`;
 
 /**
  * An OCPI object as MongoDB keeps it. Each Decimal becomes a Decimal128,
@@ -127,29 +130,6 @@ export async function change<K extends Kind>(kind: K, key: Key, make: (current: 
     if (written.matchedCount === 1) return true;
   }
   throw new Error(`${kind} ${keyOf(key)} kept changing: not written`);
-}
-
-/**
- * v221.patch, unless the fields are older than what we hold: two changes can
- * arrive in the wrong order, and a late one must not undo the newer. What it
- * said comes with the next pull.
- */
-export function patched<K extends "Location" | "EVSE" | "Connector" | "Session">(
-  object: K,
-  current: v221.Objects[K],
-  fields: v221.Objects[`${K}Patch`],
-): v221.Objects[K] {
-  return newest(current, fields) === current ? current : v221.patch(object, current, fields as never);
-}
-
-/** The one of two that changed last. The second, when both changed at once. */
-export function newest<A extends Changed, B extends Partial<Changed>>(held: A, given: B): A | B {
-  return given.last_updated && DateTime.toDate(given.last_updated) < DateTime.toDate(held.last_updated) ? held : given;
-}
-
-/** What OCPI objects say of their last change. */
-interface Changed {
-  last_updated: DateTime;
 }
 
 /** Deletes an object. Nothing happens when it is not there. */

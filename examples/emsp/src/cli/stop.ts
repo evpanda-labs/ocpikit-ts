@@ -7,7 +7,7 @@
 
 import { close, first } from "../db.ts";
 import { stopSession } from "../push/commands.ts";
-import { sent } from "../sent-commands.ts";
+import { sentCommands } from "../sent-commands.ts";
 import { arrived } from "./wait.ts";
 
 const [sessionId] = process.argv.slice(2);
@@ -17,10 +17,13 @@ try {
   if (!session) throw new Error(sessionId ? `no active session ${sessionId}` : "no session is active");
 
   const command = await stopSession(session);
-  console.log(`STOP_SESSION for ${session.id}: the CPO answered ${command.response}`);
-  if (command.response !== "ACCEPTED") throw new Error("the CPO did not take the command");
+  // Without an answer, the CPO may have taken the command (push/commands.ts says why there is none), so its result is waited for all the same.
+  if (command.response) {
+    console.log(`STOP_SESSION for ${session.id}: the CPO answered ${command.response}`);
+    if (command.response !== "ACCEPTED") throw new Error("the CPO did not take the command");
+  }
 
-  const result = await arrived(command.timeout, async () => (await sent.findOne({ _id: command._id }))?.result);
+  const result = await arrived(command.timeout, async () => (await sentCommands.findOne({ _id: command._id }))?.result);
   console.log(`the charger answered ${result}`);
   if (result !== "ACCEPTED") throw new Error("the charger did not stop");
 

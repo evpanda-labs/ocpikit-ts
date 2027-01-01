@@ -1,7 +1,8 @@
 // Sessions, sender side: an eMSP reads the sessions of its own drivers.
 
-import type { OcpiRequest, v221 } from "@evpanda/ocpikit";
+import type { OcpiRequest } from "@evpanda/ocpikit";
 import { notImplemented, OcpiError } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 import { page } from "../db.ts";
 
 /**
@@ -14,7 +15,7 @@ export function emspOf(req: Pick<OcpiRequest, "fromParty">): NonNullable<OcpiReq
   return req.fromParty;
 }
 
-export const sessions: v221.SessionsSender = {
+export const sessions: ocpi.SessionsSender = {
   listSessions: (req) => page("sessions", req.query, emspOf(req)),
   // OCPI makes this one optional. An optional method is implemented or set to notImplemented, never left out.
   putChargingPreferences: notImplemented,

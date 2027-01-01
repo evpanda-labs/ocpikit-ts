@@ -68,6 +68,10 @@ create table if not exists cdrs (
   object       text not null
 ) strict;
 
+-- An eMSP's list of sessions or CDRs shows only its own, by last_updated.
+create index if not exists sessions_by_emsp on sessions (country_code, party_id, last_updated);
+create index if not exists cdrs_by_emsp on cdrs (country_code, party_id, last_updated);
+
 -- What eMSPs send us: the tokens their drivers charge with.
 create table if not exists tokens (
   country_code text not null collate nocase,
@@ -78,6 +82,9 @@ create table if not exists tokens (
   object       text not null,
   primary key (country_code, party_id, uid, type)
 ) strict;
+
+-- A card held to a charger says only its uid: which eMSP issued it is looked up.
+create index if not exists tokens_by_uid on tokens (uid, type);
 
 -- Commands taken from eMSPs. The charger answers later, and the result goes to
 -- the command's response_url, addressed to the eMSP that sent it.

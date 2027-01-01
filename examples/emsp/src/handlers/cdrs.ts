@@ -1,11 +1,11 @@
 // CDRs, receiver side: a CPO posts the charge detail record of a session that
 // has ended. What we bill the driver comes from it.
 
-import type { v221 } from "@evpanda/ocpikit";
 import { OcpiError } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 import { find, save } from "../db.ts";
 
-export const cdrs: v221.CDRsReceiver = {
+export const cdrs: ocpi.CDRsReceiver = {
   // A CDR is never changed: db.ts keeps one that arrives a second time as it first came.
   // ocpikit answers with the URL of our copy, in the Location header: our CDRs URL with the CDR's id after it.
   postCdr: (_req, cdr) => save("cdrs", cdr),

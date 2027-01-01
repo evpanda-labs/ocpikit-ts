@@ -22,7 +22,9 @@ src/
 ├── hooks.ts              the eMSP only: what is checked before a handler runs
 ├── sent-commands.ts      the eMSP only: the commands it sent, and their results
 ├── push/                 one file for each OCPI module it sends
-└── cli/                  what an operator runs: invite, connect, pull, list
+├── chargers.ts           the CPO only: the charge points it plays, in place of OCPP
+├── pull.ts               the eMSP only: reads each CPO's lists, page by page
+└── cli/                  what an operator runs: seed, invite, connect, pull, start, stop, tap, list
 ```
 
 ## Run them together
@@ -54,12 +56,12 @@ npm run examples
 
 5. A driver charges from the eMSP's app: the eMSP starts a session at the CPO, and stops it. The CPO sends the session and its CDR.
   $ node emsp/src/cli/start.ts BLR-01
-    emsp | START_SESSION at BLR-01 for token 04A1B2C3D4E5F6: the CPO answered ACCEPTED
+    emsp | START_SESSION at BLR-01 for token VLT-0001: the CPO answered ACCEPTED
     emsp | the charger answered ACCEPTED
     emsp | session S-1 is ACTIVE at BLR-01, EVSE BLR-01-1
   $ node emsp/src/cli/stop.ts
     ...
-    emsp | CDR CDR-S-1: 0.750 kWh, 16.38 INR with VAT
+    emsp | CDR CDR-S-1: 0.75 kWh, 16.37 INR with VAT
 
 6. Two drivers hold a card to a charger: the CPO asks the eMSP first. One card was reported lost.
   $ node cpo/src/cli/tap.ts 04C3D4E5F6A7B8 HYD-01
@@ -106,6 +108,8 @@ Each app's README has its settings and all its tools: [`cpo/`](cpo/README.md), [
 | Exact numbers in a database: 18.50 stays 18.50 | [`cpo/src/db.ts`](cpo/src/db.ts) (JSON text), [`emsp/src/db.ts`](emsp/src/db.ts) (`Decimal128`) |
 | The handshake, with the invite in a file only its owner can read | [`cpo/src/cli/invite.ts`](cpo/src/cli/invite.ts), [`emsp/src/cli/connect.ts`](emsp/src/cli/connect.ts) |
 | A command and its result, from end to end | [`emsp/src/push/commands.ts`](emsp/src/push/commands.ts), [`cpo/src/handlers/commands.ts`](cpo/src/handlers/commands.ts), [`cpo/src/push/commands.ts`](cpo/src/push/commands.ts), [`emsp/src/handlers/commands.ts`](emsp/src/handlers/commands.ts) |
+| A session priced by its tariff with `calculateCost`, and the tariff checked with `checkTariff` | `stop` in [`cpo/src/chargers.ts`](cpo/src/chargers.ts), [`cpo/src/cli/seed.ts`](cpo/src/cli/seed.ts) |
+| EVSE ids and contract ids made with `evseId` and `contractId` | [`cpo/src/cli/seed.ts`](cpo/src/cli/seed.ts), [`emsp/src/cli/seed.ts`](emsp/src/cli/seed.ts) |
 | A CDR posted until the eMSP has it, and the URL of the eMSP's copy kept | [`cpo/src/push/cdrs.ts`](cpo/src/push/cdrs.ts), [`emsp/src/handlers/cdrs.ts`](emsp/src/handlers/cdrs.ts) |
 | Real-time authorization | `cardTapped` in [`cpo/src/chargers.ts`](cpo/src/chargers.ts), [`emsp/src/handlers/tokens.ts`](emsp/src/handlers/tokens.ts) |
 | A hook: a check against the database before two handlers | [`emsp/src/hooks.ts`](emsp/src/hooks.ts), listed in [`emsp/src/ocpi.ts`](emsp/src/ocpi.ts) |

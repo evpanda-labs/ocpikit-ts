@@ -1,10 +1,10 @@
 // Tariffs, receiver side: CPOs send us the prices their connectors refer to.
 
-import type { v221 } from "@evpanda/ocpikit";
 import { OcpiError } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 import { find, remove, save } from "../db.ts";
 
-export const tariffs: v221.TariffsReceiver = {
+export const tariffs: ocpi.TariffsReceiver = {
   async getTariff(req) {
     const found = await find("tariffs", { ...req.params, id: req.params.tariff_id });
     if (!found) throw OcpiError.notFound();

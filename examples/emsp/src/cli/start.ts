@@ -8,7 +8,8 @@
 import { CiString } from "@evpanda/ocpikit";
 import { close, first } from "../db.ts";
 import { startSession } from "../push/commands.ts";
-import { sent } from "../sent-commands.ts";
+import { tokenLabel } from "../push/tokens.ts";
+import { sentCommands } from "../sent-commands.ts";
 import { arrived } from "./wait.ts";
 
 const [locationId, evseUid, tokenUid] = process.argv.slice(2);
@@ -20,11 +21,14 @@ try {
   if (!location || !token) throw new Error(location ? "no such token" : `no location ${locationId}: pull the CPO's locations first`);
 
   const command = await startSession(location, evseUid ? CiString.of(evseUid) : undefined, token);
-  console.log(`START_SESSION at ${location.id} for token ${token.uid}: the CPO answered ${command.response}`);
-  if (command.response !== "ACCEPTED") throw new Error("the CPO did not take the command");
+  // Without an answer, the CPO may have taken the command (push/commands.ts says why there is none), so its result is waited for all the same.
+  if (command.response) {
+    console.log(`START_SESSION at ${location.id} for token ${tokenLabel(token)}: the CPO answered ${command.response}`);
+    if (command.response !== "ACCEPTED") throw new Error("the CPO did not take the command");
+  }
 
-  // The charger's result comes to handlers/commands.ts, within the time the CPO gave.
-  const result = await arrived(command.timeout, async () => (await sent.findOne({ _id: command._id }))?.result);
+  // The charger's result comes to handlers/commands.ts, within the time the CPO gave, or 30 seconds when it gave none.
+  const result = await arrived(command.timeout, async () => (await sentCommands.findOne({ _id: command._id }))?.result);
   console.log(`the charger answered ${result}`);
   if (result !== "ACCEPTED") throw new Error("the charger did not start");
 

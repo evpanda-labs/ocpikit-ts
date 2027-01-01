@@ -3,9 +3,11 @@
 
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { SQLInputValue } from "node:sqlite";
 import { DatabaseSync } from "node:sqlite";
 import type { Page, PageQuery, Party } from "@evpanda/ocpikit";
-import { DateTime, v221 } from "@evpanda/ocpikit";
+import { DateTime } from "@evpanda/ocpikit";
+import * as ocpi from "@evpanda/ocpikit/v221";
 import { DATABASE_FILE } from "./config.ts";
 
 mkdirSync(dirname(DATABASE_FILE), { recursive: true });
@@ -36,14 +38,14 @@ export function transaction<T>(work: () => T): T {
 /** The tables that hold our own OCPI objects, and the object each holds. */
 const OBJECTS = { locations: "Location", tariffs: "Tariff", sessions: "Session", cdrs: "CDR" } as const;
 type Table = keyof typeof OBJECTS;
-type ObjectOf<T extends Table> = v221.Objects[(typeof OBJECTS)[T]];
+type ObjectOf<T extends Table> = ocpi.Objects[(typeof OBJECTS)[T]];
 
 /** A moment as the last_updated columns keep it: in milliseconds. */
 export const millis = (moment: string): number => DateTime.toDate(moment).getTime();
 
 /** An OCPI object from its JSON column. decode keeps its numbers exact: 18.000 is read as 18.000. */
-export function fromJson<K extends keyof v221.Objects & string>(object: K, json: unknown): v221.Objects[K] {
-  return v221.decode(object, String(json)).value;
+export function fromJson<K extends keyof ocpi.Objects & string>(object: K, json: unknown): ocpi.Objects[K] {
+  return ocpi.decode(object, String(json)).value;
 }
 
 /** One of our objects by its id, or undefined. */
@@ -52,15 +54,22 @@ export function find<T extends Table>(table: T, id: string): ObjectOf<T> | undef
   return row && (fromJson(OBJECTS[table], row.object) as ObjectOf<T>);
 }
 
+/** Adds a row to a table whose key is id, or replaces the row with the same id: each column the row names is written. */
+export function upsert(table: Table | "platforms", row: Record<string, SQLInputValue>): void {
+  const columns = Object.keys(row);
+  // The names go into the SQL itself, so they must be names: never take a row's keys from a request.
+  if (!columns.every((column) => /^[a-z_]+$/.test(column))) throw new Error(`not a column name: ${columns.join(", ")}`);
+  db.prepare(
+    `insert into ${table} (${columns.join(", ")}) values (${columns.map(() => "?").join(", ")})
+     on conflict (id) do update set ${columns.map((column) => `${column} = excluded.${column}`).join(", ")}`,
+  ).run(...Object.values(row));
+}
+
 /** Adds one of our objects, or replaces it. A session and a CDR are kept under the eMSP that issued the token. */
 export function save<T extends Table>(table: T, object: ObjectOf<T>): void {
-  const columns: Record<string, string | number> = { id: object.id, last_updated: millis(object.last_updated), object: JSON.stringify(object) };
-  if ("cdr_token" in object) Object.assign(columns, { country_code: object.cdr_token.country_code, party_id: object.cdr_token.party_id });
-  const names = Object.keys(columns);
-  db.prepare(
-    `insert into ${table} (${names.join(", ")}) values (${names.map(() => "?").join(", ")})
-     on conflict (id) do update set ${names.map((name) => `${name} = excluded.${name}`).join(", ")}`,
-  ).run(...Object.values(columns));
+  const row: Record<string, SQLInputValue> = { id: object.id, last_updated: millis(object.last_updated), object: JSON.stringify(object) };
+  if ("cdr_token" in object) Object.assign(row, { country_code: object.cdr_token.country_code, party_id: object.cdr_token.party_id });
+  upsert(table, row);
 }
 
 /**

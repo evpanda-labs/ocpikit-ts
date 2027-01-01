@@ -22,6 +22,8 @@ import { MongoClient } from "mongodb";
 
 /** The services this run started, so that it can stop them. */
 const services: ChildProcess[] = [];
+/** What each service wrote to stderr, where ocpikit's console.warn and console.error go. */
+const serviceErrors: { name: string; errors: () => string }[] = [];
 
 interface App {
   name: string;
@@ -53,22 +55,24 @@ const quickCpo: App = { ...cpo, folder: quickstart, shown: "quickstart", env: { 
 const quickEmsp: App = { ...emsp, folder: quickstart, shown: "quickstart", env: { EMSP_PORT: emsp.env.PORT ?? "" } };
 
 /** Starts one of an app's files with Node, as this file was started. Each line it prints is shown under the app's name. */
-function start(of: App, file: string, ...args: string[]): { child: ChildProcess; output: () => string } {
+function start(of: App, file: string, ...args: string[]): { child: ChildProcess; output: () => string; errors: () => string } {
   const child = spawn(process.execPath, [...process.execArgv, ...of.options, join(of.folder, file), ...args], {
     env: { ...process.env, ...of.env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
+  let errors = "";
   for (const stream of [child.stdout, child.stderr]) {
     let unfinished = "";
     stream?.setEncoding("utf8").on("data", (text: string) => {
       output += text;
+      if (stream === child.stderr) errors += text;
       const lines = (unfinished + text).split("\n");
       unfinished = lines.pop() ?? "";
       for (const line of lines) console.log(`    ${of.name.padEnd(4)} | ${line}`);
     });
   }
-  return { child, output: () => output };
+  return { child, output: () => output, errors: () => errors };
 }
 
 /** Runs a command line tool to its end. Answers with what it printed. */
@@ -83,8 +87,9 @@ async function run(of: App, file: string, ...args: string[]): Promise<string> {
 /** Starts an app's service, and waits until it says that it is serving. */
 async function serve(of: App, file = "main.ts"): Promise<void> {
   console.log(`  $ node ${of.shown}/${file}`);
-  const { child, output } = start(of, file);
+  const { child, output, errors } = start(of, file);
   services.push(child);
+  serviceErrors.push({ name: `${of.shown}/${file}`, errors });
   // Its own line, not an answer on the port: something else may be listening there.
   for (let tries = 0; tries < 40 && child.exitCode === null; tries++) {
     if (output().includes(`serving ${of.baseUrl}`)) return;
@@ -104,6 +109,16 @@ async function stopServices(): Promise<void> {
 
 function expect(output: string, ...lines: string[]): void {
   for (const line of lines) if (!output.includes(line)) throw new Error(`expected "${line}"`);
+}
+
+/** A clean run writes no warning or error: one that a service wrote after it started fails the run, with the line. */
+function noWarnings(): void {
+  for (const { name, errors } of serviceErrors) {
+    const line = errors()
+      .split("\n")
+      .find((l) => l.startsWith("ocpikit: "));
+    if (line !== undefined) throw new Error(`${name} wrote: ${line}`);
+  }
 }
 
 try {
@@ -127,13 +142,13 @@ try {
   console.log("\n5. A driver charges from the eMSP's app: the eMSP starts a session at the CPO, and stops it. The CPO sends the session and its CDR.");
   await run(emsp, "cli/start.ts", "BLR-01");
   await sleep(2000);
-  await run(emsp, "cli/stop.ts");
+  expect(await run(emsp, "cli/stop.ts"), "CDR CDR-S-1: ", "INR with VAT");
 
   console.log("\n6. Two drivers hold a card to a charger: the CPO asks the eMSP first. One card was reported lost.");
   expect(await run(cpo, "cli/tap.ts", "04C3D4E5F6A7B8", "HYD-01"), "BLOCKED, no session");
   expect(await run(cpo, "cli/tap.ts", "04B2C3D4E5F6A7", "HYD-01"), "ALLOWED, session S-2 started");
   await sleep(2000);
-  await run(emsp, "cli/stop.ts");
+  expect(await run(emsp, "cli/stop.ts"), "CDR CDR-S-2: ", "INR with VAT");
 
   console.log("\n7. What each holds now.");
   expect(await run(cpo, "cli/list.ts"), "volt: REGISTERED", "IN-VLT EMSP CONNECTED", "sessions: 2", "cdrs: 2", "tokens: 3", "commands: 3");
@@ -150,6 +165,7 @@ try {
   await serve(quickCpo, "cpo.ts");
   expect(await run(quickEmsp, "emsp.ts"), "Acme Charging is REGISTERED, on OCPI 2.2.1", "BLR-01: Indiranagar Hub, Bengaluru");
 
+  noWarnings();
   console.log("\nDone: both apps ran from an invite to a CDR, and the quickstart ran.");
 } finally {
   // Only what this run started and made: its services, its database, its folder and the quickstart's invite.

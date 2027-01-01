@@ -10,7 +10,7 @@ import { toNodeHandler } from "@evpanda/ocpikit/node";
 import { answerCommands, closeOldStarts, pushesDone } from "./chargers.ts";
 import { PORT } from "./config.ts";
 import { db } from "./db.ts";
-import { server } from "./ocpi.ts";
+import { errorText, server } from "./ocpi.ts";
 import { pushUndelivered } from "./push/cdrs.ts";
 
 // The server is a web-standard fetch handler: on Bun or Deno, serve server.fetch itself.
@@ -26,26 +26,32 @@ const chargers = setInterval(() => {
   try {
     answerCommands();
   } catch (err) {
-    console.error(err instanceof Error ? err.message : err);
+    console.error(errorText(err));
   }
 }, 1000);
 
 // Once a minute, the CDRs that could not be delivered are sent again. One round ends before the next begins.
+// A round that fails, when the database is busy say, is logged: the service goes on, and the next round tries again.
 let resending: Promise<void> | undefined;
 const resend = setInterval(() => {
-  resending ??= pushUndelivered().finally(() => {
-    resending = undefined;
-  });
+  resending ??= pushUndelivered()
+    .catch((err) => console.error(`CDRs not sent again: ${errorText(err)}`))
+    .finally(() => {
+      resending = undefined;
+    });
 }, 60_000);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     clearInterval(chargers);
     clearInterval(resend);
-    // What is being sent still writes to the database, so that is closed last.
-    http.close(async () => {
-      await Promise.all([pushesDone(), resending]);
-      db.close();
+    // A request or a push that never ends does not keep the service up: 25 seconds, within Kubernetes' 30.
+    setTimeout(() => process.exit(1), 25_000).unref();
+    // What is being sent still writes to the database, so that is closed last, also when a push failed.
+    http.close(() => {
+      Promise.all([pushesDone(), resending])
+        .catch((err: unknown) => console.error(`stopping: ${errorText(err)}`))
+        .finally(() => db.close());
     });
   });
 }

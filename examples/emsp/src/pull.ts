@@ -5,11 +5,11 @@
 // read too: all of it the first time, then only what changed since. Run it
 // from a timer or a queue; ocpikit keeps nothing between runs.
 
-import type { ClientResult, ListPage, PageQuery, Party } from "@evpanda/ocpikit";
+import type { ClientResult, Issue, ListPage, PageQuery, Party } from "@evpanda/ocpikit";
 import { DateTime } from "@evpanda/ocpikit";
 import { db, type Kind, type ObjectOf, save } from "./db.ts";
 import { isOurs } from "./hooks.ts";
-import { failed, party } from "./ocpi.ts";
+import { errorText, failed, issuesText, party } from "./ocpi.ts";
 import { connectedCpos } from "./registry.ts";
 
 /** What one page is asked for with: OCPI's filters, and page.next of the page before. */
@@ -59,16 +59,23 @@ async function read<K extends ListName>(name: K, cpo: Party): Promise<Pulled> {
       // A page that cannot be used ends the pull of this list. The mark stays, so the next pull asks from the same moment again.
       if (result.outcome !== "valid" && result.outcome !== "invalid") return { ...pulled, error: `page ${pulled.pages + 1}: ${failed(result)}` };
       const { data, page, issues } = result;
+      // A list comes as the CPO sent it, and each issue names the object it is in: grouped once, as a page can hold thousands.
+      const byItem = new Map<number | undefined, Issue[]>();
+      for (const issue of issues) {
+        const its = byItem.get(issue.item);
+        if (its) its.push(issue);
+        else byItem.set(issue.item, [issue]);
+      }
       for (const [index, object] of data.entries()) {
-        // A list comes as the CPO sent it, and each issue names the object it is in. We save only what is valid, as we take only what is valid when it is pushed.
-        const its = issues.filter((issue) => issue.item === index);
+        // We save only what is valid, as we take only what is valid when it is pushed.
+        const its = byItem.get(index) ?? [];
         if (its.length > 0) {
-          console.error(`left out of ${pulled.id}: ${object.id} is not valid: ${its.map((i) => `${i.path}: ${i.message}`).join("; ")}`);
+          console.error(`left out of ${pulled.id}: ${object.id} is not valid: ${issuesText(its)}`);
           continue;
         }
         // A pull passes no hook, so what forOurToken checks of a push is checked here too.
         if ("cdr_token" in object && !(await isOurs(object.cdr_token))) {
-          console.error(`left out of ${pulled.id}: ${object.id} is for a token we do not have, ${object.cdr_token.uid}`);
+          console.error(`left out of ${pulled.id}: ${object.id} is for a token we do not have`);
           continue;
         }
         await save(name, object);
@@ -81,7 +88,7 @@ async function read<K extends ListName>(name: K, cpo: Party): Promise<Pulled> {
     } while (next);
   } catch (err) {
     // Your own code failed: storing a page, say. The mark stays here too, and the other lists go on.
-    return { ...pulled, error: err instanceof Error ? err.message : String(err) };
+    return { ...pulled, error: errorText(err) };
   }
   // Read to its end: the next pull starts here.
   await marks.replaceOne({ _id: pulled.id }, { until }, { upsert: true });

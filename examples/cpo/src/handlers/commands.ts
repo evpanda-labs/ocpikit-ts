@@ -3,8 +3,9 @@
 // The answer here only says whether the command is taken. What the charger
 // made of it follows later, at the command's response_url: push/commands.ts.
 
-import type { Party, v221 } from "@evpanda/ocpikit";
+import type { Party } from "@evpanda/ocpikit";
 import { CiString, notImplemented } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 import { db, find } from "../db.ts";
 import { emspOf } from "./sessions.ts";
 
@@ -19,7 +20,7 @@ function keep(type: string, emsp: Pick<Party, "country_code" | "party_id">, corr
   );
 }
 
-export const commands: v221.CommandsReceiver = {
+export const commands: ocpi.CommandsReceiver = {
   sendStartSession(req, command) {
     const evses = find("locations", command.location_id)?.evses ?? [];
     const known = command.evse_uid ? evses.some((e) => CiString.equals(e.uid, command.evse_uid ?? "")) : evses.length > 0;

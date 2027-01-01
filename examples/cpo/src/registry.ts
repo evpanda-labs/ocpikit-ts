@@ -2,7 +2,7 @@
 // to, their tokens and their parties. Six methods over two tables.
 
 import type { Party, Platform, PlatformRegistry, Role } from "@evpanda/ocpikit";
-import { db, transaction } from "./db.ts";
+import { db, transaction, upsert } from "./db.ts";
 
 type Row = Record<string, unknown>;
 
@@ -57,7 +57,7 @@ export const registry: PlatformRegistry = {
 
   // Replaces the row whole: a token that is absent is cleared.
   savePlatform(p) {
-    const row = {
+    upsert("platforms", {
       id: p.id,
       name: p.name ?? null,
       identity_country_code: p.identity.country_code,
@@ -71,12 +71,7 @@ export const registry: PlatformRegistry = {
       hub_party_id: p.hub_party_id ?? null,
       endpoints: JSON.stringify(p.endpoints),
       last_updated: p.last_updated,
-    };
-    const columns = Object.keys(row);
-    db.prepare(
-      `insert into platforms (${columns.join(", ")}) values (${columns.map(() => "?").join(", ")})
-       on conflict (id) do update set ${columns.map((column) => `${column} = excluded.${column}`).join(", ")}`,
-    ).run(...Object.values(row));
+    });
   },
 
   listParties: (platformId) => db.prepare("select * from parties where platform_id = ? order by country_code, party_id, role").all(platformId).map(partyOf),
