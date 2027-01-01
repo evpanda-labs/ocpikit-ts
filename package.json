@@ -65,6 +65,7 @@
   "scripts": {
     "generate": "node scripts/generate.ts",
     "spec:audit": "node scripts/audit.ts",
+    "costs:compare": "node scripts/compare-costs.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome check --error-on-warnings .",
     "fix": "biome check --write .",

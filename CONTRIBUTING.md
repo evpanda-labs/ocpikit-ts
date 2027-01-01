@@ -27,6 +27,7 @@ npm run check
 | `npm run fix` | Fixes the formatting and the lint findings that can be fixed automatically |
 | `npm test` | Runs the tests, including the test of the documentation |
 | `npm run generate` | Generates `src/gen/` again after a change in `openapi/` |
+| `npm run costs:compare -- <checkout>` | Compares `calculateCost` with ocpi-tariffs, after a change to `src/pricing/` |
 | `npm run examples` | Runs the two example apps against each other. The eMSP needs MongoDB: see [the examples](examples/README.md#run-them-together) |
 
 ## Send a change

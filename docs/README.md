@@ -30,6 +30,9 @@ The documentation of ocpikit for TypeScript. If you are new to ocpikit, start wi
 | [Register with a partner](guides/registration.md) | Create or accept an invite, renew credentials, end a connection, and use a hub |
 | [Create and validate objects](guides/objects.md) | Create, validate, update and store OCPI objects, and add your own rules |
 | [Generate EVSE and contract ids](guides/ids.md) | Make the `evse_id` of an EVSE and the `contract_id` of a token in OCPI's format, with a chosen or random instance |
+| [Check a tariff](guides/check-tariffs.md) | Find the problems in a tariff that validation cannot see, before you publish it |
+| [Check charging periods](guides/check-charging-periods.md) | Find the problems in the charging periods of a session or a CDR, before you send or price it |
+| [Calculate CDR costs](guides/costs.md) | Every step of the calculation, rounding, assumptions, options, examples and use in production |
 | [Send and receive commands](guides/commands.md) | Start and stop sessions remotely, and handle the result that arrives later |
 | [Add middleware and hooks](guides/middleware.md) | Run your own code around requests and calls, and use your own logger or authentication |
 | [Production checklist](guides/production.md) | What to check before you go live, how to monitor events, and how to test your handlers |
@@ -49,6 +52,9 @@ The documentation of ocpikit for TypeScript. If you are new to ocpikit, start wi
 | [OCPI 2.3.0 modules](reference/modules-2.3.0.md) | Every handler interface and operation of OCPI 2.3.0 |
 | [Validation rules](reference/validation.md) | Every built-in rule, and the format of an issue |
 | [Ids](reference/ids.md) | `evseId` and `contractId`: the format of an EVSE id and a contract id, and every option |
+| [Cost calculation](reference/pricing.md) | `calculateCost`: its input, its result, its issues and its errors |
+| [Tariff checks](reference/tariff-checks.md) | `checkTariff`: every rule, and what is not reported |
+| [Charging period checks](reference/charging-period-checks.md) | `checkChargingPeriods`: every rule, what `calculateCost` does with each, and what is not reported |
 | [Events](reference/events.md) | Every event and its fields |
 | [Errors and error codes](reference/errors.md) | Every error class and code |
 | [Troubleshooting](troubleshooting.md) | Common errors, their causes and solutions |

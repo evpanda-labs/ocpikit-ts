@@ -178,6 +178,9 @@ const price: ocpi.Price = { excl_vat: Decimal.of("18.000"), incl_vat: Decimal.of
 | Every object, enum and simple type | By OCPI's name: `ocpi.Location`, `ocpi.ConnectorType`, `ocpi.CountryCode` |
 | `ocpi.Objects` | All of them by name, as one type: `ocpi.Objects["Location"]` is `ocpi.Location` |
 | [`ocpi.validate`](#validate), [`ocpi.decode`](#decode) | Validate an object, and read JSON as an object |
+| [`ocpi.calculateCost`](pricing.md#calculatecost) | Calculate the cost of a session from its charging periods and tariffs |
+| [`ocpi.checkTariff`](tariff-checks.md#checktariff) | Find the problems in a tariff that validation cannot see |
+| [`ocpi.checkChargingPeriods`](charging-period-checks.md#checkchargingperiods) | Find the problems in a list of charging periods |
 | [`ocpi.patch`](#patch), [`ocpi.withEvse`](#withevse), [`ocpi.withConnector`](#withconnector) | Apply partial updates, by OCPI's rules |
 | The handler interfaces | One for each module side, such as `ocpi.LocationsSender`. See [OCPI 2.2.1 modules](modules-2.2.1.md) and [OCPI 2.3.0 modules](modules-2.3.0.md) |
 | `ocpi.Modules` | The handler interfaces by ModuleID and side: `ocpi.Modules["locations"]["sender"]` |
@@ -562,6 +565,7 @@ Import every type below from `@evpanda/ocpikit` by name, with `import type`. The
 | `ocpi.Validators` | The type of the `validators` setting | [Validation rules](validation.md#your-own-validators) |
 | `ocpi.BeforeHandle`, `ocpi.AfterHandle` | A hook of the server | [Request and handler types](request.md#hooks) |
 | `ocpi.BeforeCall`, `ocpi.AfterCall` | A hook of the client | [Request and handler types](request.md#hooks) |
+| `ocpi.CostInput`, `ocpi.CostResult`, `ocpi.CdrTotals` | The input and the result of `calculateCost` | [Cost calculation](pricing.md) |
 | `ocpi.CommandsReceiverMethods` | The methods of the Commands receiver, without the rule for pairs | [Request and handler types](request.md#notimplemented) |
 | `ocpi.LocationsSender` and the other handler interfaces | One for each module side | [OCPI 2.2.1 modules](modules-2.2.1.md), [OCPI 2.3.0 modules](modules-2.3.0.md) |
 | `ocpi.Location` and the other objects | OCPI's objects and enums | [Objects and enums](#objects-and-enums) |

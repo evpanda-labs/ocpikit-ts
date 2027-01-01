@@ -34,7 +34,7 @@ The issues of an object are sorted by `path`, and then by `rule`.
 
 ### The value
 
-An issue of a field rule has the value of the field in `value`, if it is text, a number, or `true` or `false`. Text longer than 100 characters is cut, and ends in `…`.
+An issue of a field rule has the value of the field in `value`, if it is text, a number, or `true` or `false`. Text longer than 100 characters is cut, and ends in `…`. The input issues `negative`, `other_currency` and `unknown_tariff` of [`ocpi.calculateCost`](pricing.md#errors) hold the value of their field too.
 
 An issue has no `value`:
 

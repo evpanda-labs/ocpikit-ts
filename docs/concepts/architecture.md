@@ -51,6 +51,7 @@ Each one has its own configuration. They work together through the platform regi
 | Failures | [Timeouts](../reference/configuration.md#timeoutms), and [retries](../reference/configuration.md#retry) of `GET` requests |
 | [Hubs](platforms-and-parties.md#hubs) | Recognizing a hub, and storing the parties behind it |
 | Monitoring | A [request log](../reference/request.md#logging), [events](../reference/events.md), request ids and [correlation ids](../guides/production.md#correlation-ids) |
+| Helpers | [Session costs](../guides/costs.md), [tariff checks](../guides/check-tariffs.md), [charging period checks](../guides/check-charging-periods.md) and [EVSE and contract ids](../guides/ids.md) |
 
 ## What you provide
 

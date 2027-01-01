@@ -223,6 +223,15 @@ do {
 - `partyId` is the operator or provider id that the ID registration office issued, usually your `party_id`. `instance` is your own part, without the type letter: 1 to 30 letters or digits for an EVSE id, exactly 8 for a contract id. Without it, the instance is random, and ocpikit does not check that it is unused.
 - `separator: false` leaves out `*` or `-`, and `checkDigit: false` the check digit. A wrong part, or a flag that is not `true` or `false`, throws a `TypeError` that names it.
 
+### Costs and tariffs
+
+- `ocpi.calculateCost({ tariffs, periods, end, timeZone, decimals? })` calculates the cost of a session from its charging periods and their tariffs, by OCPI's rules: the tariff of each period, each element's restrictions in the location's time zone, `step_size` once for the session, taxes, and `min_price` and `max_price`. `v230.calculateCost` does the same in OCPI 2.3.0, with the same calculation.
+- It returns `totals`, the nine total fields of a CDR in the version's Price, which a CPO spreads into its CDR, and `issues`, what it assumed: `const { totals, issues } = ocpi.calculateCost(...)`. `total_cost` is the sum of the five other costs, unless a `min_price` or `max_price` changed it, so an invoice can list the five costs as its lines.
+- `end` is the CDR's `end_date_time`, or `DateTime.now()` for a running session. `timeZone` is the location's `time_zone`, and is required. Money is rounded to `decimals` places, 2 by default, once for each thing charged, and every total is the sum of those rounded amounts.
+- An input that cannot be priced, such as a negative `TIME` (`negative`) or a number with more than 1000 decimal places (`out_of_range`), throws an `OcpikitError` with the code `invalid_object` and `err.issues`. A wrong `timeZone` or `decimals`, an input that is not an object, or `tariffs` or `periods` that is not a list, throws a `TypeError`.
+- `ocpi.checkTariff(tariff)` returns the issues of `validate`, then a number that cannot be read exactly (`out_of_range`) on its own, and otherwise, for a valid tariff, the problems the schema cannot see: a component that an earlier element always hides (`never_used`), an element whose restrictions never hold (`never_active`), a negative tax, `min_price` above `max_price`, an `end_date_time` equal to `start_date_time` (`never_valid`), a `vat` other than 0 while `tax_included` is N/A, in 2.3.0 (`vat_not_applicable`), a `step_size` of 0, and restrictions read in two ways (`ambiguous`). It never throws, and the server does not run it.
+- `ocpi.checkChargingPeriods(periods, { end? })` checks a list of charging periods on its own, such as a CDR's `charging_periods`: the issues of `validate` for each period, and if there are none, periods out of order (`out_of_order`) or starting together (`zero_length`), a dimension type twice in one period (`repeated_type`), a negative duration (`negative`), a minimum above its maximum (`min_above_max`), more time than a period lasts (`longer_than_period`), an `end` before the last period (`end_before_start`), and numbers that cannot be read exactly (`out_of_range`). Paths start at the list, `[1].start_date_time`. `end` is optional and gives the last period its length. It never throws. `calculateCost` runs the same checks: it throws for the problems that make a price impossible, and lists `zero_length`, `repeated_type`, `min_above_max` and `longer_than_period` in its result's issues.
+
 ## Getting started
 
 - [README](README.md): What ocpikit is, how to install it, a short example, and where to read on
@@ -247,6 +256,9 @@ do {
 - [Register with a partner](docs/guides/registration.md): How registration works, create or accept an invite, what ocpikit does and what you do, events, failures, renewal, ending a connection, and hubs
 - [Create and validate objects](docs/guides/objects.md): Create objects and exact numbers, what is validated and when, your own rules, updates and storage
 - [Generate EVSE and contract ids](docs/guides/ids.md): What an id is made of, an EVSE id for a CPO, a contract id for an eMSP, random instances, separators and errors
+- [Check a tariff](docs/guides/check-tariffs.md): What checkTariff finds, checking your own tariffs and a partner's, in tests, and how to fix each problem
+- [Check charging periods](docs/guides/check-charging-periods.md): What checkChargingPeriods finds, checking your own periods and a partner's CDRs, in tests, and how to fix each problem
+- [Calculate CDR costs](docs/guides/costs.md): The options, every step of the calculation, rounding, assumptions, examples, and use in production
 - [Send and receive commands](docs/guides/commands.md): Send a command as an eMSP, receive one as a CPO, the response and the later result, and charging profiles
 - [Add middleware and hooks](docs/guides/middleware.md): Run your own code around requests and calls, and replace the logger or the authentication
 - [Production checklist](docs/guides/production.md): What to check before you go live, events to monitor, correlation ids, and testing handlers without a network
@@ -264,6 +276,9 @@ do {
 - [OCPI 2.3.0 modules](docs/reference/modules-2.3.0.md): Every handler interface and operation of OCPI 2.3.0
 - [Validation rules](docs/reference/validation.md): Every built-in rule, and the format of an issue
 - [Ids](docs/reference/ids.md): `evseId` and `contractId`: the format of an EVSE id and a contract id, and every option
+- [Cost calculation](docs/reference/pricing.md): `calculateCost`: its input, its result, its issues and its errors
+- [Tariff checks](docs/reference/tariff-checks.md): `checkTariff`: every rule, and what is not reported
+- [Charging period checks](docs/reference/charging-period-checks.md): `checkChargingPeriods`: every rule, what `calculateCost` does with each, and what is not reported
 - [Events](docs/reference/events.md): Every event and its fields
 - [Errors and error codes](docs/reference/errors.md): Every error class and code
 - [Troubleshooting](docs/troubleshooting.md): Common errors, their causes and solutions

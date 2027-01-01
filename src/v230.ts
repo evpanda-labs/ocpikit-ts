@@ -1,6 +1,8 @@
 // OCPI 2.3.0: every object and enum of this version (generated from
 // openapi/2.3.0.yaml); validation, JSON reading and OCPI's rules for a change
-// (validate, decode, patch, withEvse, withConnector and withCalendar);
+// (validate, decode, patch, withEvse, withConnector and withCalendar); the cost of
+// charging periods and the checks of a tariff and of charging periods
+// (calculateCost, checkTariff, checkChargingPeriods);
 // and what each module side serves: one line per operation of the document,
 // against the generated types. The specification requires a Handle, and makes
 // an OptionalHandle optional; test/handlers.test.ts checks both against the
@@ -8,10 +10,13 @@
 // and the client's calls are typed from it.
 
 import type { CiString, DateTime, UrlString } from "./core/types.ts";
-import type { ValidatorsOf } from "./core/validator.ts";
+import type { Issue, ValidatorsOf } from "./core/validator.ts";
 import type { VersionFunctions } from "./core/versions.ts";
 import { versionFunctions } from "./core/versions.ts";
 import type * as m from "./gen/v230/types.ts";
+import { checkTariffIn } from "./pricing/check.ts";
+import { calculateCostIn, checkPeriodsIn } from "./pricing/cost.ts";
+import type { CdrTotalsOf, CostInputOf, CostResultOf } from "./pricing/types.ts";
 import type { AfterCallOf, AfterHandleOf, BeforeCallOf, BeforeHandleOf, HookFilters } from "./shared/hooks.ts";
 import { hookFilters } from "./shared/hooks.ts";
 import type { CallsOf, Handle, HandlersOf, InPairs, None, OptionalHandle, Page, PageQuery } from "./shared/types.ts";
@@ -29,6 +34,45 @@ export const decode: VersionFunctions<m.Objects>["decode"] = functions.decode;
 
 /** patch(object, current, fields) is the object after a PATCH, by OCPI's rules. */
 export const patch: VersionFunctions<m.Objects>["patch"] = functions.patch;
+
+/** What calculateCost prices: OCPI 2.3.0 charging periods, under the tariffs they name. */
+export type CostInput = CostInputOf<m.Tariff, m.ChargingPeriod>;
+
+/** What calculateCost returns: the CDR's totals and the issues. */
+export type CostResult = CostResultOf<m.Price>;
+
+/** The totals of a CDR, as OCPI 2.3.0 names them. */
+export type CdrTotals = CdrTotalsOf<m.Price>;
+
+/**
+ * calculateCost(input) prices OCPI 2.3.0 charging periods under their tariffs,
+ * exactly, by every element, restriction, step_size and limit, and returns the
+ * CDR's totals and the issues. Throws OcpikitError invalid_object when a tariff
+ * or a period is not valid, and a TypeError when the input, tariffs, periods or
+ * an option is not of its type.
+ */
+export const calculateCost: (input: CostInput) => CostResult = (input) => calculateCostIn<m.Price>("2.3.0", input);
+
+/**
+ * checkTariff(tariff) returns the issues of validate("Tariff", tariff), and when
+ * there are none, the problems the schema cannot see: a number too large or too
+ * precise to read exactly, an element that is never active, a component that
+ * is never used, a negative tax, limits that cannot both hold, and
+ * restrictions that OCPI leaves open. It never throws.
+ */
+export const checkTariff: (tariff: m.Tariff) => Issue[] = (tariff) => checkTariffIn("2.3.0", tariff);
+
+/**
+ * checkChargingPeriods(periods, { end }) returns the issues of validate("ChargingPeriod")
+ * for each period, and when there are none, what the periods say together:
+ * periods out of order or starting together, a type twice in one period, a
+ * negative duration, a minimum above its maximum, times longer than the
+ * period, and numbers too large or too precise to read exactly. Each period
+ * ends when the next starts; end, when given, is when the last one ends.
+ * Paths start at the list: [1].start_date_time. It never throws.
+ */
+export const checkChargingPeriods: (periods: m.ChargingPeriod[], options?: { end?: DateTime | undefined }) => Issue[] = (periods, options) =>
+  checkPeriodsIn("2.3.0", periods, options);
 
 // A location with an EVSE put in, an EVSE with a connector put in, and a booking location with a calendar put in: each moves the last_updated above it, as OCPI asks.
 export { withCalendar, withConnector, withEvse } from "./core/versions.ts";

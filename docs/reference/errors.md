@@ -149,7 +149,7 @@ Every value of `ErrorCode`, the type of the `code` of an error.
 |---|---|---|
 | `ocpi_error` | An `OcpiError`: an OCPI error for the partner | Your handler, server hooks and server middleware. Also `acceptInvite` and `updateCredentials`, if there is no common version |
 | `platform_error` | A `PlatformError`: the partner returned an error, or did not respond | `acceptInvite`, `updateCredentials`, `unregister`, `syncParties` |
-| `invalid_object` | Your object is invalid, and nothing was sent. `issues` lists the problems | A call |
+| `invalid_object` | Your object is invalid and was not sent, or the input of `ocpi.calculateCost` is invalid. `issues` lists the problems | A call, `ocpi.calculateCost` |
 | `invalid_result` | The result of a handler, or of an `afterHandle` hook, cannot be sent | The server, while it handles a request. See [invalid_result](#invalid_result) |
 | `invalid_config` | A setting, handler, validator or hook is invalid | `createOcpiClient`, `createOcpiServer`, [`only` and `onlyCalls`](types.md#only-and-onlycalls) |
 | `invalid_identities` | Your `identities` function returned an invalid list | Every method that needs an identity: a call, `createInvite`, `acceptInvite`, `updateCredentials`, `syncParties` |
@@ -224,6 +224,7 @@ Four mistakes in your code throw a standard JavaScript error immediately, not an
 | `RangeError` | `new OcpiError` | The HTTP status is not 200, and not 400 to 599 |
 | `Error` | `ocpi.validate`, `ocpi.decode` | The version has no object of that name: `OCPI 2.2.1 has no object Nope` |
 | `SyntaxError` | `ocpi.decode` | The text is not JSON |
+| `TypeError` | `ocpi.calculateCost` | The input is not an object, `timeZone` or `decimals` is invalid, or `tariffs` or `periods` is not a list. See [Errors](pricing.md#errors) |
 
 ## Responses to errors
 
