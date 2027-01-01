@@ -34,7 +34,7 @@ A handler is an object with one method for each operation of its interface. For 
 This handler implements them:
 
 ```ts
-const tariffs: v221.TariffsReceiver = {
+const tariffs: ocpi.TariffsReceiver = {
   async putTariff(req, tariff) {
     await db.tariffs.save(tariff);
   },
@@ -87,7 +87,7 @@ Your role decides which interface of a module you implement:
 
 A company with both roles implements both: `{ locations: { sender, receiver } }`.
 
-Import the interfaces from `v221`, or from `v230` for [OCPI 2.3.0](../reference/modules-2.3.0.md), which has more modules. The methods are named after what they do: `listTariffs` returns a list, `getTariff` returns one tariff, and `putTariff` stores one. [Modules and methods](../reference/methods.md) lists the methods of every interface.
+The interfaces are in the version that you import as `ocpi`: `@evpanda/ocpikit/v221`, or `@evpanda/ocpikit/v230` for [OCPI 2.3.0](../reference/modules-2.3.0.md), which has more modules. The methods are named after what they do: `listTariffs` returns a list, `getTariff` returns one tariff, and `putTariff` stores one. [Modules and methods](../reference/methods.md) lists the methods of every interface.
 
 ### Required and optional methods
 
@@ -96,7 +96,7 @@ Implement every method of the interface. If one is missing, TypeScript reports i
 OCPI makes a few methods optional, such as the individual commands. If you do not support one, set it to [`notImplemented`](../reference/request.md#notimplemented). Partners then receive the response that OCPI defines for this case:
 
 ```ts
-const commands: v221.CommandsReceiver = {
+const commands: ocpi.CommandsReceiver = {
   async sendStartSession(req, command) {
     await queue.add("start", command);
     return { result: "ACCEPTED", timeout: 30 };
@@ -111,7 +111,7 @@ const commands: v221.CommandsReceiver = {
 };
 ```
 
-Implement `sendStartSession` and `sendStopSession` together, or neither of them. The same applies to `sendReserveNow` and `sendCancelReservation`.
+> **Note:** Implement `sendStartSession` and `sendStopSession` together, or neither of them. The same applies to `sendReserveNow` and `sendCancelReservation`.
 
 ## What ocpikit does
 
@@ -202,13 +202,13 @@ const server = createOcpiServer({
   baseUrl,
   handlers,
   beforeHandle: [
-    v221.only("postCdr", async (req) => {
+    ocpi.only("postCdr", async (req) => {
       const known = await db.tokens.has(req.body.cdr_token.uid);
       if (!known) throw new OcpiError(2004, "cdr_token: no such token");
     }),
   ],
   afterHandle: [
-    v221.only("postCdr", async (req) => {
+    ocpi.only("postCdr", async (req) => {
       await queue.add("invoice", req.body);
     }),
   ],
@@ -224,7 +224,7 @@ If a `beforeHandle` hook throws, your method is not called. If your method throw
 `offset`, `limit` and the date filters are in [`req.query`](../reference/request.md#pagequery). Use a stable order, filter on `last_updated`, and return only the objects that the partner may see:
 
 ```ts
-const sessions: v221.SessionsSender = {
+const sessions: ocpi.SessionsSender = {
   async listSessions(req) {
     if (!req.fromParty) throw OcpiError.invalid("The OCPI-from headers are required");
     // date_from is inclusive, and date_to is exclusive.
@@ -245,30 +245,30 @@ If you have several identities, return only the objects of `req.toParty`.
 
 ### Apply a partial update
 
-A `PATCH` request contains only the fields that changed. [`v221.patch`](../reference/types.md#patch) applies them to the stored object:
+A `PATCH` request contains only the fields that changed. [`ocpi.patch`](../reference/types.md#patch) applies them to the stored object:
 
 ```ts
-const sessions: v221.SessionsReceiver = {
+const sessions: ocpi.SessionsReceiver = {
   async patchSession(req, fields) {
     const session = await db.sessions.get(req.params);
     if (!session) throw OcpiError.notFound();
-    await db.sessions.save(v221.patch("Session", session, fields));
+    await db.sessions.save(ocpi.patch("Session", session, fields));
   },
   // ...with getSession and putSession
 };
 ```
 
-To update an EVSE or connector inside a location, use [`v221.withEvse`](../reference/types.md#withevse) and [`v221.withConnector`](../reference/types.md#withconnector). See [Update objects](objects.md#update-objects).
+To update an EVSE or connector inside a location, use [`ocpi.withEvse`](../reference/types.md#withevse) and [`ocpi.withConnector`](../reference/types.md#withconnector). See [Update objects](objects.md#update-objects).
 
 ### Authorize a token
 
 A CPO can ask an eMSP in real time whether a driver may charge. The eMSP decides in [`authorizeToken`](../reference/modules-2.2.1.md#tokenssender):
 
 ```ts
-const tokens: v221.TokensSender = {
+const tokens: ocpi.TokensSender = {
   async authorizeToken(req, references) {
     const type = req.query.type ?? "RFID";
-    const token: v221.Token | undefined = await db.tokens.get(req.params.token_uid, type);
+    const token: ocpi.Token | undefined = await db.tokens.get(req.params.token_uid, type);
     if (!token) throw OcpiError.notFound();
     if (!token.valid) return { allowed: "BLOCKED", token };
     // references: where the driver is, if the CPO sent it.

@@ -8,7 +8,7 @@ Middleware and hooks run your own code around the requests that you receive and 
 |---|---|---|
 | Use it for | Tasks that are the same for every operation | Tasks for the object of a specific operation |
 | Examples | Limit requests, measure response times, add a header | Check a token in your database, create an invoice for a CDR |
-| Runs for | Every request from a known partner, also if it fails later | Only requests with a valid object |
+| Runs for | Every request from a known partner that passes the sender and recipient checks, also if it fails later | Only requests with a valid object |
 
 The server and the client have separate middleware and hooks. [Request lifecycle](../concepts/request-lifecycle.md#requests-you-receive) shows the order of all steps in a diagram.
 
@@ -111,7 +111,7 @@ There are four lists of hooks:
 | [`beforeCall`](../reference/configuration.md#beforecall) | Client | After validation, before the request is sent | Nothing is sent, and the call throws |
 | [`afterCall`](../reference/configuration.md#aftercall) | Client | After a call has succeeded | The call throws, although the partner has processed it |
 
-A hook runs for every operation. To limit it to some of them, use [`v221.only`](../reference/types.md#only-and-onlycalls) on the server and `v221.onlyCalls` on the client. They take the name of an operation, such as `"postCdr"`, the name of a module, such as `"cdrs"`, or a list of names.
+A hook runs for every operation. To limit it to some of them, use [`ocpi.only`](../reference/types.md#only-and-onlycalls) on the server and `ocpi.onlyCalls` on the client. They take the name of an operation, such as `"postCdr"`, the name of a module, such as `"cdrs"`, or a list of names.
 
 ### Server hooks
 
@@ -125,13 +125,13 @@ const server = createOcpiServer({
   registry,
   handlers,
   beforeHandle: [
-    v221.only("postCdr", async (req) => {
+    ocpi.only("postCdr", async (req) => {
       const known = await db.tokens.has(req.body.cdr_token.uid);
       if (!known) throw new OcpiError(2004, "cdr_token: no such token");
     }),
   ],
   afterHandle: [
-    v221.only("postCdr", async (req) => {
+    ocpi.only("postCdr", async (req) => {
       await queue.add("invoice", req.body);
     }),
   ],
@@ -148,7 +148,7 @@ const client = createOcpiClient({
   identities,
   registry,
   afterCall: [
-    v221.onlyCalls("postCdr", (call) => {
+    ocpi.onlyCalls("postCdr", (call) => {
       metrics.count("cdr.sent", { platform: call.platform.id });
     }),
   ],
@@ -220,7 +220,9 @@ const server = createOcpiServer({
 });
 ```
 
-The function must also accept the tokens of invites, as in the last line. Otherwise, partners cannot register.
+> **Warning:** In this example, `X-Platform-Id` is set by your gateway, which must remove it from external requests.
+
+> **Note:** The function must also accept the tokens of invites, as in the last line. Otherwise, partners cannot register.
 
 ## Reference
 

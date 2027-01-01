@@ -191,12 +191,12 @@ Functions that run directly before and after your code, after validation: before
 
 | List | Type of a hook | When it runs |
 |---|---|---|
-| [`beforeHandle`](configuration.md#beforehandle) | `v221.BeforeHandle` | Before the handler, after the request has been validated |
-| [`afterHandle`](configuration.md#afterhandle) | `v221.AfterHandle` | After the handler has succeeded, before the response is validated |
-| [`beforeCall`](configuration.md#beforecall) | `v221.BeforeCall` | Before a call, after your object has been validated |
-| [`afterCall`](configuration.md#aftercall) | `v221.AfterCall` | After a call has succeeded, after the response has been validated |
+| [`beforeHandle`](configuration.md#beforehandle) | `ocpi.BeforeHandle` | Before the handler, after the request has been validated |
+| [`afterHandle`](configuration.md#afterhandle) | `ocpi.AfterHandle` | After the handler has succeeded, before the response is validated |
+| [`beforeCall`](configuration.md#beforecall) | `ocpi.BeforeCall` | Before a call, after your object has been validated |
+| [`afterCall`](configuration.md#aftercall) | `ocpi.AfterCall` | After a call has succeeded, after the response has been validated |
 
-`v230` has the same four types for OCPI 2.3.0. Each type covers every operation of the version, so `req.operation` or `call.operation` determines the type of `body`. [`only` and `onlyCalls`](types.md#only-and-onlycalls) limit a hook to some operations.
+Both versions have these four types. Each type covers every operation of the version, so `req.operation` or `call.operation` determines the type of `body`. [`only` and `onlyCalls`](types.md#only-and-onlycalls) limit a hook to some operations.
 
 If a hook throws, the following hooks do not run:
 
@@ -382,7 +382,7 @@ declare const notImplemented: NotImplemented;
 A value that replaces a method that OCPI makes optional and that you do not support. Import it from `@evpanda/ocpikit`. Its type is `NotImplemented`: an object with one field, `notImplemented`, which is `true`. See [Required and optional methods](../guides/handlers.md#required-and-optional-methods).
 
 ```ts
-const commands: v221.CommandsReceiver = {
+const commands: ocpi.CommandsReceiver = {
   sendStartSession: notImplemented,
   sendStopSession: notImplemented,
   sendReserveNow: notImplemented,
@@ -401,7 +401,7 @@ Seven methods can be `notImplemented`. If a partner calls one of them, it receiv
 | `putChargingPreferences` | HTTP 404 and OCPI status 2001, as OCPI defines for an EVSE without this capability |
 | `authorizeToken` | HTTP 501 and OCPI status 2000 |
 
-Two pairs belong together. Implement both `sendStartSession` and `sendStopSession`, or set both to `notImplemented`. The same applies to `sendReserveNow` and `sendCancelReservation`. The type `v221.CommandsReceiver` enforces this rule. `v221.CommandsReceiverMethods` is the same interface without the rule, for a class to implement.
+Two pairs belong together. Implement both `sendStartSession` and `sendStopSession`, or set both to `notImplemented`. The same applies to `sendReserveNow` and `sendCancelReservation`. The type `ocpi.CommandsReceiver` enforces this rule. `ocpi.CommandsReceiverMethods` is the same interface without the rule, for a class to implement.
 
 A method that OCPI requires cannot be `notImplemented`.
 

@@ -24,7 +24,7 @@ Every request passes through the same steps in the same order. This page shows t
 
 The body is read only after authentication, and after your middleware has called `next()`. A request that is refused earlier therefore uses few resources.
 
-A request that is refused in steps 2 or 3 does not reach your middleware. It is still logged, and reported in a [`request.refused`](../reference/events.md#requestrefused) event.
+> **Note:** A request that is refused in steps 2 or 3 does not reach your middleware. It is still logged, and reported in a [`request.refused`](../reference/events.md#requestrefused) event.
 
 ## Requests you send
 
@@ -88,7 +88,7 @@ You can [add your own rules](../guides/objects.md#add-your-own-rules), and [turn
 | Serve data, or store what a partner sends | A [handler](../guides/handlers.md) |
 | Check an object against your database | A [`beforeHandle` hook](../guides/middleware.md#hooks) |
 | Act after a handler has succeeded | An [`afterHandle` hook](../guides/middleware.md#hooks) |
-| Act on every request, including failed ones | [Middleware](../guides/middleware.md) |
+| Act on every authenticated request, including failed ones | [Middleware](../guides/middleware.md) |
 | Add a rule for an object, in both directions | A [validator](../guides/objects.md#add-your-own-rules) |
 
 The server and the client have separate middleware and hooks.

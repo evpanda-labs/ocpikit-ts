@@ -123,7 +123,9 @@ You cannot turn authentication off, but you can replace the token lookup with th
 
 ## Implement the methods
 
-To start without a database, use [`memoryPlatformRegistry()`](../reference/platform-registry.md#memoryplatformregistry). It is intended for development and tests, because it loses its data when the process ends.
+To start without a database, use [`memoryPlatformRegistry()`](../reference/platform-registry.md#memoryplatformregistry).
+
+> **Warning:** `memoryPlatformRegistry()` is intended for development and tests, because it loses its data when the process ends.
 
 For production, implement the six methods of the [`PlatformRegistry`](../reference/platform-registry.md#platformregistry) interface. Each one can return its result directly or as a promise:
 

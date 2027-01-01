@@ -5,12 +5,13 @@ This page describes every call that you can send to a party, with its arguments,
 ## OcpiClient
 
 ```ts
-import type { ClientSettings, On, Party, v221 } from "@evpanda/ocpikit";
+import type { ClientSettings, On, Party } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
-// On OCPI 2.2.1. A client on 2.3.0 has v230.Calls.
+// ocpi is the client's OCPI version.
 interface OcpiClient {
   readonly config: ClientSettings;
-  party(party: Party, options?: { identity?: Pick<Party, "country_code" | "party_id"> }): v221.Calls;
+  party(party: Party, options?: { identity?: Pick<Party, "country_code" | "party_id"> }): ocpi.Calls;
   on: On;
 }
 ```
@@ -26,12 +27,13 @@ You can use `party` and `on` without the client object: `export const { party } 
 ## party
 
 ```ts
-import type { Party, Role, v221 } from "@evpanda/ocpikit";
+import type { Party, Role } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
 declare function party(
   party: Pick<Party, "country_code" | "party_id"> & { role?: Role | undefined },
   options?: { identity?: Pick<Party, "country_code" | "party_id"> | undefined },
-): v221.Calls;
+): ocpi.Calls;
 ```
 
 Returns the calls to one party, by module and operation. You identify the party by its country code and party id, and by its role if needed. Nothing is read or sent before you make a call, so an unknown party causes an `unknown_party` error only in the first call. See [Send requests](../guides/send-requests.md).
@@ -63,7 +65,7 @@ Give the role in two cases. Otherwise, the call throws `missing_party`, and the 
 await client.party({ country_code: "IN", party_id: "ZAP", role: "CPO" }).locations.getLocation({ location_id: "LOC1" });
 ```
 
-The result has the type `v221.Calls` or `v230.Calls`.
+The result has the type `ocpi.Calls`, of the client's version.
 
 ## Arguments of a call
 
@@ -71,7 +73,7 @@ A call has the name of its operation. It takes the parameters, then the body, th
 
 ```ts
 await party(volt).cdrs.postCdr(cdr);
-const one: v221.Location = await party(acme).locations.getLocation({ location_id: "BLR-01" });
+const one: ocpi.Location = await party(acme).locations.getLocation({ location_id: "BLR-01" });
 await party(volt).locations.putLocation(location);
 await party(volt).locations.putEvse({ location_id: "BLR-01" }, evse);
 const profile = await party(acme).chargingprofiles.getActiveChargingProfile({
@@ -254,7 +256,7 @@ interface ListPage {
 | `total` | The number of objects in the list, from the partner's `X-Total-Count` header. `undefined` if the header is missing |
 | `limit` | The most objects that the partner returns on a page, from its `X-Limit` header. `undefined` if the header is missing |
 
-A page without `items` is not the end of a list. Only `next` being `undefined` marks the end.
+> **Note:** A page without `items` is not the end of a list. Only `next` being `undefined` marks the end.
 
 ## The side of a call
 
@@ -267,13 +269,13 @@ A call does not name the side of the module: the operation determines it. A few 
 
 For these, the role of the party determines the side. With the role `CPO`, you read the CPO's own location. With the role `EMSP`, you read the eMSP's copy of your location. Without a role, ocpikit uses the role that it finds the party in; if the party has both, the call throws `missing_party`. For another role, such as `HUB`, the call goes to the side that the partner lists. If it lists both, the call goes to the side that you do not implement. If the side is still unclear, the call throws `missing_party`.
 
-A call checks only that the partner lists the endpoint. It does not check whether OCPI expects the call from your role.
+> **Note:** A call checks only that the partner lists the endpoint. It does not check whether OCPI expects the call from your role.
 
 ## Invalid objects in a response
 
 Your code receives the partner's response unchanged. An invalid object is not refused and not changed, because the partner has already processed the request. A field that the type requires can therefore be missing.
 
-- **[`v221.validate`](types.md#validate)** lists the issues of an object. `v221.validate("Location", location)` returns an empty list if the location is valid.
+- **[`ocpi.validate`](types.md#validate)** lists the issues of an object. `ocpi.validate("Location", location)` returns an empty list if the location is valid.
 - **The [`object.flagged`](events.md#objectflagged) event** contains the issues of every invalid response.
 
 Two kinds of responses are refused, and the call throws a [`PlatformError`](errors.md#platformerror): a response without the object that OCPI requires, and a response with an object of another company.

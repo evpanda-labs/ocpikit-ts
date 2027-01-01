@@ -309,7 +309,7 @@ Create one server and one client when your application starts, and import them w
 
 ```ts
 // sessions.ts, with: import { client } from "./client.ts";
-export async function sessionChanged(session: v221.Session) {
+export async function sessionChanged(session: ocpi.Session) {
   await client.party(volt).sessions.putSession(session);
 }
 ```
@@ -330,4 +330,30 @@ Node.js runs each file only once, so every import uses the same server and the s
 
 ## Support both OCPI versions
 
-A server and a client each use one OCPI version. To support partners on both, create a second server and client, with their own `baseUrl` and platform registry.
+A server and a client each use one OCPI version. To support partners on both, create a second server and client, with their own `baseUrl` and platform registry. This example is the 2.3.0 server and client of an eMSP, next to its 2.2.1 ones. It also receives bookings, a module that only 2.3.0 has:
+
+```ts
+import { createServer } from "node:http";
+import type { OcpiConfig } from "@evpanda/ocpikit";
+import { createOcpiClient, createOcpiServer } from "@evpanda/ocpikit";
+import { toNodeHandler } from "@evpanda/ocpikit/node";
+import type * as ocpi from "@evpanda/ocpikit/v230";
+
+// The same identities, and a platform registry of its own: a partner registers with one version.
+const config: OcpiConfig<"2.3.0"> = { ocpiVersion: "2.3.0", identities, registry: db.registryFor("2.3.0") };
+
+const bookings: ocpi.BookingsReceiver = {
+  putBooking: (req, booking) => db.bookings.save(req.fromParty, booking),
+  getBooking: (req) => db.bookings.find(req.fromParty, req.params.booking_id),
+  // ...
+};
+
+// A base URL of its own, so that each version has its own versions endpoint.
+const server = createOcpiServer({ ...config, baseUrl: "https://emsp.example.com/ocpi-230", handlers: { bookings: { receiver: bookings } } });
+createServer(toNodeHandler(server)).listen(8081);
+
+const client = createOcpiClient(config);
+const { items } = await client.party(acme).bookings.listBookingLocations();
+```
+
+A partner on 2.2.1 registers with the first server, and a partner on 2.3.0 with the second. [What differs from 2.2.1](../reference/modules-2.3.0.md#what-differs-from-221) lists the changes between the two versions.

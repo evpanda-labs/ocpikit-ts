@@ -81,7 +81,7 @@ Three helpers create the common errors, each with an optional message:
 | `OcpiError.notFound()` | 2000, sent as 2003 in Locations and 2004 in Tokens | 404 | `Not found` |
 | `OcpiError.notEnoughInformation()` | 2002 | 200 | `Not enough information` |
 
-ocpikit throws an `OcpiError` to your code in one case: `acceptInvite` and `updateCredentials` throw one with `ocpiStatus` 3002 if the partner does not support your `ocpiVersion`.
+> **Note:** ocpikit throws an `OcpiError` to your code in one case: `acceptInvite` and `updateCredentials` throw one with `ocpiStatus` 3002 if the partner does not support your `ocpiVersion`.
 
 ### PlatformError
 
@@ -107,7 +107,7 @@ Thrown by a call, and by the server methods that send requests, if the partner r
 | `ocpiStatus` | `number` or `undefined` | The OCPI status code, if the response was in OCPI's format |
 | `cause` | `unknown` | The network error or the timeout, if there was no response |
 
-If `answered` is `false`, you cannot know whether the partner processed the request.
+> **Note:** If `answered` is `false`, you cannot know whether the partner processed the request.
 
 The message starts with the host of the URL, with its port if the URL has one. It contains the partner's status message, never the body. A token in the message is replaced by `[token]`.
 
@@ -212,8 +212,8 @@ Four mistakes in your code throw a standard JavaScript error immediately, not an
 |---|---|---|
 | `RangeError` | `Decimal.of` | The text or the number is not a JSON number: `not a JSON number: abc` |
 | `RangeError` | `new OcpiError` | The HTTP status is not 200, and not 400 to 599 |
-| `Error` | `v221.validate`, `v221.decode` | The version has no object of that name: `OCPI 2.2.1 has no object Nope` |
-| `SyntaxError` | `v221.decode` | The text is not JSON |
+| `Error` | `ocpi.validate`, `ocpi.decode` | The version has no object of that name: `OCPI 2.2.1 has no object Nope` |
+| `SyntaxError` | `ocpi.decode` | The text is not JSON |
 
 ## Responses to errors
 

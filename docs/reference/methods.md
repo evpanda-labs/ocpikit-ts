@@ -10,7 +10,7 @@ An eMSP that receives locations implements `putLocation`. A CPO that sends a loc
 
 ```ts
 // eMSP: implement the operation
-const locations: v221.LocationsReceiver = {
+const locations: ocpi.LocationsReceiver = {
   async putLocation(req, location) {
     await db.locations.save(location);
   },

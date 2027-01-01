@@ -321,3 +321,5 @@ ocpikit saves a platform before any party that refers to it, so a foreign key fr
 - **The new token is saved before the request is sent,** because the partner uses it to send requests to you while it responds.
 - **If `acceptInvite` fails after that,** the platform is saved as `SUSPENDED`, then its parties. If `updateCredentials` fails, the platform is restored as it was.
 - **Ending a connection saves the platform first,** so that its token stops working immediately.
+
+> **Note:** ocpikit runs the registrations of an identity one at a time, but only within one process. If several instances share one registry, two registrations of the same partner at the same moment can both be saved, and the partner can keep a token that the registry does not. Registration is rare, so this is unlikely. To rule it out, send the requests to the credentials endpoint to one instance.

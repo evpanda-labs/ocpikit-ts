@@ -128,7 +128,7 @@ A call returns the OCPI object directly:
 | Send a CDR | The URL of the CDR at the partner. Pass it to `getCdr` to read the CDR again |
 | [Authorize a token](#authorize-a-token), or [send a command](commands.md#send-a-command) | The partner's decision, such as `{ allowed: "BLOCKED" }` or `{ result: "REJECTED" }` |
 
-A decision such as `BLOCKED` or `REJECTED` is a normal result, and does not throw an error.
+> **Note:** A decision such as `BLOCKED` or `REJECTED` is a normal result, and does not throw an error.
 
 ## Read a list
 
@@ -217,12 +217,12 @@ This client does not send a CDR that is on hold, and records each CDR that was d
 const client = createOcpiClient({
   ...config,
   beforeCall: [
-    v221.onlyCalls("postCdr", async (call) => {
+    ocpi.onlyCalls("postCdr", async (call) => {
       if (await db.cdrs.isOnHold(call.body.id)) throw new Error("the CDR is on hold");
     }),
   ],
   afterCall: [
-    v221.onlyCalls("postCdr", async (call) => {
+    ocpi.onlyCalls("postCdr", async (call) => {
       await db.cdrs.markDelivered(call.body.id);
     }),
   ],

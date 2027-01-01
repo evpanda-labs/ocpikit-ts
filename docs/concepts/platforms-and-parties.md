@@ -64,7 +64,7 @@ ocpikit creates a platform when you invite a partner or accept its invite. A pla
 | `REGISTERED` | Registration is complete, and both sides can send requests |
 | `SUSPENDED` | The connection has ended, or registration failed after your credentials were sent |
 
-A `SUSPENDED` platform has no tokens, and never becomes active again. If the partner registers again, ocpikit creates a new platform with a new id.
+> **Note:** A `SUSPENDED` platform has no tokens, and never becomes active again. If the partner registers again, ocpikit creates a new platform with a new id.
 
 ## Parties
 

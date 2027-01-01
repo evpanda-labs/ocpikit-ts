@@ -34,7 +34,7 @@ A body parser that runs first also changes `18.000` to `18`.
 
 A partner can send its token Base64-encoded, as OCPI requires, or unencoded. ocpikit tries both, so the encoding does not cause an unknown token.
 
-For its own requests, ocpikit always sends Base64-encoded tokens. A partner that accepts only unencoded tokens returns HTTP 401 to every call, and must fix this on its side.
+> **Note:** For its own requests, ocpikit always sends Base64-encoded tokens. A partner that accepts only unencoded tokens returns HTTP 401 to every call, and must fix this on its side.
 
 ### The party
 
@@ -133,7 +133,7 @@ A party is on one platform. See [One platform for each party](concepts/platforms
 | `handler says nothing of` | A handler has no optional method | Implement each named method, or set it to `notImplemented` |
 | `has sendStopSession as notImplemented, but not sendStartSession` | One command of a pair is implemented and the other is not | Implement both, or set both to `notImplemented` |
 | `config.beforeHandle[0] must be a function` | An entry of a list of hooks, or of `middleware`, is not a function, often an import that is `undefined` | The number is its position in the list, starting at 0 |
-| `only: OCPI 2.2.1 has no module or operation that you serve named` | A name passed to `v221.only` has a typo, belongs to the other version, or is a module that ocpikit implements itself, such as `credentials`. `onlyCalls` has the same message for calls | Use the names in [OCPI 2.2.1 modules](reference/modules-2.2.1.md) |
+| `only: OCPI 2.2.1 has no module or operation that you serve named` | A name passed to `ocpi.only` has a typo, belongs to the other version, or is a module that ocpikit implements itself, such as `credentials`. `onlyCalls` has the same message for calls | Use the names in [OCPI 2.2.1 modules](reference/modules-2.2.1.md) |
 | `config.validators.Foo: OCPI 2.2.1 has no object Foo` | A validator is for an object that the version does not have, usually a typo | The message names it |
 | `ocpikit always validates this object itself` | A validator is for an object that identifies a platform, such as `Credentials` | Remove it |
 | `give them for Location, whose fields a PATCH carries` | A validator is for the fields of a `PATCH`, such as `LocationPatch` | Set it for the object itself |
@@ -152,7 +152,7 @@ Each row is the code of an `OcpikitError`, or a [`PlatformError`](reference/erro
 |---|---|---|
 | `invalid_object` | Your object is invalid, so it was not sent | `err.issues` lists the issues |
 | `PlatformError`, `must be a party the platform speaks for` | The partner returned an object of another company | Inform the partner: a response may contain only [its own objects](reference/client.md#ownership-of-objects-in-a-response) |
-| A field is missing in the result of a call | The partner's response is invalid, and [reaches your code unchanged](reference/client.md#invalid-objects-in-a-response) | `v221.validate` lists the issues. Inform the partner |
+| A field is missing in the result of a call | The partner's response is invalid, and [reaches your code unchanged](reference/client.md#invalid-objects-in-a-response) | `ocpi.validate` lists the issues. Inform the partner |
 | `PlatformError`, HTTP 401 | The partner no longer knows your token: it ended the connection, or lost it | Call [`server.unregister(platformId)`](reference/server.md#unregister), then [register again](guides/registration.md#end-a-connection) with a new invite |
 | `validator_failed`, or `handler failed` in the log naming `config.validators` | One of your [`validators`](reference/configuration.md#validators) threw an error | The message names it. Return an issue instead of throwing |
 | `validator_failed`, or `handler failed` in the log naming `config.validators` | One of your `validators` returned something other than an `Issue`, a list of issues or `undefined` | The message names it |

@@ -5,14 +5,14 @@
 
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { v221 } from "@evpanda/ocpikit";
 import { CiString, createOcpiServer, DateTime, memoryPlatformRegistry, OcpiError } from "@evpanda/ocpikit";
 import { toNodeHandler } from "@evpanda/ocpikit/node";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
 const port = Number(process.env.CPO_PORT ?? 4100);
 
 // Use your database in a real CPO.
-const stations: v221.Location[] = [
+const stations: ocpi.Location[] = [
   {
     country_code: "IN",
     party_id: CiString.of("ACM"),
@@ -28,7 +28,7 @@ const stations: v221.Location[] = [
   },
 ];
 
-function station(id: string): v221.Location {
+function station(id: string): ocpi.Location {
   const found = stations.find((s) => CiString.equals(s.id, id));
   if (!found) throw OcpiError.notFound(); // the partner receives HTTP 404 and OCPI status 2003
   return found;
@@ -36,7 +36,7 @@ function station(id: string): v221.Location {
 
 // A handler implements one side of a module. A CPO owns its locations, so it
 // implements the sender side of Locations. eMSPs read the locations from it.
-const locations: v221.LocationsSender = {
+const locations: ocpi.LocationsSender = {
   listLocations: (req) => ({ items: stations.slice(req.query.offset, req.query.offset + req.query.limit), total: stations.length }),
   getLocation: (req) => station(req.params.location_id),
   getEvse(req) {

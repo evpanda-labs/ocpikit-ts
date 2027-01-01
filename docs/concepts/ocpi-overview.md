@@ -27,7 +27,7 @@ OCPI defines further roles:
 | Hub | Forwards messages between many platforms. See [Hubs](platforms-and-parties.md#hubs) |
 | PTP | Payment terminal provider, introduced with the Payments module in 2.3.0 |
 
-OCPI has no `Role` value for a PTP, so a PTP registers with the role `OTHER`.
+> **Note:** OCPI has no `Role` value for a PTP. ocpikit lets a party in any role implement the sender side of Payments, so a company that is only a PTP registers with the role `OTHER`.
 
 ## Modules
 

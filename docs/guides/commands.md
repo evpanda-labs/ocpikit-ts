@@ -82,7 +82,7 @@ The CPO copies `authorization_reference` to the session that it starts, so you c
 The result arrives in your [handler](handlers.md) for the sender side of the module, [`CommandsSender`](../reference/modules-2.2.1.md#commandssender). `req.params.ref` contains your id for the command:
 
 ```ts
-const commands: v221.CommandsSender = {
+const commands: ocpi.CommandsSender = {
   async postCommandResult(req, result) {
     // Only the CPO that received the command may send its result.
     const command = await db.commands.findOne({ id: req.params.ref, cpo: req.fromParty });
@@ -95,7 +95,7 @@ const commands: v221.CommandsSender = {
 
 `ACCEPTED` means that the charger performed the command. Every other value, such as `FAILED`, `TIMEOUT` or `EVSE_OCCUPIED`, means that it did not.
 
-If no result arrives within `response.timeout` seconds, treat the command as failed.
+> **Note:** If no result arrives within `response.timeout` seconds, treat the command as failed.
 
 ## Receive commands as a CPO
 
@@ -104,7 +104,7 @@ If no result arrives within `response.timeout` seconds, treat the command as fai
 Store the command with the data that you need for the result: the eMSP and the correlation id. Then respond immediately:
 
 ```ts
-const commands: v221.CommandsReceiver = {
+const commands: ocpi.CommandsReceiver = {
   async sendStartSession(req, command) {
     const found = await db.locations.findOne({ id: command.location_id });
     if (!found) return { result: "REJECTED", timeout: 0 };

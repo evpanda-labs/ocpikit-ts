@@ -6,7 +6,7 @@ For OCPI 2.3.0, see [OCPI 2.3.0 modules](modules-2.3.0.md). The objects, such as
 
 ## How to read this page
 
-A module has a sender side, which owns the objects, and a receiver side, which receives them. You implement the side of your role, or both sides if you are both a CPO and an eMSP. For each side, you implement the handler interface named here, with one method for each operation, and add it to the server as `handlers: { locations: { sender: yourHandler } }`. Import the interfaces from `@evpanda/ocpikit/v221`, or use them as `v221.LocationsSender` from `@evpanda/ocpikit`. See [Implement handlers](../guides/handlers.md).
+A module has a sender side, which owns the objects, and a receiver side, which receives them. You implement the side of your role, or both sides if you are both a CPO and an eMSP. For each side, you implement the handler interface named here, with one method for each operation, and add it to the server as `handlers: { locations: { sender: yourHandler } }`. Import them from `@evpanda/ocpikit/v221` as `ocpi`, and use them as `ocpi.LocationsSender`. See [Implement handlers](../guides/handlers.md).
 
 Each row of a table is one operation:
 

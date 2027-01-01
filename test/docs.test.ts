@@ -198,7 +198,8 @@ test("a path a coding agent is sent to, in node_modules/@evpanda/ocpikit, is a f
 const FRAGMENT_IMPORTS =
   'import { CiString, createOcpiClient, createOcpiServer, DateTime, Decimal, Issue, memoryPlatformRegistry, notImplemented, OcpiError, OcpikitError, PlatformError, UrlString, v221, v230 } from "@evpanda/ocpikit"; ' +
   'import type { ClientCall, ClientMiddleware, Invite, LogLine, OcpiConfig, OcpiRequest, Party, Platform, PlatformRegistry, ServerMiddleware, ServerRequest } from "@evpanda/ocpikit"; ' +
-  'import { toNodeHandler } from "@evpanda/ocpikit/node"; ';
+  'import { toNodeHandler } from "@evpanda/ocpikit/node"; ' +
+  'import * as ocpi from "@evpanda/ocpikit/v221"; ';
 
 /**
  * What any block may use without declaring it: the reader's own things. A

@@ -6,21 +6,22 @@ ocpikit is for eMSPs, CPOs, and CMSs that host several CPOs. A client sends requ
 
 OCPI (Open Charge Point Interface) is the protocol that EV charging platforms use to exchange charging stations, prices, driver tokens, sessions and billing records. Each platform runs a REST server and sends requests to the servers of its partners. This is ocpikit for TypeScript (`npm install @evpanda/ocpikit`), not the Rust crate `ocpi-kit`.
 
-The essentials are below. The lists of links after them name the page with the details.
+The essentials are below. The lists of links after them name the page with the details. The code imports OCPI 2.2.1 as `ocpi` (`import * as ocpi from "@evpanda/ocpikit/v221"`), so that it names the version once: import `@evpanda/ocpikit/v230` as `ocpi` for OCPI 2.3.0.
 
 ### The shape of a program
 
 ```ts
 import { createServer } from "node:http";
-import type { OcpiConfig, Party, v221 } from "@evpanda/ocpikit";
+import type { OcpiConfig, Party } from "@evpanda/ocpikit";
 import { createOcpiClient, createOcpiServer, memoryPlatformRegistry, OcpiError } from "@evpanda/ocpikit";
 import { toNodeHandler } from "@evpanda/ocpikit/node";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
-const received = new Map<string, v221.CDR>();
+const received = new Map<string, ocpi.CDR>();
 const key = (cpo: Pick<Party, "country_code" | "party_id"> | undefined, id: string) => `${cpo?.country_code}/${cpo?.party_id}/${id}`.toUpperCase(); // the id of a CDR is unique only within its CPO
 
 // One handler for each module side that you serve: a plain object, typed by its interface.
-const cdrs: v221.CDRsReceiver = {
+const cdrs: ocpi.CDRsReceiver = {
   postCdr(_req, cdr) {
     received.set(key(cdr, cdr.id), cdr);
   },
@@ -69,7 +70,7 @@ do {
 - `retry` applies only to `GET` requests. If another request receives no response, the call throws, and your code decides whether to send it again.
 - `blockInvalidRequests: true` on the server refuses a request with an invalid object, with OCPI status 2001 and HTTP 200. With `false`, your handler receives the object, and its issues in `req.issues`.
 - `blockInvalidResponses: true`: if a handler returns an invalid object, it is not sent, and the partner receives OCPI status 3000. `blockInvalidRequests: true` on the client: a call with an invalid object throws `invalid_object`, and nothing is sent.
-- There is no setting for the responses that you receive: the call returns them unchanged, also if they are invalid. `v221.validate("Location", location)` lists the issues, and so does the `object.flagged` event.
+- There is no setting for the responses that you receive: the call returns them unchanged, also if they are invalid. `ocpi.validate("Location", location)` lists the issues, and so does the `object.flagged` event.
 - `maxPageSize` is the most objects on a page of the lists that you serve, and the page size if a partner sends no `limit`. To read a list with smaller pages, pass `limit` to the call.
 - `httpsOnly: true`: requests go only to HTTPS URLs on public addresses, and redirects are not followed. Set it to `false` for local development on `http://localhost`.
 - `logging: true` writes one line with `console.info` for every request that you receive or send: `ocpikit: received PUT /ocpi/2.2.1/tokens/IN/VLT/T1, answered 200` or `ocpikit: sent GET https://cpo.example.com/ocpi/2.2.1/locations, got 200` (`no answer` if there was no response). `false` writes no lines. A function receives each line as a `LogLine`, with `direction` (`incoming` or `outgoing`) and the HTTP status in `httpStatus`.
@@ -81,7 +82,7 @@ do {
 ### Handlers
 
 - OCPI has configuration modules (Versions, Credentials, Hub Client Info) and functional modules (all others, such as Locations, Sessions and CDRs). ocpikit implements the configuration modules: it serves them, performs registration both ways, and saves the parties a hub reports. You implement only the functional modules, with handlers. Versions and Credentials take no handler: register through `createInvite`, `acceptInvite`, `updateCredentials` and `unregister`. A Hub Client Info receiver handler is optional, and ocpikit calls it after it has saved the parties. Authentication can be replaced with your own function.
-- Implement one handler for each functional module side that you serve, with its interface as the type: `const locations: v221.LocationsReceiver = { putLocation(req, location) { ... }, ... }`, with `import type { v221 } from "@evpanda/ocpikit"`.
+- Implement one handler for each functional module side that you serve, with its interface as the type: `const locations: ocpi.LocationsReceiver = { putLocation(req, location) { ... }, ... }`, with `import type * as ocpi from "@evpanda/ocpikit/v221"`.
 - A company that is both a CPO and an eMSP can set both sides of a module: `{ locations: { sender, receiver } }`. The role of the calling party and the owner in the URL determine the side of a request.
 - Implement every method that the specification requires.
 - Implement an optional method (the five commands of the Commands receiver, `putChargingPreferences`, `authorizeToken`), or set it to `notImplemented`, imported from `@evpanda/ocpikit`. Never leave it out.
@@ -178,17 +179,17 @@ do {
 
 - Hooks run directly before and after your code, after validation: `beforeHandle` and `afterHandle` on the server, around a handler, and `beforeCall` and `afterCall` on the client, around a call. Each is a list that runs in order, and ocpikit waits for each hook. If a hook throws, the following hooks do not run.
 - Where a check belongs: a check of one object alone goes in `validators`; a check that needs a database or the request goes in `beforeHandle`; code that must also see refused requests, or set a header on a call, goes in middleware.
-- `beforeHandle: [v221.only("postCdr", async (req) => { if (!(await db.tokens.has(req.body.cdr_token.uid))) throw new OcpiError(2004, "cdr_token: no such token"); })]`: an `OcpiError` refuses the request, any other error results in OCPI status 3000, and the handler is not called. `req` is what the handler receives, with the object in `req.body`: do not change it. Pass values to the handler in `req.values`.
+- `beforeHandle: [ocpi.only("postCdr", async (req) => { if (!(await db.tokens.has(req.body.cdr_token.uid))) throw new OcpiError(2004, "cdr_token: no such token"); })]`: an `OcpiError` refuses the request, any other error results in OCPI status 3000, and the handler is not called. `req` is what the handler receives, with the object in `req.body`: do not change it. Pass values to the handler in `req.values`.
 - `afterHandle` runs only if the handler succeeded, so an audit log of every response belongs in middleware. `req.response` is `{ httpStatus, ocpiStatus, message, headers, data }`: assign another object to `data`, or set a header, and it is validated and sent. Removing objects from a list there changes neither its total nor its next page: do that in the handler.
 - `beforeCall`: if it throws, the call stops, and nothing is sent. `afterCall` runs only if the call succeeded, with `call.response`. An error response is a `PlatformError` in your code, and runs no hook. Both hooks can only read the call. If an `afterCall` hook throws, the call throws, although the partner has accepted the request: catch errors in the hook.
-- `v221.only(names, hook)` limits a server hook, and `v221.onlyCalls(names, hook)` a client hook, to a module (`"cdrs"`), an operation (`"postCdr"`) or a list of them, and sets the type of `body`. Without them, a hook runs for every operation. `v230` has its own two. An unknown name, or a module that ocpikit implements itself (`credentials`), throws `invalid_config`.
-- A hook in a separate constant, or inside a spread, needs its type: `v221.BeforeHandle`, `v221.AfterHandle`, `v221.BeforeCall` or `v221.AfterCall`, as in `const invoice: v221.AfterHandle = v221.only("postCdr", (req) => { ... })`.
+- `ocpi.only(names, hook)` limits a server hook, and `ocpi.onlyCalls(names, hook)` a client hook, to a module (`"cdrs"`), an operation (`"postCdr"`) or a list of them, and sets the type of `body`. Without them, a hook runs for every operation. `v230` has its own two. An unknown name, or a module that ocpikit implements itself (`credentials`), throws `invalid_config`.
+- A hook in a separate constant, or inside a spread, needs its type: `ocpi.BeforeHandle`, `ocpi.AfterHandle`, `ocpi.BeforeCall` or `ocpi.AfterCall`, as in `const invoice: ocpi.AfterHandle = ocpi.only("postCdr", (req) => { ... })`.
 - A hook returns nothing, and TypeScript refuses a hook that returns a value: put braces around a single line that calls a database.
 - Hooks do not run for Versions, Credentials, a `notImplemented` method, or the requests that a server sends itself.
 
 ### Your own validation rules
 
-- `validators` contains your rules by object and rule name, in addition to the built-in rules: `{ CDR: { my_rule: (cdr) => Issue.of("total_cost", "is too high") }, Tariff: { end_before_start: false } }`. Its type is `v221.Validators`.
+- `validators` contains your rules by object and rule name, in addition to the built-in rules: `{ CDR: { my_rule: (cdr) => Issue.of("total_cost", "is too high") }, Tariff: { end_before_start: false } }`. Its type is `ocpi.Validators`.
 - A function receives the complete object with its type, and returns an `Issue` (`Issue.of(path, message)`, imported from `@evpanda/ocpikit`), a list of issues, or undefined. It is synchronous and never throws. A rule that needs a database belongs in a `beforeHandle` hook.
 - `false` turns a built-in rule off.
 - There are no warnings: an object with an issue is invalid. An object has at most 100 issues.
@@ -204,10 +205,10 @@ do {
 
 - `Decimal` keeps OCPI's numbers exact: `Decimal.of("18.000")`. Compare values with `toNumber()`, and calculate amounts from `toString()` with a decimal library. `DateTime`, `CiString` and `UrlString` are strings at runtime and separate types in TypeScript, so a plain string does not compile where one is required: write `CiString.of("LOC1")`, `DateTime.now()`, `UrlString.of(url)`. The ids in a call are plain strings, and `date_from` and `date_to` are `DateTime` values.
 - Enums are string unions: `"IEC_62196_T2"`, not a constant. Country and currency codes are unions too: in an object that you spread into another, write `country_code: "IN" as const`.
-- The fields of every OCPI object and the values of every enum are in the types: `node_modules/@evpanda/ocpikit/dist/gen/v221/types.d.ts` and `dist/gen/v230/types.d.ts`. The handler interfaces, and with them the parameters of every call, are in `dist/v221.d.ts` and `dist/v230.d.ts`.
-- In a `PATCH` handler, `v221.patch("Session", current, fields)` returns the object after the `PATCH`, by OCPI's rules: fields replace, and the `charging_periods` of a Session are added. `v221.withEvse(location, evse)` and `v221.withConnector(evse, connector)` replace or add an EVSE or a connector, and move the parent's `last_updated` forward, never back. `v230.withCalendar(bookingLocation, calendar)` does the same for a calendar. None of them validates or stores. They are functions, as `v221.validate` and `v221.decode` are, so import `v221` as a value: `import { v221 } from "@evpanda/ocpikit"`, not `import type`.
-- `JSON.stringify` writes an object with exact numbers, because a `Decimal` writes its own text, and `v221.decode` reads it back. `JSON.parse` rounds numbers. Store objects in a database as JSON text: `structuredClone` and the MongoDB driver do not keep a `Decimal`.
-- `null` in an optional field counts as a missing field. In a `PATCH`, it clears the field: the handler receives `null`, and `v221.patch` removes the field.
+- The fields of every OCPI object and the values of every enum are in the types: `node_modules/@evpanda/ocpikit/dist/gen/v221/types.d.ts` and `dist/gen/v230/types.d.ts`. The handler interfaces, and with them the parameters of every call, are in `dist/ocpi.d.ts` and `dist/v230.d.ts`.
+- In a `PATCH` handler, `ocpi.patch("Session", current, fields)` returns the object after the `PATCH`, by OCPI's rules: fields replace, and the `charging_periods` of a Session are added. `ocpi.withEvse(location, evse)` and `ocpi.withConnector(evse, connector)` replace or add an EVSE or a connector, and move the parent's `last_updated` forward, never back. `v230.withCalendar(bookingLocation, calendar)` does the same for a calendar. None of them validates or stores. They are functions, as `ocpi.validate` and `ocpi.decode` are, so import `v221` as a value: `import { v221 } from "@evpanda/ocpikit"`, not `import type`.
+- `JSON.stringify` writes an object with exact numbers, because a `Decimal` writes its own text, and `ocpi.decode` reads it back. `JSON.parse` rounds numbers. Store objects in a database as JSON text: `structuredClone` and the MongoDB driver do not keep a `Decimal`.
+- `null` in an optional field counts as a missing field. In a `PATCH`, it clears the field: the handler receives `null`, and `ocpi.patch` removes the field.
 - Every error is an `OcpikitError` with a `code`. Its two subclasses are `OcpiError`, which your handler, server hooks and server middleware throw, and `PlatformError`, an error from a partner. An invalid object of yours has the code `invalid_object`, with `err.issues`. An invalid setting has the code `invalid_config`.
 - A mistake in your code throws a standard JavaScript error: `Decimal.of("x")` and an invalid HTTP status in `OcpiError` throw a `RangeError`, and an unknown object name throws an `Error`.
 - ocpikit's own names use camelCase. A field with the id of a platform is `platformId` (`req.platform` is the complete platform), durations end in `Ms`, and errors and responses have OCPI's status code in `ocpiStatus`, next to `httpStatus`.

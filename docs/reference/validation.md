@@ -22,7 +22,9 @@ Every problem in an object is an `Issue`, whether a built-in rule or your own va
 | `rule` | `Rule` | The name of the rule, from the tables below or your own |
 | `message` | `string` | The problem, as text that follows the path: `must have at most 36 characters` |
 
-The message is intended for people, and its wording can change. Use `rule` in your code. A message from ocpikit never contains the value.
+> **Note:** The message is intended for people, and its wording can change. Use `rule` in your code.
+
+A message from ocpikit never contains the value.
 
 The issues of an object are sorted by `path`, and then by `rule`.
 
@@ -117,14 +119,14 @@ The rules that involve several fields. They are the same in both versions, unles
 | `StartSession` | `evse_missing` | A `connector_id` without its `evse_uid` |
 | `Credentials` | `repeated_role` | One party is listed twice in one role |
 
-A CDR can end on `1970-01-01T00:00:00Z`, which OCPI uses for an unknown end time. This is not an `end_before_start` issue. OCPI's text writes it as `1970-1-1T00:00:00Z`, which is not a valid `DateTime` by OCPI's own rules, and is refused.
+> **Note:** A CDR can end on `1970-01-01T00:00:00Z`, which OCPI uses for an unknown end time. This is not an `end_before_start` issue. OCPI's text writes it as `1970-1-1T00:00:00Z`, which is not a valid `DateTime` by OCPI's own rules, and is refused.
 
 ## Your own validators
 
-The [`validators`](configuration.md#validators) setting of the server and the client contains rules by object, and then by name. Its type is `v221.Validators` or `v230.Validators`, for validators in a separate file. See [Add your own rules](../guides/objects.md#add-your-own-rules).
+The [`validators`](configuration.md#validators) setting of the server and the client contains rules by object, and then by name. Its type is `ocpi.Validators`, for validators in a separate file. See [Add your own rules](../guides/objects.md#add-your-own-rules).
 
 ```ts
-const validators: v221.Validators = {
+const validators: ocpi.Validators = {
   CDR: {
     cost_without_energy: (cdr) => (cdr.total_energy.toNumber() === 0 && cdr.total_cost.excl_vat.toNumber() > 0 ? Issue.of("total_cost", "must be 0 when no energy was delivered") : undefined),
     id_too_long: false,
@@ -166,7 +168,7 @@ interface ChecksOf<T> {
 }
 ```
 
-The validators of one object, each under the name of its rule. `v221.Validators` has one `ChecksOf` for each object: `ChecksOf<v221.CDR>` under `CDR`.
+The validators of one object, each under the name of its rule. `ocpi.Validators` has one `ChecksOf` for each object: `ChecksOf<ocpi.CDR>` under `CDR`.
 
 ### Where a validator runs
 
@@ -187,7 +189,7 @@ Wherever the object occurs.
 
 A validator for one of these, for an object that the version does not have, or `false` for a rule that does not exist, is refused when the server or the client is created. See [Configuration errors](configuration.md#configuration-errors).
 
-[`v221.validate` and `v221.decode`](types.md#validate) do not read the configuration, so they use only the built-in rules.
+[`ocpi.validate` and `ocpi.decode`](types.md#validate) do not read the configuration, so they use only the built-in rules.
 
 ### When a validator fails
 

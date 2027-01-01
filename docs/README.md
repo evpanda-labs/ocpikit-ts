@@ -1,6 +1,6 @@
 # Documentation
 
-The documentation of ocpikit for TypeScript. If you are new to ocpikit, start with the Introduction and the Quickstart.
+The documentation of ocpikit for TypeScript. If you are new to ocpikit, start with the Introduction and the Quickstart. The code on these pages imports OCPI 2.2.1 as `ocpi`, as [Import paths](installation.md#import-paths) shows.
 
 ## Getting started
 

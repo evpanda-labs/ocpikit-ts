@@ -5,14 +5,15 @@
 
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { OcpiConfig, v221 } from "@evpanda/ocpikit";
+import type { OcpiConfig } from "@evpanda/ocpikit";
 import { CiString, createOcpiClient, createOcpiServer, DateTime, memoryPlatformRegistry, notImplemented } from "@evpanda/ocpikit";
 import { toNodeHandler } from "@evpanda/ocpikit/node";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
 const port = Number(process.env.EMSP_PORT ?? 4200);
 
 // Use your database in a real eMSP. These are the cards and app accounts of your drivers.
-const cards: v221.Token[] = [
+const cards: ocpi.Token[] = [
   {
     country_code: "IN",
     party_id: CiString.of("VLT"),
@@ -29,7 +30,7 @@ const cards: v221.Token[] = [
 // An eMSP owns its tokens, so it implements the sender side of Tokens. CPOs read
 // the tokens from it. authorizeToken is optional in OCPI. Implement an optional
 // method or set it to notImplemented.
-const tokens: v221.TokensSender = {
+const tokens: ocpi.TokensSender = {
   listTokens: (req) => ({ items: cards.slice(req.query.offset, req.query.offset + req.query.limit), total: cards.length }),
   authorizeToken: notImplemented,
 };

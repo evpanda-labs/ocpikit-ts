@@ -12,13 +12,13 @@ This page lists the TypeScript types of OCPI, the functions that read and update
 | `@evpanda/ocpikit/node` | [`toNodeHandler`](server.md#tonodehandler), for the HTTP server of Node.js |
 
 ```ts
-import { createOcpiClient, createOcpiServer, Decimal, OcpiError, v221 } from "@evpanda/ocpikit";
+import { createOcpiClient, createOcpiServer, Decimal, OcpiError } from "@evpanda/ocpikit";
 import type { OcpiRequest, Platform } from "@evpanda/ocpikit";
 import { toNodeHandler } from "@evpanda/ocpikit/node";
-import * as v230 from "@evpanda/ocpikit/v230";
+import * as ocpi from "@evpanda/ocpikit/v221";
 ```
 
-`v221` from `@evpanda/ocpikit` and the contents of `@evpanda/ocpikit/v221` are the same module.
+These pages import OCPI 2.2.1 as `ocpi`, so that the code names the version once. For OCPI 2.3.0, import `@evpanda/ocpikit/v230` as `ocpi`. `v221` from `@evpanda/ocpikit` and the contents of `@evpanda/ocpikit/v221` are the same module.
 
 The package uses ES modules, and requires Node.js 22 or later. To load it from CommonJS, see [Use ocpikit from CommonJS](../installation.md#use-ocpikit-from-commonjs).
 
@@ -54,7 +54,7 @@ The exports of `@evpanda/ocpikit` that exist at runtime. All other exports are t
 | An enum | A union of its values | See [Objects and enums](#objects-and-enums) |
 | An object | An interface with OCPI's field names | See [Objects and enums](#objects-and-enums) |
 
-`CiString`, `UrlString` and `DateTime` are separate types in TypeScript, and plain strings at runtime. `of` marks a string as one of them, and checks nothing. [Validation](validation.md) checks their rules.
+> **Note:** `CiString`, `UrlString` and `DateTime` are separate types in TypeScript, and plain strings at runtime. `of` marks a string as one of them, and checks nothing. [Validation](validation.md) checks their rules.
 
 ### CiString
 
@@ -141,8 +141,8 @@ const json: string = JSON.stringify({ excl_vat: Decimal.of("18.000") }); // {"ex
 | `TimeZone` | The IANA time zones, such as `Europe/Amsterdam` |
 
 ```ts
-const country: v221.CountryCode = "NL";
-const zone: v221.TimeZone = "Europe/Amsterdam";
+const country: ocpi.CountryCode = "NL";
+const zone: ocpi.TimeZone = "Europe/Amsterdam";
 ```
 
 A code in your own object also needs its type. Otherwise, TypeScript treats it as any string, and `{ ...owner }` does not compile in a Location:
@@ -157,55 +157,55 @@ A `country_code` in `req.params` is a `CiString`, not a `CountryCode`, because a
 
 ### Objects and enums
 
-Every object of a version is an interface with OCPI's field names, such as `v221.Location` and `v230.Tariff`. Every enum is a union of its values.
+Every object of a version is an interface with OCPI's field names, such as `ocpi.Location`. Every enum is a union of its values.
 
 ```ts
-const type: v221.ConnectorType = "IEC_62196_T2";
-const price: v221.Price = { excl_vat: Decimal.of("18.000"), incl_vat: Decimal.of("21.780") };
+const type: ocpi.ConnectorType = "IEC_62196_T2";
+const price: ocpi.Price = { excl_vat: Decimal.of("18.000"), incl_vat: Decimal.of("21.780") };
 ```
 
-`v221.Objects` contains all of them by name, for a function that accepts any object: `v221.Objects["Location"]` is `v221.Location`.
+`ocpi.Objects` contains all of them by name, for a function that accepts any object: `ocpi.Objects["Location"]` is `ocpi.Location`.
 
-Every enum is a closed union in both versions, also where OCPI 2.3.0 allows new values.
+> **Note:** Every enum is a closed union in both versions, also where OCPI 2.3.0 allows new values.
 
 ## Version modules
 
-`v221` and `v230` export the same names, each for its own version. Everything below about `v221` also applies to `v230`.
+`@evpanda/ocpikit/v221` and `@evpanda/ocpikit/v230` export the same names, each for its own version. This section names either as `ocpi`.
 
 | Export | Description |
 |---|---|
-| Every object, enum and simple type | By OCPI's name: `v221.Location`, `v221.ConnectorType`, `v221.CountryCode` |
-| `v221.Objects` | All of them by name, as one type: `v221.Objects["Location"]` is `v221.Location` |
-| [`v221.validate`](#validate), [`v221.decode`](#decode) | Validate an object, and read JSON as an object |
-| [`v221.patch`](#patch), [`v221.withEvse`](#withevse), [`v221.withConnector`](#withconnector) | Apply partial updates, by OCPI's rules |
-| The handler interfaces | One for each module side, such as `v221.LocationsSender`. See [OCPI 2.2.1 modules](modules-2.2.1.md) and [OCPI 2.3.0 modules](modules-2.3.0.md) |
-| `v221.Modules` | The handler interfaces by ModuleID and side: `v221.Modules["locations"]["sender"]` |
-| `v221.Handlers` | The type of the server's `handlers` setting |
-| `v221.Calls` | The calls to a party, by module and operation: the result of [`party`](client.md#party) |
-| `v221.Validators` | The type of the `validators` setting. See [Your own validators](validation.md#your-own-validators) |
-| `v221.BeforeHandle`, `v221.AfterHandle`, `v221.BeforeCall`, `v221.AfterCall` | The types of the four kinds of [hooks](request.md#hooks) |
-| [`v221.only`, `v221.onlyCalls`](#only-and-onlycalls) | Limit a hook to some modules or operations |
+| Every object, enum and simple type | By OCPI's name: `ocpi.Location`, `ocpi.ConnectorType`, `ocpi.CountryCode` |
+| `ocpi.Objects` | All of them by name, as one type: `ocpi.Objects["Location"]` is `ocpi.Location` |
+| [`ocpi.validate`](#validate), [`ocpi.decode`](#decode) | Validate an object, and read JSON as an object |
+| [`ocpi.patch`](#patch), [`ocpi.withEvse`](#withevse), [`ocpi.withConnector`](#withconnector) | Apply partial updates, by OCPI's rules |
+| The handler interfaces | One for each module side, such as `ocpi.LocationsSender`. See [OCPI 2.2.1 modules](modules-2.2.1.md) and [OCPI 2.3.0 modules](modules-2.3.0.md) |
+| `ocpi.Modules` | The handler interfaces by ModuleID and side: `ocpi.Modules["locations"]["sender"]` |
+| `ocpi.Handlers` | The type of the server's `handlers` setting |
+| `ocpi.Calls` | The calls to a party, by module and operation: the result of [`party`](client.md#party) |
+| `ocpi.Validators` | The type of the `validators` setting. See [Your own validators](validation.md#your-own-validators) |
+| `ocpi.BeforeHandle`, `ocpi.AfterHandle`, `ocpi.BeforeCall`, `ocpi.AfterCall` | The types of the four kinds of [hooks](request.md#hooks) |
+| [`ocpi.only`, `ocpi.onlyCalls`](#only-and-onlycalls) | Limit a hook to some modules or operations |
 
-Use `v221.Handlers`, `v221.Calls`, `v221.Validators` and the hook types for code in a separate file:
+Use `ocpi.Handlers`, `ocpi.Calls`, `ocpi.Validators` and the hook types for code in a separate file:
 
 ```ts
-declare const locationsSender: v221.LocationsSender;
+declare const locationsSender: ocpi.LocationsSender;
 
-const ownHandlers: v221.Handlers = { locations: { sender: locationsSender } };
-const ownValidators: v221.Validators = { Tariff: { unknown_code: false } };
-const calls: v221.Calls = client.party({ country_code: "IN", party_id: "VLT" });
+const ownHandlers: ocpi.Handlers = { locations: { sender: locationsSender } };
+const ownValidators: ocpi.Validators = { Tariff: { unknown_code: false } };
+const calls: ocpi.Calls = client.party({ country_code: "IN", party_id: "VLT" });
 ```
 
 ### validate
 
 ```ts
-declare function validate(object: keyof v221.Objects & string, value: unknown): Issue[];
+declare function validate(object: keyof ocpi.Objects & string, value: unknown): Issue[];
 ```
 
 Validates a value as the object with this name, and returns its [issues](validation.md#issue). The list is empty if the value is valid. See [Validate an object yourself](../guides/objects.md#validate-an-object-yourself).
 
 ```ts
-const issues: Issue[] = v221.validate("Tariff", tariff);
+const issues: Issue[] = ocpi.validate("Tariff", tariff);
 ```
 
 - **`object`:** the name of an object, as OCPI writes it: `"Location"`, `"CDR"`, `"Tariff"`.
@@ -216,15 +216,16 @@ const issues: Issue[] = v221.validate("Tariff", tariff);
 ### decode
 
 ```ts
-import type { Decoded, v221 } from "@evpanda/ocpikit";
+import type { Decoded } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
-declare function decode<K extends keyof v221.Objects & string>(object: K, json: string): Decoded<v221.Objects[K]>;
+declare function decode<K extends keyof ocpi.Objects & string>(object: K, json: string): Decoded<ocpi.Objects[K]>;
 ```
 
 Reads JSON text as the object with this name, with exact numbers, and validates it. See [Store objects](../guides/objects.md#store-objects).
 
 ```ts
-const { value, issues } = v221.decode("Price", '{"excl_vat": 18.000, "incl_vat": 21.780}');
+const { value, issues } = ocpi.decode("Price", '{"excl_vat": 18.000, "incl_vat": 21.780}');
 value.excl_vat.toString(); // "18.000"
 ```
 
@@ -252,22 +253,22 @@ The result of `decode`.
 ### patch
 
 ```ts
-import type { v221 } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
 type Patchable = "Location" | "EVSE" | "Connector" | "Session" | "Token";
 
-declare function patch<K extends Patchable>(object: K, current: v221.Objects[K], fields: v221.Objects[`${K}Patch`]): v221.Objects[K];
+declare function patch<K extends Patchable>(object: K, current: ocpi.Objects[K], fields: ocpi.Objects[`${K}Patch`]): ocpi.Objects[K];
 ```
 
 Returns the object after a `PATCH`: each field in the `PATCH` replaces the field of the object, and every other field stays. See [Update objects](../guides/objects.md#update-objects).
 
 ```ts
-const charging: v221.EVSE = v221.patch("EVSE", evse, { status: "CHARGING", last_updated: DateTime.now() });
+const charging: ocpi.EVSE = ocpi.patch("EVSE", evse, { status: "CHARGING", last_updated: DateTime.now() });
 ```
 
 - **`object`:** an object that OCPI defines a `PATCH` for: `"Location"`, `"EVSE"`, `"Connector"`, `"Session"`, `"Token"`, and in 2.3.0 also `"Booking"`, `"BookingLocation"`, `"Calendar"` and `"Terminal"`.
 - **`current`:** the stored object.
-- **`fields`:** the fields of the `PATCH`, with the type `v221.EVSEPatch` for an EVSE. A field with the value `undefined` is ignored.
+- **`fields`:** the fields of the `PATCH`, with the type `ocpi.EVSEPatch` for an EVSE. A field with the value `undefined` is ignored.
 - **One list is extended, not replaced:** the `charging_periods` of a Session. A `PATCH` without this field, or with an empty list, does not change the list.
 
 `patch` does not validate, and does not change the object that you pass.
@@ -287,7 +288,7 @@ Returns the location with the EVSE, which replaces the EVSE with the same `uid`,
 The `last_updated` of the location becomes that of the EVSE, as OCPI requires when an EVSE is sent alone. If the location's `last_updated` is already later, it stays.
 
 ```ts
-const updated: v221.Location = v221.withEvse(location, v221.patch("EVSE", evse, { status: "CHARGING", last_updated: DateTime.now() }));
+const updated: ocpi.Location = ocpi.withEvse(location, ocpi.patch("EVSE", evse, { status: "CHARGING", last_updated: DateTime.now() }));
 ```
 
 `withEvse` does not validate, and does not change the location that you pass.
@@ -307,9 +308,9 @@ Returns the EVSE with the connector, which replaces the connector with the same 
 The location must change too, so use `withEvse` around it:
 
 ```ts
-declare const connector: v221.Connector;
+declare const connector: ocpi.Connector;
 
-const updated: v221.Location = v221.withEvse(location, v221.withConnector(evse, connector));
+const updated: ocpi.Location = ocpi.withEvse(location, ocpi.withConnector(evse, connector));
 ```
 
 `withConnector` does not validate, and does not change the EVSE that you pass.
@@ -324,7 +325,7 @@ interface Dated {
 declare function withCalendar<L extends Dated & { calendars?: C[] | undefined }, C extends Dated & { id: string }>(location: L, calendar: C): L;
 ```
 
-Only in `v230`, for the Bookings module. Returns the booking location with the calendar, which replaces the calendar with the same `id`, or is added. The `last_updated` of the booking location becomes that of the calendar, unless it is already later.
+Only in OCPI 2.3.0, `@evpanda/ocpikit/v230`, for the Bookings module. Returns the booking location with the calendar, which replaces the calendar with the same `id`, or is added. The `last_updated` of the booking location becomes that of the calendar, unless it is already later.
 
 `withCalendar` does not validate, and does not change the booking location that you pass.
 
@@ -349,7 +350,7 @@ The names are those of the version's [modules and operations](methods.md). A mod
 A hook in a list of the configuration receives its type from the list. A hook in a separate constant that reads `req.response` or `call.response` needs the type of an after hook:
 
 ```ts
-const invoice: v221.AfterHandle = v221.only("postCdr", async (req) => {
+const invoice: ocpi.AfterHandle = ocpi.only("postCdr", async (req) => {
   await queue.add("invoice", { cdr: req.body.id, url: req.response.headers.get("Location") });
 });
 ```
@@ -390,7 +391,7 @@ A side of a module. In an event, it is the side that receives the request.
 
 ## Types you can import
 
-Import every type below from `@evpanda/ocpikit` by name, with `import type`. The types of a version are in `v221` and `v230`.
+Import every type below from `@evpanda/ocpikit` by name, with `import type`. The types of a version are in its own path, which these pages import as `ocpi`.
 
 ### Client and server types
 
@@ -504,15 +505,15 @@ Import every type below from `@evpanda/ocpikit` by name, with `import type`. The
 
 | Type | Description | Described in |
 |---|---|---|
-| `v221.Objects` | Every object, enum and simple type of the version, by name | [Version modules](#version-modules) |
-| `v221.Modules` | The handler interfaces, by ModuleID and side | [Version modules](#version-modules) |
-| `v221.Handlers` | The type of the server's `handlers` setting | [Configuration options](configuration.md#handlers) |
-| `v221.Calls` | The calls to a party, by module and operation | [Client API](client.md#calls-by-module-and-operation) |
-| `v221.Validators` | The type of the `validators` setting | [Validation rules](validation.md#your-own-validators) |
-| `v221.BeforeHandle`, `v221.AfterHandle` | A hook of the server | [Request and handler types](request.md#hooks) |
-| `v221.BeforeCall`, `v221.AfterCall` | A hook of the client | [Request and handler types](request.md#hooks) |
-| `v221.CommandsReceiverMethods` | The methods of the Commands receiver, without the rule for pairs | [Request and handler types](request.md#notimplemented) |
-| `v221.LocationsSender` and the other handler interfaces | One for each module side | [OCPI 2.2.1 modules](modules-2.2.1.md), [OCPI 2.3.0 modules](modules-2.3.0.md) |
-| `v221.Location` and the other objects | OCPI's objects and enums | [Objects and enums](#objects-and-enums) |
+| `ocpi.Objects` | Every object, enum and simple type of the version, by name | [Version modules](#version-modules) |
+| `ocpi.Modules` | The handler interfaces, by ModuleID and side | [Version modules](#version-modules) |
+| `ocpi.Handlers` | The type of the server's `handlers` setting | [Configuration options](configuration.md#handlers) |
+| `ocpi.Calls` | The calls to a party, by module and operation | [Client API](client.md#calls-by-module-and-operation) |
+| `ocpi.Validators` | The type of the `validators` setting | [Validation rules](validation.md#your-own-validators) |
+| `ocpi.BeforeHandle`, `ocpi.AfterHandle` | A hook of the server | [Request and handler types](request.md#hooks) |
+| `ocpi.BeforeCall`, `ocpi.AfterCall` | A hook of the client | [Request and handler types](request.md#hooks) |
+| `ocpi.CommandsReceiverMethods` | The methods of the Commands receiver, without the rule for pairs | [Request and handler types](request.md#notimplemented) |
+| `ocpi.LocationsSender` and the other handler interfaces | One for each module side | [OCPI 2.2.1 modules](modules-2.2.1.md), [OCPI 2.3.0 modules](modules-2.3.0.md) |
+| `ocpi.Location` and the other objects | OCPI's objects and enums | [Objects and enums](#objects-and-enums) |
 
-`BusinessDetails` and `Endpoint` are also the names of OCPI objects: `v221.BusinessDetails` and `v221.Endpoint`. The types from `@evpanda/ocpikit` are those of the platform registry, which are the same in both versions.
+`BusinessDetails` and `Endpoint` are also the names of OCPI objects: `ocpi.BusinessDetails` and `ocpi.Endpoint`. The types from `@evpanda/ocpikit` are those of the platform registry, which are the same in both versions.

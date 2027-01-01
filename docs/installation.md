@@ -15,25 +15,26 @@ npm install @evpanda/ocpikit
 | TypeScript | Optional. Version 5.6 or later, with `"moduleResolution"` set to `"NodeNext"` or `"Bundler"` |
 | Node.js types | For TypeScript projects, `@types/node`. TypeScript 6 and later also require `"types": ["node"]` in your `tsconfig.json` |
 
-ocpikit has two dependencies, which are installed automatically: `ajv` and `ajv-formats`. Bun and Deno work through [`server.fetch`](reference/server.md#fetch), but are not part of the test suite. Cloudflare Workers and other edge runtimes are not supported.
+ocpikit has two dependencies, which are installed automatically: `ajv` and `ajv-formats`.
+
+> **Note:** Bun and Deno work through [`server.fetch`](reference/server.md#fetch), but are not part of the test suite. Cloudflare Workers and other edge runtimes are not supported.
 
 ## Import paths
 
 | Import path | Contents |
 |---|---|
 | `@evpanda/ocpikit` | [`createOcpiClient`](reference/configuration.md#createocpiclient), [`createOcpiServer`](reference/configuration.md#createocpiserver), [`memoryPlatformRegistry`](reference/platform-registry.md#memoryplatformregistry), [`notImplemented`](reference/request.md#notimplemented), `Issue`, the error classes, the data types [`CiString`](reference/types.md#cistring), [`DateTime`](reference/types.md#datetime), [`Decimal`](reference/types.md#decimal) and [`UrlString`](reference/types.md#urlstring), and both OCPI versions as `v221` and `v230` |
-| `@evpanda/ocpikit/v221` | OCPI 2.2.1: all objects, enums and handler interfaces as types, and the functions [`validate`](reference/types.md#validate), [`decode`](reference/types.md#decode), [`patch`](reference/types.md#patch), [`withEvse`](reference/types.md#withevse), [`withConnector`](reference/types.md#withconnector), and [`only` and `onlyCalls`](reference/types.md#only-and-onlycalls) |
+| `@evpanda/ocpikit/v221` | OCPI 2.2.1: all objects, enums and handler interfaces as types, and the functions [`validate`](reference/types.md#validate), [`decode`](reference/types.md#decode), [`patch`](reference/types.md#patch), [`withEvse`](reference/types.md#withevse), [`withConnector`](reference/types.md#withconnector) and [`only` and `onlyCalls`](reference/types.md#only-and-onlycalls) |
 | `@evpanda/ocpikit/v230` | The same for OCPI 2.3.0, and [`withCalendar`](reference/types.md#withcalendar) |
 | `@evpanda/ocpikit/node` | [`toNodeHandler`](reference/server.md#tonodehandler), which connects a server to Node's `http`, Express or NestJS |
 
 ```ts
 import { createOcpiServer, memoryPlatformRegistry, OcpiError } from "@evpanda/ocpikit";
-import type { v221 } from "@evpanda/ocpikit";
-import type { Location, LocationsSender } from "@evpanda/ocpikit/v221";
 import { toNodeHandler } from "@evpanda/ocpikit/node";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 ```
 
-`v221.Location` and `Location` from `@evpanda/ocpikit/v221` are the same type. [Types](reference/types.md) lists all exports.
+Import the OCPI version that you use as `ocpi`, as every page of this documentation does: `ocpi.Location` is then the Location of OCPI 2.2.1, and the rest of your code names no version. For OCPI 2.3.0, import `@evpanda/ocpikit/v230` as `ocpi`. You can also import the types by name from the same path, or use `v221` and `v230` from `@evpanda/ocpikit`. [Types](reference/types.md) lists all exports.
 
 ## Verify the installation
 
@@ -104,7 +105,7 @@ npm pack
 npm install ../ocpikit-ts/evpanda-ocpikit-1.0.0.tgz
 ```
 
-Working in the repository requires Node 22.18 or later, because it runs TypeScript directly.
+> **Note:** Working in the repository requires Node 22.18 or later, because it runs TypeScript directly.
 
 ## Next steps
 

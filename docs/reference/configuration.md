@@ -102,7 +102,7 @@ A setting applies only to the object that you set it on.
 | [`ocpiVersion`](#ocpiversion) | `"2.2.1"` or `"2.3.0"` | Required | The OCPI version that you use |
 | [`identities`](#identities) | `Party[]`, or a function | Required | Your own parties: the companies you represent, one entry for each role |
 | [`registry`](#registry) | `PlatformRegistry` | Required | Stores your platforms, their tokens and their parties |
-| [`validators`](#validators) | `v221.Validators` or `v230.Validators` | None | Your own validation rules |
+| [`validators`](#validators) | `ocpi.Validators` | None | Your own validation rules |
 | [`logging`](#logging) | `Logging` | `true` | One log line for each request |
 | [`timeoutMs`](#timeoutms) | Whole number | `30000` | How long a call waits for a response |
 | [`retry`](#retry) | Object | `{ attempts: 3, delayMs: 1000 }` | How a `GET` request is retried |
@@ -152,7 +152,7 @@ Use the same registry for the server and the client. The server saves each conne
 
 ### validators
 
-- **Type:** `v221.Validators` on OCPI 2.2.1, `v230.Validators` on 2.3.0
+- **Type:** `ocpi.Validators`, of the OCPI version
 - **Default:** none. The built-in rules apply.
 
 Your own validation rules, by object and rule name: `{ CDR: { my_rule: (cdr) => undefined } }`. A function adds a rule, or replaces the built-in rule with the same name. `false` turns a rule off. Use the same validators for the server and the client, unless the objects that you receive and the objects that you send have different rules.
@@ -193,7 +193,7 @@ This setting has no effect on warnings and errors: ocpikit always writes them to
 
 How long a call waits for a response, in milliseconds. Each attempt of a `GET` request has the complete time. If no response arrives in time, the call throws a [`PlatformError`](errors.md#platformerror) with `answered: false`. To use another value for one call, set `timeoutMs` in its [options](client.md#calloptions).
 
-**Requests of the server.** A server also sends requests: during a registration, a renewal and the end of a connection, and to read the parties behind a hub. The `timeoutMs`, `retry` and `httpsOnly` of the server apply to these requests. They are logged, but your hooks and middleware do not run for them.
+> **Note:** A server also sends requests: during a registration, a renewal and the end of a connection, and to read the parties behind a hub. The `timeoutMs`, `retry` and `httpsOnly` of the server apply to these requests. They are logged, but your hooks and middleware do not run for them.
 
 ### retry
 
@@ -249,11 +249,11 @@ These settings exist only on the server. `baseUrl` is required.
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | [`baseUrl`](#baseurl) | `string` | Required | The public URL of your server |
-| [`handlers`](#handlers) | `v221.Handlers` or `v230.Handlers` | None | Your handlers, by module and side |
+| [`handlers`](#handlers) | `ocpi.Handlers` | None | Your handlers, by module and side |
 | [`authentication`](#authentication) | `Authentication` | Token lookup in the registry | Identifies the platform that sent a request |
 | [`middleware`](#middleware-server) | `ServerMiddleware[]` | None | Functions that run around every request |
-| [`beforeHandle`](#beforehandle) | `v221.BeforeHandle[]` or `v230.BeforeHandle[]` | None | Hooks that run before a handler |
-| [`afterHandle`](#afterhandle) | `v221.AfterHandle[]` or `v230.AfterHandle[]` | None | Hooks that run after a handler has succeeded |
+| [`beforeHandle`](#beforehandle) | `ocpi.BeforeHandle[]` | None | Hooks that run before a handler |
+| [`afterHandle`](#afterhandle) | `ocpi.AfterHandle[]` | None | Hooks that run after a handler has succeeded |
 | [`blockInvalidRequests`](#blockinvalidrequests-server) | `boolean` | `true` | Refuses a request with an invalid object |
 | [`blockInvalidResponses`](#blockinvalidresponses) | `boolean` | `true` | Does not send an invalid object that your handler returns |
 | [`maxPageSize`](#maxpagesize) | Whole number | `100` | The most objects on a page of the lists that you serve |
@@ -268,7 +268,7 @@ The public URL of your server, for example `https://emsp.example.com/ocpi`. Ever
 
 ### handlers
 
-- **Type:** `v221.Handlers` on OCPI 2.2.1, `v230.Handlers` on 2.3.0
+- **Type:** `ocpi.Handlers`, of the OCPI version
 - **Default:** none. The server then has only the built-in configuration modules.
 
 Your handlers, by module and side: `{ locations: { receiver: locations } }`. Handlers implement OCPI's functional modules. A company with both roles can set both sides of a module.
@@ -299,14 +299,14 @@ Functions of the form `(req, next) => response`. They run around every request t
 
 ### beforeHandle
 
-- **Type:** `v221.BeforeHandle[]` on OCPI 2.2.1, `v230.BeforeHandle[]` on 2.3.0
+- **Type:** `ocpi.BeforeHandle[]`, of the OCPI version
 - **Default:** none
 
 [Hooks](request.md#hooks) of the form `(req) => void`. They run before your handler, in the order of the list, after the request has been validated. If a hook throws an [`OcpiError`](errors.md#ocpierror), the request is refused, and your handler is not called. See [Server hooks](../guides/middleware.md#server-hooks).
 
 ### afterHandle
 
-- **Type:** `v221.AfterHandle[]` on OCPI 2.2.1, `v230.AfterHandle[]` on 2.3.0
+- **Type:** `ocpi.AfterHandle[]`, of the OCPI version
 - **Default:** none
 
 [Hooks](request.md#hooks) of the form `(req) => void`. They run after your handler has succeeded, in the order of the list, before the response is validated and sent. `req.response` is the response, and a hook can change its data and headers. If your handler throws, these hooks do not run.
@@ -325,7 +325,7 @@ What happens if a request that you receive contains an invalid object. For the r
 
 In both cases, an [`object.flagged`](events.md#objectflagged) event contains the issues.
 
-Three kinds of invalid objects are always refused: credentials, the Hub Client Info of a hub, and objects of a company that the partner does not represent.
+> **Note:** Three kinds of invalid objects are always refused: credentials, the Hub Client Info of a hub, and objects of a company that the partner does not represent.
 
 ### blockInvalidResponses
 
@@ -358,8 +358,8 @@ These settings exist only on the client. All of them are optional.
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | [`middleware`](#middleware-client) | `ClientMiddleware[]` | None | Functions that run around every call |
-| [`beforeCall`](#beforecall) | `v221.BeforeCall[]` or `v230.BeforeCall[]` | None | Hooks that run before a call |
-| [`afterCall`](#aftercall) | `v221.AfterCall[]` or `v230.AfterCall[]` | None | Hooks that run after a call has succeeded |
+| [`beforeCall`](#beforecall) | `ocpi.BeforeCall[]` | None | Hooks that run before a call |
+| [`afterCall`](#aftercall) | `ocpi.AfterCall[]` | None | Hooks that run after a call has succeeded |
 | [`blockInvalidRequests`](#blockinvalidrequests-client) | `boolean` | `true` | Does not send an invalid object |
 
 ### middleware (client)
@@ -371,14 +371,14 @@ Functions of the form `(call, next) => response`. They run around every call tha
 
 ### beforeCall
 
-- **Type:** `v221.BeforeCall[]` on OCPI 2.2.1, `v230.BeforeCall[]` on 2.3.0
+- **Type:** `ocpi.BeforeCall[]`, of the OCPI version
 - **Default:** none
 
 [Hooks](request.md#hooks) of the form `(call) => void`. They run before each call, in the order of the list: after the object has been validated, and before logging and middleware. If a hook throws, nothing is sent. The hooks run once for a `GET` request and its retries, and once for each page of a list. See [Client hooks](../guides/middleware.md#client-hooks).
 
 ### afterCall
 
-- **Type:** `v221.AfterCall[]` on OCPI 2.2.1, `v230.AfterCall[]` on 2.3.0
+- **Type:** `ocpi.AfterCall[]`, of the OCPI version
 - **Default:** none
 
 [Hooks](request.md#hooks) of the form `(call) => void`. They run after each call that has succeeded, in the order of the list, before your code receives the result. `call.response` is the response. If the call throws a `PlatformError`, these hooks do not run.

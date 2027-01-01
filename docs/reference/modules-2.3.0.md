@@ -11,7 +11,7 @@ The eight modules of 2.2.1 keep every operation, with the same paths. OCPI 2.3.0
 | Change | In 2.3.0 |
 |---|---|
 | New modules | [Bookings](#bookings) and [Payments](#payments), with 26 operations between them |
-| New role in a module | The sender of Payments is a payment terminal provider, `PTP`. OCPI's `Role` enum has no such value, so a platform that implements it registers with another role |
+| New role in a module | The sender of Payments is a payment terminal provider, `PTP`, which has no `Role` value. See [Roles](../concepts/ocpi-overview.md#roles) for the role a PTP registers with |
 | Hubs | `Role` no longer has `HUB`. A hub identifies itself with `hub_party_id` in its `Credentials`, and is still the sender of Hub Client Info |
 | `Price` | `before_taxes` and `taxes` replace `excl_vat` and `incl_vat` |
 | `Location` | Adds `parking_places` and `help_phone` |
@@ -28,13 +28,13 @@ The eight modules of 2.2.1 keep every operation, with the same paths. OCPI 2.3.0
 The two versions have separate types. A `v221.Tariff` is not a `v230.Tariff`, and a client or a server validates only against its own version.
 
 ```ts
-import type { PaymentsReceiver, Terminal } from "@evpanda/ocpikit/v230";
 import { OcpiError } from "@evpanda/ocpikit";
+import type * as ocpi from "@evpanda/ocpikit/v230";
 
-const terminals = new Map<string, Terminal>();
+const terminals = new Map<string, ocpi.Terminal>();
 
 // A CPO on 2.3.0 receives the payment terminals that a terminal provider creates.
-export const payments: PaymentsReceiver = {
+export const payments: ocpi.PaymentsReceiver = {
   getTerminal(req) {
     const terminal = terminals.get(req.params.terminal_id);
     if (!terminal) throw OcpiError.notFound();

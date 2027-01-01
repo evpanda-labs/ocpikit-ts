@@ -8,9 +8,28 @@
 
 The open-source TypeScript framework for OCPI.
 
-ocpikit provides the endpoints, registration, authentication, validation and routing. You write handlers for the OCPI modules that you support.
+OCPI (Open Charge Point Interface) is the protocol that connects EV charging networks. With it, a driver of one company can charge at another company's chargers, and the companies exchange charging locations, prices, sessions and billing records.
+
+**Who it is for:** developers who build the OCPI side of an EV charging business: a charge point operator (CPO) that runs chargers, an eMobility service provider (eMSP) that runs a driver app or charging card, or a charging management system that serves several CPOs.
+
+**What it does:** the endpoints, registration, authentication, validation and routing that OCPI requires. You write handlers for the OCPI modules that you support, and keep the data in your own database.
+
+**Where to start:** new to OCPI? Read the [OCPI overview](docs/concepts/ocpi-overview.md), then the [Quickstart](docs/quickstart.md), which runs a CPO and an eMSP on your machine.
 
 Supports OCPI 2.2.1 and 2.3.0. Requires Node.js 22 or later.
+
+## What it covers
+
+| OCPI version | Modules |
+|---|---|
+| 2.2.1 | Locations, Sessions, CDRs, Tariffs, Tokens, Commands, Charging Profiles and Hub Client Info |
+| 2.3.0 | The modules of 2.2.1, Bookings (the Booking 1.1 extension) and Payments. Not Invoice Reconciliation |
+
+- **Roles:** you act as a CPO, an eMSP, an NAP, an NSP, an SCSP or `OTHER`, and one company can have several roles. ocpikit connects to hubs, but does not act as one.
+- **Built in:** the versions and credentials endpoints, registration in both directions, routing headers, pagination, and validation of every object that is sent or received.
+- **One version for each server:** to offer 2.2.1 and 2.3.0, run a server and a client for each. OCPI 2.1.1 and earlier are not supported.
+
+[OCPI 2.2.1 modules](docs/reference/modules-2.2.1.md) and [OCPI 2.3.0 modules](docs/reference/modules-2.3.0.md) list every operation.
 
 ## Install
 
@@ -24,9 +43,10 @@ An eMSP that receives CDRs from CPOs, and reads their locations:
 
 ```ts
 import { createServer } from "node:http";
-import type { OcpiConfig, v221 } from "@evpanda/ocpikit";
+import type { OcpiConfig } from "@evpanda/ocpikit";
 import { createOcpiClient, createOcpiServer, memoryPlatformRegistry } from "@evpanda/ocpikit";
 import { toNodeHandler } from "@evpanda/ocpikit/node";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
 // The settings that the server and the client have in common.
 const config: OcpiConfig<"2.2.1"> = {
@@ -36,7 +56,7 @@ const config: OcpiConfig<"2.2.1"> = {
 };
 
 // The server receives requests from partners, and passes them to your handlers.
-const cdrs: v221.CDRsReceiver = {
+const cdrs: ocpi.CDRsReceiver = {
   postCdr: (_req, cdr) => db.cdrs.save(cdr),
   getCdr: (req) => db.cdrs.find(req.fromParty, req.params.cdr_id),
 };

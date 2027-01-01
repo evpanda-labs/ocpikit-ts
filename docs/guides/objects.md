@@ -12,10 +12,10 @@ OCPI objects are the data that you exchange with your partners, such as location
 
 ## Create an object
 
-The types have the names that OCPI gives them. They are in `v221` for OCPI 2.2.1, and in `v230` for OCPI 2.3.0:
+The types have the names that OCPI gives them, in the version that you import as `ocpi`: `@evpanda/ocpikit/v221` for OCPI 2.2.1, and `@evpanda/ocpikit/v230` for OCPI 2.3.0:
 
 ```ts
-const location: v221.Location = {
+const location: ocpi.Location = {
   country_code: "IN",
   party_id: CiString.of("ACM"),
   id: CiString.of("BLR-01"),
@@ -82,12 +82,12 @@ To record every invalid object in one place, listen to the [`object.flagged`](..
 
 ### Validate an object yourself
 
-[`v221.validate`](../reference/types.md#validate) returns a list of issues. The list is empty if the object is valid:
+[`ocpi.validate`](../reference/types.md#validate) returns a list of issues. The list is empty if the object is valid:
 
 ```ts
 const theirs = await client.party(acme).locations.getLocation({ location_id: "LOC1" });
 
-const issues = v221.validate("Location", theirs);
+const issues = ocpi.validate("Location", theirs);
 if (issues.length > 0) log.warn("the location is invalid", { issues });
 ```
 
@@ -130,7 +130,7 @@ const config: OcpiConfig<"2.2.1"> = {
 
 A rule receives the complete object. It returns an issue, a list of issues, or `undefined` if the object is valid. It runs only if the object has no other issues, and it cannot be `async`.
 
-`v221.validate` uses only the built-in rules, and not your own.
+> **Note:** `ocpi.validate` uses only the built-in rules, and not your own.
 
 ## Update objects
 
@@ -138,32 +138,32 @@ These functions apply a change, and return a new object:
 
 | Function | Result |
 |---|---|
-| [`v221.patch("EVSE", evse, fields)`](../reference/types.md#patch) | The object with the changed fields. It also works for a location, a connector, a session and a token |
-| [`v221.withEvse(location, evse)`](../reference/types.md#withevse) | The location, with the EVSE added or replaced |
-| [`v221.withConnector(evse, connector)`](../reference/types.md#withconnector) | The EVSE, with the connector added or replaced |
+| [`ocpi.patch("EVSE", evse, fields)`](../reference/types.md#patch) | The object with the changed fields. It also works for a location, a connector, a session and a token |
+| [`ocpi.withEvse(location, evse)`](../reference/types.md#withevse) | The location, with the EVSE added or replaced |
+| [`ocpi.withConnector(evse, connector)`](../reference/types.md#withconnector) | The EVSE, with the connector added or replaced |
 
 This example changes the status of an EVSE inside its location:
 
 ```ts
-const charging = v221.patch("EVSE", evse, {
+const charging = ocpi.patch("EVSE", evse, {
   status: "CHARGING",
   last_updated: DateTime.now(),
 });
-const updated = v221.withEvse(location, charging);
+const updated = ocpi.withEvse(location, charging);
 ```
 
 `withEvse` and `withConnector` also update `last_updated` of the parent object, as OCPI requires.
 
 ## Store objects
 
-Store an object as JSON. `JSON.stringify` writes its exact numbers. To load it, use [`v221.decode`](../reference/types.md#decode), because `JSON.parse` rounds numbers:
+Store an object as JSON. `JSON.stringify` writes its exact numbers. To load it, use [`ocpi.decode`](../reference/types.md#decode), because `JSON.parse` rounds numbers:
 
 ```ts
 // Save
 await db.tariffs.save({ id: tariff.id, object: JSON.stringify(tariff) });
 
 // Load
-const { value } = v221.decode("Tariff", row.object);
+const { value } = ocpi.decode("Tariff", row.object);
 ```
 
 In an SQL database, store the JSON text in one column, and add columns for the fields that you search by. In MongoDB, convert each `Decimal` to `Decimal128`, as the [example eMSP](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/db.ts) does.
@@ -177,7 +177,7 @@ This function converts a row of your own database to a tariff with one price for
 ```ts
 type PriceRow = { id: string; pricePerKwh: string; changedAt: Date };
 
-function toTariff(price: PriceRow): v221.Tariff {
+function toTariff(price: PriceRow): ocpi.Tariff {
   return {
     country_code: "IN",
     party_id: CiString.of("ACM"),
@@ -201,7 +201,7 @@ Run this before you connect your first partner, for each kind of object that you
 
 ```ts
 for (const location of await db.locations.all()) {
-  const issues = v221.validate("Location", location);
+  const issues = ocpi.validate("Location", location);
   if (issues.length > 0) log.warn("invalid location", { id: location.id, issues });
 }
 ```

@@ -36,14 +36,14 @@ The two files are in [`examples/quickstart/`](https://github.com/evpanda-labs/oc
 ```ts
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { v221 } from "@evpanda/ocpikit";
 import { CiString, createOcpiServer, DateTime, memoryPlatformRegistry, OcpiError } from "@evpanda/ocpikit";
 import { toNodeHandler } from "@evpanda/ocpikit/node";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
 const port = Number(process.env.CPO_PORT ?? 4100);
 
 // Use your database in a real CPO.
-const stations: v221.Location[] = [
+const stations: ocpi.Location[] = [
   {
     country_code: "IN",
     party_id: CiString.of("ACM"),
@@ -59,14 +59,14 @@ const stations: v221.Location[] = [
   },
 ];
 
-function station(id: string): v221.Location {
+function station(id: string): ocpi.Location {
   const found = stations.find((s) => CiString.equals(s.id, id));
   if (!found) throw OcpiError.notFound(); // the partner receives HTTP 404 and OCPI status 2003
   return found;
 }
 ```
 
-`v221.Location` is the TypeScript type of the OCPI 2.2.1 Location object. It uses these data types:
+`ocpi` is OCPI 2.2.1, imported from `@evpanda/ocpikit/v221`, and `ocpi.Location` is the TypeScript type of its Location object. It uses these data types:
 
 - [`CiString`](reference/types.md#cistring) is a string that OCPI compares without regard to case. Create one with `CiString.of`, and compare two with `CiString.equals`.
 - [`DateTime`](reference/types.md#datetime) is a timestamp in OCPI's format.
@@ -81,7 +81,7 @@ Every OCPI module has two sides. The sender owns the objects, and the receiver g
 ```ts
 // A handler implements one side of a module. A CPO owns its locations, so it
 // implements the sender side of Locations. eMSPs read the locations from it.
-const locations: v221.LocationsSender = {
+const locations: ocpi.LocationsSender = {
   listLocations: (req) => ({ items: stations.slice(req.query.offset, req.query.offset + req.query.limit), total: stations.length }),
   getLocation: (req) => station(req.params.location_id),
   getEvse(req) {
@@ -180,14 +180,15 @@ This is an OCPI response. It contains its own `status_code` in addition to the H
 ```ts
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { OcpiConfig, v221 } from "@evpanda/ocpikit";
+import type { OcpiConfig } from "@evpanda/ocpikit";
 import { CiString, createOcpiClient, createOcpiServer, DateTime, memoryPlatformRegistry, notImplemented } from "@evpanda/ocpikit";
 import { toNodeHandler } from "@evpanda/ocpikit/node";
+import type * as ocpi from "@evpanda/ocpikit/v221";
 
 const port = Number(process.env.EMSP_PORT ?? 4200);
 
 // Use your database in a real eMSP. These are the cards and app accounts of your drivers.
-const cards: v221.Token[] = [
+const cards: ocpi.Token[] = [
   {
     country_code: "IN",
     party_id: CiString.of("VLT"),
@@ -204,7 +205,7 @@ const cards: v221.Token[] = [
 // An eMSP owns its tokens, so it implements the sender side of Tokens. CPOs read
 // the tokens from it. authorizeToken is optional in OCPI. Implement an optional
 // method or set it to notImplemented.
-const tokens: v221.TokensSender = {
+const tokens: ocpi.TokensSender = {
   listTokens: (req) => ({ items: cards.slice(req.query.offset, req.query.offset + req.query.limit), total: cards.length }),
   authorizeToken: notImplemented,
 };

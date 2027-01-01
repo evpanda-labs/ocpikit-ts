@@ -148,7 +148,9 @@ await server.unregister(platformId);
 
 The platform stays in your registry with the status `SUSPENDED`, without tokens. If the partner cannot be reached, the call throws an error and the connection remains.
 
-To connect again, use a new invite. If all your requests to a partner fail with HTTP 401, the partner has ended the connection. Call `unregister`, and then register again.
+To connect again, use a new invite.
+
+> **Note:** If all your requests to a partner fail with HTTP 401, the partner has ended the connection. Call `unregister`, and then register again.
 
 ## Connect through a hub
 
