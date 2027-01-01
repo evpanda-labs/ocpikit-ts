@@ -102,7 +102,7 @@ npm pack
 `npm pack` creates the file `evpanda-ocpikit-<version>.tgz`. Install it in your project:
 
 ```bash
-npm install ../ocpikit-ts/evpanda-ocpikit-1.0.0.tgz
+npm install ../ocpikit-ts/evpanda-ocpikit-1.1.0.tgz
 ```
 
 > **Note:** Working in the repository requires Node 22.18 or later, because it runs TypeScript directly.

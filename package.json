@@ -1,6 +1,6 @@
 {
   "name": "@evpanda/ocpikit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The open-source TypeScript framework for OCPI.",
   "keywords": [
     "ocpi",
