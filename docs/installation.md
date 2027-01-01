@@ -95,7 +95,7 @@ To use a change that is not released yet, build the package from the repository:
 ```bash
 git clone https://github.com/evpanda-labs/ocpikit-ts.git
 cd ocpikit-ts
-npm install
+npm ci
 npm pack
 ```
 

@@ -106,7 +106,8 @@ jobs:
         with:
           node-version: 22
 
-      - run: npm install --no-audit --no-fund
+      # The exact versions of package-lock.json, and no install script of any package.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
 
       # prepack writes src/gen/ from openapi/ and builds dist/.
       - run: npm pack

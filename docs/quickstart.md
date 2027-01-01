@@ -22,7 +22,7 @@ You need Node.js 22.18 or later, which runs TypeScript files directly, and a cop
 ```bash
 git clone https://github.com/evpanda-labs/ocpikit-ts.git
 cd ocpikit-ts
-npm install
+npm ci
 ```
 
 The two files are in [`examples/quickstart/`](https://github.com/evpanda-labs/ocpikit-ts/tree/master/examples/quickstart). The code blocks in steps 1 to 4 are from `cpo.ts`, and those in steps 6 and 7 from `emsp.ts`.

@@ -15,11 +15,11 @@ You need Node.js 22.18 or later, because the tests, the scripts and the examples
 ```bash
 git clone https://github.com/evpanda-labs/ocpikit-ts.git
 cd ocpikit-ts
-npm install
+npm ci
 npm run check
 ```
 
-`npm install` also generates the types in `src/gen/` from `openapi/`.
+`npm ci` installs the exact versions in `package-lock.json`, and generates the types in `src/gen/` from `openapi/`. To add or update a dependency, use `npm install <package>` and commit the changed `package-lock.json` with it.
 
 | Command | Description |
 |---|---|

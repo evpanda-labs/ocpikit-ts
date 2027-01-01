@@ -35,9 +35,11 @@ jobs:
         with:
           node-version: 22
 
-      # No lockfile is committed (see .gitignore). Installing also writes
-      # src/gen/ from openapi/ (the prepare script).
-      - run: npm install --no-audit --no-fund
+      # The exact versions of package-lock.json, and no install script of any
+      # package. src/gen/ is then written from openapi/, which the prepare
+      # script does on a plain install.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run generate
 
       - run: npm run lint
 
@@ -71,7 +73,8 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run generate
 
       - run: npm run typecheck
 
@@ -95,12 +98,13 @@ jobs:
         with:
           node-version: 22
 
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
 
-      # npm pack runs prepack, as npm publish does: src/gen/ is written again
+      # npm pack runs prepack, as npm publish does: src/gen/ is written
       # from openapi/ and dist/ is built. The packed tarball must work
       # installed away from the source tree, with only its declared
-      # dependencies (ajv and ajv-formats).
+      # dependencies (ajv, ajv-formats and undici), which a consumer resolves
+      # without this repository's lockfile.
       - name: Use the packed tarball as a consumer would
         run: |
           set -euo pipefail
@@ -109,7 +113,7 @@ jobs:
           cd /tmp/pack-check
           npm init -y >/dev/null
           npm pkg set type=module
-          npm install --no-audit --no-fund "./$tarball"
+          npm install --ignore-scripts --no-audit --no-fund "./$tarball"
           node --input-type=module -e "
             const { v221 } = await import('@evpanda/ocpikit');
             const { value, issues } = v221.decode('Price', '{\"excl_vat\":18.000}');

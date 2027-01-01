@@ -11,9 +11,10 @@ coverage/
 examples/*/data/
 examples/quickstart/invite.json
 
-# This repository commits no lockfile: consumers resolve their own
-# dependencies.
-package-lock.json
+# npm's package-lock.json is committed, so that CI and the release build
+# install exact versions. It does not reach consumers: npm does not read a
+# library's lockfile, and they resolve their own dependencies. Other package
+# managers' lockfiles are not used.
 pnpm-lock.yaml
 yarn.lock
 
