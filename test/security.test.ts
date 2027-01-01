@@ -890,6 +890,45 @@ describe("size limits", () => {
     assert.equal((await send(stream)).status, 413);
   });
 
+  test("a request body that stops coming is not waited for: 408 once timeoutMs is up", async () => {
+    const server = emspServer(registered([cpo]), { timeoutMs: 50 });
+    const stalled = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('{"id":'));
+      },
+    });
+    // The wait for the body does not hold the process open by itself: this does, for the test.
+    const alive = setTimeout(() => undefined, 5_000);
+    const res = await server.fetch(
+      new Request("https://emsp.test/ocpi/2.2.1/locations/IN/ACM/LOC1", {
+        method: "PUT",
+        headers: { Authorization: auth("in") },
+        body: stalled,
+        duplex: "half",
+      }),
+    );
+    clearTimeout(alive);
+    assert.deepEqual(await statusesOf(res), [408, 2001]);
+    assert.match(((await res.json()) as { status_message: string }).status_message, /did not arrive within 50 ms/);
+  });
+
+  test("a request body of empty chunks without end is not read: a stream made in code can hand them over forever", async () => {
+    const endless = new ReadableStream<Uint8Array>({
+      pull(c) {
+        c.enqueue(new Uint8Array(0));
+      },
+    });
+    const res = await emspServer(registered([cpo])).fetch(
+      new Request("https://emsp.test/ocpi/2.2.1/locations/IN/ACM/LOC1", {
+        method: "PUT",
+        headers: { Authorization: auth("in") },
+        body: endless,
+        duplex: "half",
+      }),
+    );
+    assert.deepEqual(await statusesOf(res), [413, 2001]);
+  });
+
   test("a body of more than a million values is not read: they take far more time and memory than their bytes", async () => {
     const values = (count: number) => `{"id":"LOC1","x":[${"0,".repeat(count)}0]}`;
     const put = (body: string) =>

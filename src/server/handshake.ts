@@ -42,6 +42,7 @@ import {
   inList,
   issuesByItem,
   logWarning,
+  MAX_PAGES,
   onSide,
   partyText,
   readEnvelope,
@@ -263,9 +264,6 @@ function tellsItsParties(platform: Platform): boolean {
   return platform.hub && endpointOf(platform, "hubclientinfo", "sender") !== undefined;
 }
 
-/** The most pages read of a hub's list, so that a hub cannot keep it going forever. */
-const MAX_PAGES = 10_000;
-
 /**
  * Reads every party behind a hub and keeps them. One the list no longer has
  * becomes SUSPENDED, but only when the whole list was read: a list cut short
@@ -348,14 +346,14 @@ export async function syncParties(ctx: ServerContext, id: string): Promise<Party
 function syncAfterAnswer(ctx: ServerContext, id: string): void {
   const { attempts, delayMs } = ctx.config.retry;
   void (async () => {
-    for (let attempt = 1; ; attempt++) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
       // Not a reason for the process to stay: a server that is stopped does not wait for it.
       await wait(delayMs, undefined, { ref: false });
       try {
         await syncParties(ctx, id);
         return;
       } catch (err) {
-        if (attempt >= attempts) return warnOfSync(id, err);
+        if (attempt === attempts) warnOfSync(id, err);
       }
     }
   })();

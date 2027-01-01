@@ -20,6 +20,7 @@ import {
   succeeded,
   unlikeUrl,
   validateBody,
+  withoutHidden,
 } from "../src/shared/protocol.ts";
 
 const VERSION = "2.2.1";
@@ -224,5 +225,20 @@ describe("mapLimited", () => {
       return s.toUpperCase();
     });
     assert.deepEqual([two, most], [["A", "B"], 2]);
+  });
+});
+
+describe("withoutHidden", () => {
+  test("an error whose causes go round is copied with ten causes at most, so that hiding a token in it ends", () => {
+    const err = new Error("token abc123");
+    err.cause = err;
+    let copy = withoutHidden(err, (text) => text.replaceAll("abc123", "[token]")) as Error;
+    assert.equal(copy.message, "token [token]");
+    const messages: string[] = [];
+    for (let i = 0; i < 20 && copy.cause instanceof Error; i++) {
+      copy = copy.cause;
+      messages.push(copy.message);
+    }
+    assert.deepEqual(messages, [...Array.from({ length: 10 }, () => "token [token]"), "more than 10 causes: the rest was left out"]);
   });
 });

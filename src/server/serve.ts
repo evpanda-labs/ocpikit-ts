@@ -436,8 +436,10 @@ function checkedParams(ctx: ServerContext, { op }: Route, params: Record<string,
  * error: whatever could be parsed gets HTTP 200 and OCPI's own status code.
  */
 async function readText(ctx: ServerContext, request: Request): Promise<string> {
-  const { maxBodyBytes } = ctx.config;
-  const { text, over } = await readLimited(request.body, maxBodyBytes).catch(() => {
+  const { maxBodyBytes, timeoutMs } = ctx.config;
+  // A body that stops coming is not waited for: the platform has timeoutMs to send it, as it has to answer this server.
+  const { text, over } = await readLimited(request.body, maxBodyBytes, AbortSignal.timeout(timeoutMs)).catch((err: unknown) => {
+    if (err instanceof DOMException && err.name === "TimeoutError") throw new OcpiError(2001, `The request body did not arrive within ${timeoutMs} ms`, 408);
     // The caller went away while sending it: its failure, not a handler's.
     throw new OcpiError(2001, "The request body could not be read", 400);
   });

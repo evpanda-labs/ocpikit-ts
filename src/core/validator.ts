@@ -95,6 +95,7 @@ export const RESPONSE_RULES = [
   "no_data",
   "not_a_list",
   "too_many_issues",
+  "too_many_pages",
   "bad_link",
   "link_loop",
   "empty_pages",

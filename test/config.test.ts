@@ -129,6 +129,8 @@ describe("the settings a client and a server both have", () => {
     refused({ timeoutMs: 2 ** 31 }, /config\.timeoutMs must be <= 2147483647/);
     refused({ retry: { delayMs: -1 } }, /config\.retry\.delayMs must be >= 0/);
     refused({ retry: { attempts: 0 } }, /config\.retry\.attempts must be >= 1/);
+    // Every retry loop ends: ten attempts at most.
+    refused({ retry: { attempts: 11 } }, /config\.retry\.attempts must be <= 10/);
     refused({ retry: 3 }, /config\.retry must be object/);
     refused({ maxBodyBytes: 0 }, /config\.maxBodyBytes must be >= 1/);
     for (const maxBodyBytes of [1.5, "10mb"]) refused({ maxBodyBytes }, /config\.maxBodyBytes must be integer/);

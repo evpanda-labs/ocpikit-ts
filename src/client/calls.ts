@@ -30,6 +30,7 @@ import {
   httpOk,
   inList,
   logWarning,
+  MAX_PAGES,
   namedByCodes,
   otherSide,
   ownerOf,
@@ -790,7 +791,7 @@ async function deliver(
   const { signal, timeoutMs = ctx.config.timeoutMs } = options;
   // Only a GET is safe to send twice whatever the platform made of the first one.
   const attempts = method === "GET" ? retry.attempts : 1;
-  for (let attempt = 1; ; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     signal?.throwIfAborted();
     // Each attempt is a request of its own, so it carries its own id.
     if (attempt > 1) headers.set("X-Request-ID", randomUUID());
@@ -810,7 +811,7 @@ async function deliver(
         });
         if ((res.status === 429 || res.status >= 500) && attempt < attempts) return res;
         // An answer too large is the platform's error: asking again would not help.
-        const { text, over } = await readLimited(res.body, maxBodyBytes);
+        const { text, over } = await readLimited(res.body, maxBodyBytes, stop);
         return { status: res.status, headers: res.headers, body: text, over };
       });
       if (!(answer instanceof Response)) return answer;
@@ -825,6 +826,8 @@ async function deliver(
       await sleep(retry.delayMs, signal);
     }
   }
+  // The last attempt returns or throws, so the loop never ends here.
+  throw new Error(`${method} ${hide(url)} made no attempt`);
 }
 
 /** Runs one attempt with a signal that ends it when the time is up, or when the caller's own signal does. */
@@ -955,6 +958,7 @@ async function pageOf(ctx: Context, peer: Peer, target: Target, { next, ...filte
   if (reference !== undefined && !URL.canParse(reference, answer.from.url)) return wrongIn(answer, "bad_link", "the next page in the Link header is not a URL");
   const link = reference === undefined ? undefined : onPlatformHost(platform, new URL(reference, answer.from.url), first.origin, "a platform's Link");
   if (link && empty >= EMPTY_PAGES) return wrongIn(answer, "empty_pages", `${empty} pages in a row are empty and link one more`);
+  if (link && page >= MAX_PAGES) return wrongIn(answer, "too_many_pages", `the list has more than ${MAX_PAGES} pages: page ${page} links one more`);
   // Pages that go round come back to one of them, however long the round is, when the one to look for moves on at pages 1, 2, 4, 8 and so on.
   if (mark === undefined || Number.isInteger(Math.log2(page))) mark = url.href;
   if (link === url.href || link === mark) return wrongIn(answer, "link_loop", "the next page in the Link header was already read");
@@ -1008,13 +1012,13 @@ function pageNamed(next: unknown, list: string, origin: string, op: OperationRul
   }
   url.hash = "";
   const total = said.get("total");
-  return {
-    url,
-    total: total === null ? undefined : Number(total),
-    page: Number(said.get("page")),
-    mark: said.get("mark") ?? undefined,
-    empty: Number(said.get("empty")),
-  };
+  const page = Number(said.get("page"));
+  const empty = Number(said.get("empty"));
+  // The counts that end a list: a next whose counts were changed could read forever.
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(empty) || empty < 0) {
+    throw new OcpikitError("invalid_param", `${op.name}: next was changed; give page.next as the same call on the same party returned it`);
+  }
+  return { url, total: total === null ? undefined : Number(total), page, mark: said.get("mark") ?? undefined, empty };
 }
 
 /**

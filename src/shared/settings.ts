@@ -97,7 +97,7 @@ export const SHARED_SETTINGS: Record<keyof OcpiConfig, object> = {
   validators: { type: "object", additionalProperties: { type: "object" } },
   logging: {},
   timeoutMs: whole(1, 30_000, LONGEST_WAIT),
-  retry: { type: "object", default: {}, additionalProperties: false, properties: { attempts: whole(1, 3), delayMs: whole(0, 1000, LONGEST_WAIT) } },
+  retry: { type: "object", default: {}, additionalProperties: false, properties: { attempts: whole(1, 3, 10), delayMs: whole(0, 1000, LONGEST_WAIT) } },
   httpsOnly: flag(true),
   maxBodyBytes: whole(1, 10 * 1024 * 1024),
 };

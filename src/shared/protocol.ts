@@ -550,8 +550,11 @@ export function withoutTokensIn(err: unknown, tokens: (string | undefined)[]): u
 /** How many values of an error are looked at for a token. One with more is replaced as if it held one. */
 const LOOKED_AT = 10_000;
 
+/** How many causes of an error are copied: a chain of causes can be long, or lead back to where it began. */
+const CAUSES_KEPT = 10;
+
 /** withoutTokensIn, with the hiding function of the tokens. */
-export function withoutHidden(err: unknown, hide: (text: string) => string): unknown {
+export function withoutHidden(err: unknown, hide: (text: string) => string, causes = 0): unknown {
   if (!holds(err, hide)) return err;
   const clean = new Error(hide(errorText(err)));
   if (typeof err !== "object" || err === null) return clean;
@@ -562,7 +565,9 @@ export function withoutHidden(err: unknown, hide: (text: string) => string): unk
   if (err instanceof Error) {
     clean.name = err.name;
     if (err.stack) clean.stack = hide(err.stack);
-    if (err.cause !== undefined) clean.cause = withoutHidden(err.cause, hide);
+    if (err.cause !== undefined) {
+      clean.cause = causes < CAUSES_KEPT ? withoutHidden(err.cause, hide, causes + 1) : new Error(`more than ${CAUSES_KEPT} causes: the rest was left out`);
+    }
   }
   return clean;
 }
@@ -704,28 +709,55 @@ export function paramText(v: unknown): string {
  */
 const VALUE_LIMIT = 1_000_000;
 
+/**
+ * The most pages of one list that are read, so that a list always ends: a
+ * platform that links one more page forever cannot keep a loop over page.next,
+ * or the read of a hub's parties, going. With 100 objects a page, ten million.
+ */
+export const MAX_PAGES = 100_000;
+
+/** The most empty chunks a body may have. A network sends none; a stream made in code can send them forever. */
+const EMPTY_CHUNKS = 1_000;
+
 /** How deep a body may nest: OCPI's own objects stay under ten, and thousands of levels are more than the call stack holds. */
 const DEPTH_LIMIT = 100;
 
 /**
  * Reads a body as text, up to limit bytes, VALUE_LIMIT values and DEPTH_LIMIT
  * levels. over says what is too much in it: of one larger than limit, the rest
- * is not read.
+ * is not read. The signal ends the read, with its reason thrown: a body that
+ * stops coming is not waited for.
  */
-export async function readLimited(body: ReadableStream<Uint8Array> | null, limit: number): Promise<{ text: string; over?: string }> {
+export async function readLimited(body: ReadableStream<Uint8Array> | null, limit: number, signal?: AbortSignal): Promise<{ text: string; over?: string }> {
   if (!body) return { text: "" };
+  signal?.throwIfAborted();
   const reader = body.getReader();
+  // A read that waits is ended by cancelling the stream: it then says that it is done.
+  const stop = (): void => {
+    reader.cancel(signal?.reason).catch(() => undefined);
+  };
+  signal?.addEventListener("abort", stop, { once: true });
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      return { text: "", over: `is larger than ${limit} bytes` };
+  let empty = 0;
+  try {
+    // Each read adds a byte or an empty chunk, so it ends at limit bytes or EMPTY_CHUNKS, if not at the end or when the signal aborts.
+    for (let reads = 0; reads <= limit + EMPTY_CHUNKS; reads++) {
+      const { done, value } = await reader.read();
+      signal?.throwIfAborted();
+      if (done) break;
+      size += value.byteLength;
+      if (value.byteLength === 0) empty += 1;
+      // A stream that hands over empty chunks at once never lets a timer run: the signal alone would not end it.
+      const over = size > limit ? `is larger than ${limit} bytes` : empty > EMPTY_CHUNKS ? `has more than ${EMPTY_CHUNKS} empty chunks` : undefined;
+      if (over) {
+        await reader.cancel();
+        return { text: "", over };
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    signal?.removeEventListener("abort", stop);
   }
   // Not Buffer's toString: JSON has no byte order mark, some writers begin with one, and this leaves it out.
   const text = new TextDecoder().decode(Buffer.concat(chunks));

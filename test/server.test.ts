@@ -790,6 +790,46 @@ describe("lists", () => {
     assert.deepEqual(none.issues, [{ path: "", rule: "no_data", message: "the response to getLocation carries no data" }]);
   });
 
+  test("a list read past 100000 pages is unreadable, by its own rule, so that a loop over page.next always ends", async () => {
+    const server = ocpi({
+      baseUrl: "https://emsp.test/ocpi",
+      ocpiVersion: "2.2.1",
+      identities: [emspUs],
+      registry: connected("platform", emspUs, [cpoThem], {
+        endpoints: [{ identifier: "locations", role: "SENDER", url: "https://platform.test/ocpi/locations" }],
+      }),
+    });
+    // A platform that always links one more page.
+    network((req) => {
+      const offset = Number(new URL(req.url).searchParams.get("offset") ?? "0") + 1;
+      return envelope([location(`LOC${offset}`)], { headers: { Link: `<https://platform.test/ocpi/locations?offset=${offset}>; rel="next"` } });
+    });
+    const { listLocations } = server.party(cpoThem).locations;
+    const { page } = await outcomeOf(listLocations(), "valid");
+    const changed = (field: string, value: string): string => {
+      const next = new URL(page.next ?? "");
+      const said = new URLSearchParams(next.hash.slice(1));
+      said.set(field, value);
+      next.hash = said.toString();
+      return next.href;
+    };
+    // Page 100000, as page.next names it after 99999 pages.
+    const { issues } = await outcomeOf(listLocations({ next: changed("page", "100000") }), "unreadable");
+    assert.deepEqual(issues, [{ path: "", rule: "too_many_pages", message: "the list has more than 100000 pages: page 100000 links one more" }]);
+    // The counts in page.next are what end a list: changed, they could read it forever.
+    const refused = (err: unknown) => hasCode("invalid_param")(err) && /next was changed/.test(err.message);
+    for (const [field, value] of [
+      ["page", "0"],
+      ["page", "-1"],
+      ["page", "1.5"],
+      ["page", "x"],
+      ["empty", "-1"],
+      ["empty", "x"],
+    ] as const) {
+      await assert.rejects(listLocations({ next: changed(field, value) }), refused, `${field}=${value}`);
+    }
+  });
+
   test("a list whose Link header's next page is not a URL is unreadable, by its own rule", async () => {
     const server = ocpi({
       baseUrl: "https://emsp.test/ocpi",
