@@ -14,7 +14,18 @@ import { runHooks } from "../shared/hooks.ts";
 import type { OcpiResponse, OpenLine, ServerRequest } from "../shared/middleware.ts";
 import { logged, runMiddleware } from "../shared/middleware.ts";
 import type { ClientInfo } from "../shared/parties.ts";
-import { activeParties, clientInfoOf, identityOf, keepClientInfos, notTheirs, olderPush, takenAnswer, theirParties, theirParty } from "../shared/parties.ts";
+import {
+  activeParties,
+  clientInfoOf,
+  identityOf,
+  keepClientInfos,
+  notTheirs,
+  olderPush,
+  oneAtATime,
+  takenAnswer,
+  theirParties,
+  theirParty,
+} from "../shared/parties.ts";
 import type { Route, Served, ServerContext } from "../shared/protocol.ts";
 import {
   asParty,
@@ -71,7 +82,14 @@ export function serve(ctx: ServerContext, request: Request): Promise<Response> {
       ctx.logging,
       line,
       async () => {
-        const written = ({ httpStatus, ocpiStatus = httpStatus < 300 ? 1000 : 2000, message, headers, data }: OcpiResponse): Response => {
+        // A status_code a middleware leaves out follows from the HTTP status: success, the client's error, or the server's.
+        const written = ({
+          httpStatus,
+          ocpiStatus = httpStatus < 300 ? 1000 : httpStatus < 500 ? 2000 : 3000,
+          message,
+          headers,
+          data,
+        }: OcpiResponse): Response => {
           const own = new Headers(headers);
           own.set("Content-Type", "application/json");
           // The two ids are the request's, whatever middleware answered with.
@@ -163,6 +181,14 @@ async function answerTo(ctx: ServerContext, request: Request, line: OpenLine): P
     });
     if (registered(platform)) theirs = await theirParties(ctx, platform);
   } catch (err) {
+    // Not our failure: the configuration no longer lists the company this platform is connected to.
+    if (err instanceof OcpikitError && err.code === "unknown_identity") {
+      logWarning("a platform is connected to a company that is not one of your identities: its requests are refused", {
+        platformId: platform.id,
+        fix: "unregister it",
+      });
+      return refuse(401, "not_registered", "The token belongs to a connection to a company this server no longer serves");
+    }
     logError("the parties for a request could not be read", { platformId: platform.id, error: errorText(err) });
     return without(200, 3000, "Internal error");
   }
@@ -214,7 +240,7 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
     }
   };
   const checkOwner = async (owner: PartyKey, httpStatus?: number): Promise<void> => {
-    const refusal = await notTheirs(ctx, caller, { module: route.module, side: otherSide(route.side), called: "the calling platform" }, owner);
+    const refusal = await refusalOf(ctx, caller, route, owner);
     if (refusal === undefined) return;
     notOwner = true;
     throw new OcpiError(2001, refusal, httpStatus);
@@ -223,8 +249,7 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
   const bodyText = (): Promise<string> => (text ??= readText(ctx, request));
 
   const res = await settle(async () => {
-    const claimed = route.side && routingParty(request.headers, "from");
-    if (claimed && !carriable(claimed.country_code + claimed.party_id)) throw OcpiError.invalid("OCPI-from has characters OCPI does not allow");
+    const claimed = routedParty(ctx, route, request.headers, "from");
     if (claimed && !platform.hub && !hosts(theirs, claimed)) {
       throw OcpiError.invalid(`OCPI-from names ${partyText(claimed)}, which is not one of the platform's parties`);
     }
@@ -232,7 +257,7 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
     if (open.length > 1) route = await meant(ctx, caller, open, path, fromParty, bodyText);
     line.operation = route.op.name;
     const params = checkedParams(ctx, route, readParams(route, path));
-    const addressed = route.side && routingParty(request.headers, "to");
+    const addressed = routedParty(ctx, route, request.headers, "to");
     if (addressed && !sameParty(addressed, identity)) {
       throw OcpiError.invalid(`OCPI-to names ${partyText(addressed)}, and this platform is connected to ${partyText(identity)}`);
     }
@@ -272,6 +297,8 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
         }
         const unlike = unlikeUrl(route.op, params, body);
         if (unlike) throw OcpiError.invalid(`${unlike} in the body must match the URL`);
+        const unasked = unlikeQuery(route, query, body);
+        if (unasked) throw OcpiError.invalid(`${unasked} in the body must match the query parameter ${unasked}, or its default when the URL leaves it out`);
         // Without an owner in the URL, the one the body names must be one of the calling platform's parties.
         const sender = senderOf(route.op, body);
         if (sender) await checkOwner(sender);
@@ -298,6 +325,19 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
   const headers = new Headers(res.headers);
   if (!UNROUTED.has(route.module)) setRouting(headers, identity, fromParty);
   return { ...res, headers };
+}
+
+/**
+ * The party a request's routing headers name, from or to, on a module that is
+ * routed. Who is calling and who is called rest on it, so its codes must be a
+ * country code and a party id, whatever blockInvalidRequests says.
+ */
+function routedParty(ctx: ServerContext, { side }: Route, headers: Headers, direction: "from" | "to"): PartyKey | undefined {
+  const party = side && routingParty(headers, direction);
+  if (!party) return undefined;
+  const issues = [...ctx.validator.validate("CountryCode", party.country_code), ...ctx.validator.validate("PartyId", party.party_id)];
+  if (issues.length > 0) throw OcpiError.invalid(`OCPI-${direction}-country-code and OCPI-${direction}-party-id must be a country code and a party id`);
+  return party;
 }
 
 /**
@@ -370,8 +410,9 @@ function readParams(route: Route, path: string): Record<string, string> {
 
 /**
  * The path parameters as a handler gets them: each checked as the type OCPI
- * gives it, and a party's codes in capitals, as they are in fromParty. A URL
- * may write those in either case, and objects are looked up by them.
+ * gives it when blockInvalidRequests is on, and a party's codes in capitals,
+ * as they are in fromParty. A URL may write those in either case, and objects
+ * are looked up by them.
  */
 function checkedParams(ctx: ServerContext, { op }: Route, params: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
@@ -434,8 +475,7 @@ async function authenticate(ctx: ServerContext, headers: Headers): Promise<Platf
 }
 
 function readQuery(ctx: ServerContext, { op }: Route, search: URLSearchParams): Record<string, unknown> {
-  const { blockInvalidRequests } = ctx.config;
-  const { maxPageSize } = ctx.config;
+  const { blockInvalidRequests, maxPageSize } = ctx.config;
   const query: Record<string, unknown> = {};
   for (const p of op.query) {
     const v = search.get(p.name) ?? p.default;
@@ -457,6 +497,17 @@ function readQuery(ctx: ServerContext, { op }: Route, search: URLSearchParams): 
   return query;
 }
 
+/**
+ * A query parameter with a default that the body says otherwise: a Token's
+ * type, which is RFID when the URL leaves it out. With uid, it says which token
+ * the URL is of, as the client's calls put it there.
+ */
+function unlikeQuery({ op }: Route, query: Record<string, unknown>, body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const fields = body as Record<string, unknown>;
+  return op.query.find((p) => p.default !== undefined && fields[p.name] !== undefined && fields[p.name] !== query[p.name])?.name;
+}
+
 /** A query parameter's value: a number when its type is carried as a JSON integer. */
 function queryValue(p: ParamRule, v: string): unknown {
   if (p.integer) {
@@ -472,7 +523,7 @@ async function invoke(ctx: ServerContext, route: Route, { platform, identity }: 
   }
   if (route.module === "credentials") {
     if (route.op.name === "getCredentials") return credentialsObject(ctx, identity, platform.incomingToken);
-    return acceptCredentials(ctx, route.op.name, platform, body);
+    return acceptCredentials(ctx, route.op.name, platform, identity, body);
   }
   const handler = route.served?.handler;
   const fn = handler?.[route.op.name];
@@ -491,9 +542,9 @@ async function invoke(ctx: ServerContext, route: Route, { platform, identity }: 
   return (fn as (...args: unknown[]) => unknown).call(handler, req, ...(route.op.request ? [body] : []));
 }
 
-/** A hub says how one of its parties is doing. An older message never replaces a newer one. */
+/** A hub says how one of its parties is doing. An older message never replaces a newer one, and a party another platform has is not kept. */
 async function receiveClientInfo(ctx: ServerContext, platform: Platform, info: ClientInfo): Promise<void> {
-  const [taken] = await keepClientInfos(ctx, platform, [info], olderPush(platform));
+  const [taken] = await oneAtATime(platform.identity, () => keepClientInfos(ctx, platform, [info], olderPush(platform)));
   if (taken) throw takenAnswer(taken);
 }
 
@@ -528,9 +579,14 @@ function answerWith(ctx: ServerContext, route: Route, req: OcpiRequest, result: 
     if (!page || !Array.isArray(page.items) || typeof page.total !== "number") {
       throw new OcpikitError("invalid_result", `${route.op.name} must return { items, total }, a list and a number`);
     }
-    data = page.items;
     const offset = req.query.offset as number;
     const limit = req.query.limit as number;
+    // X-Total-Count is a count, and the partner asked for limit items at most.
+    if (!Number.isSafeInteger(page.total) || page.total < 0) {
+      throw new OcpikitError("invalid_result", `${route.op.name} returned a total that is not a count: a whole number, 0 or more`);
+    }
+    if (page.items.length > limit) throw new OcpikitError("invalid_result", `${route.op.name} returned more items than req.query.limit`);
+    data = page.items;
     headers.set("X-Total-Count", String(page.total));
     headers.set("X-Limit", String(ctx.config.maxPageSize));
     if (offset + page.items.length < page.total && page.items.length > 0) {
@@ -592,16 +648,19 @@ function checkOurs(ctx: ServerContext, route: Route, identity: Identity, data: u
  * of one the caller may speak for: a handler that looked a CDR up by its id
  * alone would hand one company's to another.
  */
-async function checkTheirs(ctx: ServerContext, { side, module, op }: Route, caller: Caller, params: Record<string, string>, data: unknown): Promise<void> {
+async function checkTheirs(ctx: ServerContext, route: Route, caller: Caller, params: Record<string, string>, data: unknown): Promise<void> {
+  const { side, module, op } = route;
   const owner = side === "receiver" && op.method === "GET" ? ownerOf(data) : undefined;
   if (!owner || sideRoles(ctx.config.ocpiVersion, module, "sender").length === 0) return;
   const { country_code, party_id } = params;
-  const theirs =
-    country_code && party_id
-      ? sameParty(owner, { country_code, party_id })
-      : (await notTheirs(ctx, caller, { module, side: otherSide(side), called: "the calling platform" }, owner)) === undefined;
+  const theirs = country_code && party_id ? sameParty(owner, { country_code, party_id }) : (await refusalOf(ctx, caller, route, owner)) === undefined;
   if (!theirs)
     throw new OcpikitError("invalid_result", `${op.name} returned an object of ${partyText(owner)}, which did not ask for it: look it up by its owner too`);
+}
+
+/** Why the calling platform may not speak for the owner of an object of this route's module, or undefined when it may. */
+function refusalOf(ctx: ServerContext, caller: Caller, { module, side }: Route, owner: PartyKey): Promise<string | undefined> {
+  return notTheirs(ctx, caller, { module, side: otherSide(side), called: "the calling platform" }, owner);
 }
 
 /** The next page's URL: the public module URL, the same filters, the next offset. */

@@ -479,6 +479,28 @@ describe("who a platform may act for", () => {
     assert.deepEqual(seen, ["IN-ACM"]);
   });
 
+  test("the routing headers name a party by a country code and a party id, also a hub's, which may name any party: who is calling rests on them", async () => {
+    const server = emspServer(registered([{ ...cpo, party_id: "HBX", role: "HUB" }], { hub: true, hub_party_id: "INHBX" }));
+    for (const [direction, country, party] of [
+      ["from", "NETHERLANDS AND MORE", "!!"],
+      ["from", "XX", "ACM"],
+      ["from", "IN", "ACME"],
+      ["to", "NL", "E-S"],
+    ] as const) {
+      const res = await putLocation(server, "IN", "ACM", { [`OCPI-${direction}-country-code`]: country, [`OCPI-${direction}-party-id`]: party });
+      const { status_message } = (await res.clone().json()) as { status_message: string };
+      assert.deepEqual(
+        [...(await statusesOf(res)), status_message],
+        [200, 2001, `OCPI-${direction}-country-code and OCPI-${direction}-party-id must be a country code and a party id`],
+      );
+      // The answer does not repeat them.
+      if (direction === "from") assert.deepEqual([res.headers.get("OCPI-to-country-code"), res.headers.get("OCPI-to-party-id")], [null, null]);
+    }
+    seen.length = 0;
+    assert.deepEqual(await statusesOf(putLocation(server, "IN", "ACM", { "OCPI-from-country-code": "in", "OCPI-from-party-id": "acm" })), [200, 1000]);
+    assert.deepEqual(seen, ["IN-ACM"]);
+  });
+
   test("when we register, credentials the platform answers with errors are refused, and the platform is SUSPENDED, without tokens", async () => {
     const registry = testRegistry();
     network((req) => {
@@ -1145,67 +1167,70 @@ describe("tokens stay between ocpikit, the platform and the registry", () => {
     assert.deepEqual(await dataOf(server.party(cpo).locations.getLocation({ location_id: "LOC1" })), { id: "LOC1", x: 1000 });
   });
 
-  test("a platform with our token in its own URLs: the calls follow them, and nothing but the caller is shown it", async () => {
-    const secret = "SECRET/OUT=TOKEN";
-    const inUrl = encodeURIComponent(secret);
-    const seenByMiddleware: string[] = [];
-    const urls: string[] = [];
-    const endpoints: Endpoint[] = [
-      { identifier: "locations", role: "SENDER", url: "https://cpo.test/ocpi/locations" },
-      { identifier: "tokens", role: "RECEIVER", url: `https://cpo.test/${inUrl}/tokens` },
-    ];
-    const calls: ClientMiddleware[] = [
-      (call, next) => {
-        urls.push(call.url);
-        return next();
-      },
-      noted(seenByMiddleware),
-    ];
-    const server = emspServer(registered([cpo], { outgoingToken: secret, endpoints }), {
-      retry: { attempts: 2, delayMs: 0 },
-      blockInvalidRequests: false,
-      calls,
+  for (const which of ["outgoingToken", "incomingToken"] as const) {
+    const named = which === "outgoingToken" ? "our token" : "the token it calls us with";
+    test(`a platform with ${named} in its own URLs: the calls follow them, and nothing but the caller is shown it`, async () => {
+      const secret = "SECRET/OUT=TOKEN";
+      const inUrl = encodeURIComponent(secret);
+      const seenByMiddleware: string[] = [];
+      const urls: string[] = [];
+      const endpoints: Endpoint[] = [
+        { identifier: "locations", role: "SENDER", url: "https://cpo.test/ocpi/locations" },
+        { identifier: "tokens", role: "RECEIVER", url: `https://cpo.test/${inUrl}/tokens` },
+      ];
+      const calls: ClientMiddleware[] = [
+        (call, next) => {
+          urls.push(call.url);
+          return next();
+        },
+        noted(seenByMiddleware),
+      ];
+      const server = emspServer(registered([cpo], { [which]: secret, endpoints }), {
+        retry: { attempts: 2, delayMs: 0 },
+        blockInvalidRequests: false,
+        calls,
+      });
+      // With what a warning says beside its text.
+      const warned: unknown[] = [];
+      const { warn } = console;
+      console.warn = (...line) => void warned.push(line);
+      const events: OcpiEvent[] = [];
+      onEvery(server, (e) => void events.push(e));
+      const sent: string[] = [];
+      const next = `https://cpo.test/${inUrl}/locations?key=${inUrl}`;
+      network((req) => {
+        sent.push(req.url);
+        if (req.url.startsWith(next)) return new Response("", { status: 503 });
+        // At another host, which is a warning too.
+        return envelope([], { Link: `<${next.replace("cpo.test", "elsewhere.test")}>; rel="next"` });
+      });
+      const { listLocations } = server.party(cpo).locations;
+      const { page } = await readOf(listLocations());
+      assert.ok(page.next?.startsWith(next), page.next);
+      const refused = await outcomeOf(listLocations({ next: page.next }), "refused");
+      assert.deepEqual(sent.slice(1), [next, next]);
+      network(() => {
+        throw new Error("the line is down");
+      });
+      const { putToken } = server.party(cpo).tokens;
+      const unsent = await outcomeOf(putToken({ uid: "T1" } as v221.Token), "unreachable");
+      assert.match(unsent.message, /PUT https:\/\/cpo\.test\/\[token\]\/tokens/);
+      console.warn = warn;
+      assert.equal(warned.length, 1);
+      const shown = [
+        ...seenByMiddleware,
+        ...urls,
+        ...written.info,
+        inspect(warned),
+        inspect(events),
+        inspect(refused, { depth: 6 }),
+        inspect(unsent, { depth: 6 }),
+      ].join("\n");
+      assert.ok(shown.includes("[token]"));
+      assert.ok(events.some((e) => e.type === "call.retried" && e.url.includes("[token]")));
+      assert.ok(!shown.includes(secret) && !shown.includes(inUrl), shown);
     });
-    // With what a warning says beside its text.
-    const warned: unknown[] = [];
-    const { warn } = console;
-    console.warn = (...line) => void warned.push(line);
-    const events: OcpiEvent[] = [];
-    onEvery(server, (e) => void events.push(e));
-    const sent: string[] = [];
-    const next = `https://cpo.test/${inUrl}/locations?key=${inUrl}`;
-    network((req) => {
-      sent.push(req.url);
-      if (req.url.startsWith(next)) return new Response("", { status: 503 });
-      // At another host, which is a warning too.
-      return envelope([], { Link: `<${next.replace("cpo.test", "elsewhere.test")}>; rel="next"` });
-    });
-    const { listLocations } = server.party(cpo).locations;
-    const { page } = await readOf(listLocations());
-    assert.ok(page.next?.startsWith(next), page.next);
-    const refused = await outcomeOf(listLocations({ next: page.next }), "refused");
-    assert.deepEqual(sent.slice(1), [next, next]);
-    network(() => {
-      throw new Error("the line is down");
-    });
-    const { putToken } = server.party(cpo).tokens;
-    const unsent = await outcomeOf(putToken({ uid: "T1" } as v221.Token), "unreachable");
-    assert.match(unsent.message, /PUT https:\/\/cpo\.test\/\[token\]\/tokens/);
-    console.warn = warn;
-    assert.equal(warned.length, 1);
-    const shown = [
-      ...seenByMiddleware,
-      ...urls,
-      ...written.info,
-      inspect(warned),
-      inspect(events),
-      inspect(refused, { depth: 6 }),
-      inspect(unsent, { depth: 6 }),
-    ].join("\n");
-    assert.ok(shown.includes("[token]"));
-    assert.ok(events.some((e) => e.type === "call.retried" && e.url.includes("[token]")));
-    assert.ok(!shown.includes(secret) && !shown.includes(inUrl), shown);
-  });
+  }
 
   test("the platform still gets its token, through middleware that writes the answer again", async () => {
     const answers: OcpiResponse[] = [];

@@ -23,9 +23,11 @@ export interface OcpiClientConfig<V extends VersionNumber = VersionNumber> exten
   /**
    * What happens to an object with issues that you send in a call. true, the
    * default: it is not sent, and the call throws invalid_object. false: it is
-   * sent. What a platform answers always reaches your code, as it came: the
-   * call's result is invalid and lists its issues, and an object.flagged event
-   * says them too.
+   * sent. What a platform answers reaches your code as it came, issues and
+   * all: the call's result is invalid and lists them, and an object.flagged
+   * event says them too. Only an object of a company the platform may not
+   * speak for (the rule owner) is held back: alone it makes the result
+   * unreadable, and in a list it is in page.rejected.
    */
   blockInvalidRequests?: boolean | undefined;
   /** Runs around every call, in this order, after logging. */
@@ -65,7 +67,7 @@ export interface OcpiClient<V extends VersionNumber = VersionNumber> {
    * the others of the reference); the reason of your own signal when it
    * aborts; and what your own hooks and middleware throw.
    * @throws OcpikitError missing_identity, when the configuration does not list exactly one and none is given, or
-   * invalid_param, when the party is not named by its codes, or its role is not one of OCPI's.
+   * invalid_param, when the party or the identity is not named by its codes, or the party's role is not one of OCPI's.
    * @example
    * const result = await client.party({ country_code: "US", party_id: "EVG" }).cdrs.postCdr(cdr);
    * if (result.outcome === "valid") console.log("stored at", result.data);

@@ -250,14 +250,17 @@ describe("the identities we announce", () => {
   test("what a function gives is checked when it is asked, and a request it fails for is answered as our error", async () => {
     const hub = making(() => [{ ...exa, role: "HUB" }]);
     await assert.rejects(hub.createInvite({ identity: exa }), hasCode("invalid_identities"));
-    for (const identities of [() => [{ ...exa, role: "HUB" }], () => undefined, () => Promise.reject(new Error("database down"))]) {
+    const headers = { Authorization: `Token ${Buffer.from("from-x").toString("base64")}` };
+    for (const identities of [() => [{ ...exa, role: "HUB" }], () => Promise.reject(new Error("database down"))]) {
       const server = making(identities, connected("x", exa, [emspThem]));
-      const headers = { Authorization: `Token ${Buffer.from("from-x").toString("base64")}` };
       const res = await server.fetch(new Request("https://exa.test/ocpi/2.2.1", { headers }));
       assert.deepEqual(await statusesOf(res), [200, 3000]);
       assert.ok(!(await res.text()).includes("database down"));
       assert.ok(written.error.length > 0);
     }
+    // A function that gives none has none of yours: the platform is refused as one that is not registered, as it is when its company is gone.
+    const none = making(() => undefined, connected("x", exa, [emspThem]));
+    assert.deepEqual(await statusesOf(none.fetch(new Request("https://exa.test/ocpi/2.2.1", { headers }))), [401, 2000]);
   });
 
   test("a function that gives no list, or things that are no identity in it, has none of yours", async () => {
@@ -285,12 +288,15 @@ describe("the identities we announce", () => {
 
   test("an invite without its two parts is refused, by name", async () => {
     network(() => assert.fail("nothing is sent"));
-    const server = making([exa]);
+    // httpsOnly: false lets any URL be called, so it is not what stops a versions URL that is not one.
+    const server = ocpi({ ...config, identities: [exa], registry: memoryPlatformRegistry(), httpsOnly: false });
     for (const wrong of [
       undefined,
       { versions_url: "https://cpo.test/versions", token: "t" },
       { versionsUrl: "https://cpo.test/versions" },
       { versionsUrl: "", token: "t" },
+      { versionsUrl: "cpo.test/versions", token: "t" },
+      { versionsUrl: "http://[", token: "t" },
     ]) {
       await assert.rejects(server.acceptInvite(wrong as never), (err: unknown) => hasCode("invalid_param")(err) && /versionsUrl, token/.test(err.message));
     }
@@ -305,6 +311,24 @@ describe("the identities we announce", () => {
       await assert.rejects(server.acceptInvite(invite, { identity: { country_code: "NL", party_id: "OTH" } }), hasCode("unknown_identity"));
       assert.deepEqual(await registry.listPlatforms(), []);
     }
+  });
+
+  test("an identity option that is not { country_code, party_id } is refused by name, and nothing is sent or saved", async () => {
+    network(() => assert.fail("nothing is sent"));
+    const registry = testRegistry();
+    const server = making([exa], registry);
+    const invite = { versionsUrl: "https://cpo.test/versions", token: "t" };
+    for (const identity of [{ country_code: "NL" }, { country_code: "NL", party_id: "" }, { country_code: "NL", party_id: 7 }, "NL-EXA", null]) {
+      const options = { identity: identity as never };
+      await assert.rejects(server.createInvite(options), (err: unknown) => hasCode("invalid_param")(err) && /an identity is named by/.test(err.message));
+      await assert.rejects(
+        server.acceptInvite(invite, options),
+        (err: unknown) => hasCode("invalid_param")(err) && /an identity is named by/.test(err.message),
+      );
+    }
+    assert.deepEqual(await registry.listPlatforms(), []);
+    // No options, or null, mean none: the one company you have.
+    assert.equal((await server.createInvite(null as never)).platformId.length > 0, true);
   });
 });
 

@@ -1,10 +1,11 @@
 // OCPI 2.3.0: every object and enum of this version (generated from
-// openapi/2.3.0.yaml), validation and JSON reading, and what each module side
-// serves: one line per operation of the document, against the generated
-// types. The specification requires a Handle, and makes an OptionalHandle
-// optional; test/handlers.test.ts checks both against the document. The
-// Modules map at the end lists every side; the server's handlers and the
-// client's calls are typed from it.
+// openapi/2.3.0.yaml); validation, JSON reading and OCPI's rules for a change
+// (validate, decode, patch, withEvse, withConnector and withCalendar);
+// and what each module side serves: one line per operation of the document,
+// against the generated types. The specification requires a Handle, and makes
+// an OptionalHandle optional; test/handlers.test.ts checks both against the
+// document. The Modules map at the end lists every side; the server's handlers
+// and the client's calls are typed from it.
 
 import type { CiString, DateTime, UrlString } from "./core/types.ts";
 import type { ValidatorsOf } from "./core/validator.ts";
@@ -29,7 +30,7 @@ export const decode: VersionFunctions<m.Objects>["decode"] = functions.decode;
 /** patch(object, current, fields) is the object after a PATCH, by OCPI's rules. */
 export const patch: VersionFunctions<m.Objects>["patch"] = functions.patch;
 
-// A location with an EVSE put in, and an EVSE with a connector put in: each moves the last_updated above it, as OCPI asks.
+// A location with an EVSE put in, an EVSE with a connector put in, and a booking location with a calendar put in: each moves the last_updated above it, as OCPI asks.
 export { withCalendar, withConnector, withEvse } from "./core/versions.ts";
 
 /** Validators for a server of OCPI 2.3.0, by object: what they add to ocpikit's own, or override. For the validators setting. */

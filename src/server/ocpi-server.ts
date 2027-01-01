@@ -89,7 +89,8 @@ export interface OcpiServer {
    * An invite for a platform that will start the handshake: our versions URL
    * and a one-time token, only for registration, to send it outside OCPI. The
    * platform is kept as PENDING, with the platformId that comes with them.
-   * @throws OcpikitError (missing_identity, unknown_identity, invalid_identities).
+   * @throws OcpikitError (missing_identity, unknown_identity, invalid_identities, invalid_param when identity is not
+   * { country_code, party_id }).
    * @example
    * const { platformId, versionsUrl, token } = await server.createInvite({ name: "EVgo" });
    */
@@ -100,7 +101,7 @@ export interface OcpiServer {
    * resolves. Resolves with the platform, without its tokens. When it fails
    * before the platform was sent your credentials, nothing is kept; after
    * that, the platform is kept as SUSPENDED.
-   * @throws OcpikitError (missing_identity, unknown_identity, invalid_identities, no_endpoint, unsafe_url,
+   * @throws OcpikitError (missing_identity, unknown_identity, invalid_identities, invalid_param, no_endpoint, unsafe_url,
    * party_taken when a party of it is on another platform), OcpiError with 3002 when it does not offer this
    * server's version, or PlatformError, which has the issues when its credentials have any.
    */

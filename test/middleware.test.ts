@@ -202,8 +202,11 @@ describe("server middleware", () => {
     const hit = await server.fetch(request());
     assert.deepEqual([...(await statusesOf(hit)), hit.headers.get("X-Cache")], [200, 1000, "hit"]);
     assert.deepEqual(((await hit.json()) as { data: unknown }).data, { id: "CACHED" });
+    // The client's error for a 4xx, and the server's for a 5xx.
+    answer = { httpStatus: 429, ocpiStatus: undefined, headers: new Headers(), data: undefined };
+    assert.deepEqual(await statusesOf(server.fetch(request())), [429, 2000]);
     answer = { httpStatus: 503, ocpiStatus: undefined, headers: new Headers(), data: undefined };
-    assert.deepEqual(await statusesOf(server.fetch(request())), [503, 2000]);
+    assert.deepEqual(await statusesOf(server.fetch(request())), [503, 3000]);
   });
 
   test("calling next() a second time is an error, and the handler ran once", async () => {
@@ -453,6 +456,59 @@ describe("client middleware", () => {
     const empty = await outcomeOf(answering(undefined).authorizeToken({ token_uid: "U1" }), "unreadable");
     assert.deepEqual(empty.issues, [{ path: "", rule: "no_data", message: "the response to authorizeToken carries no data" }]);
     assert.equal(called, 0);
+  });
+
+  test("an answer it makes a success of, keeping its data, has that data read as the platform's", async () => {
+    // A partner that writes its status code as text: its envelope has none that OCPI knows.
+    const quoted = (data: unknown) => new Response(JSON.stringify({ status_code: "1000", data, timestamp: last_updated }));
+    const fixing: ClientMiddleware = async (_call, next) => ({ ...(await next()), ocpiStatus: 1000 });
+    const { tokens, tariffs } = cpo({ calls: [fixing] }).party(emsp);
+    const token = {
+      country_code: "NL",
+      party_id: "EMS",
+      type: "RFID",
+      contract_id: "NL-EMS-C1",
+      issuer: "Example",
+      valid: true,
+      whitelist: "ALLOWED",
+      last_updated,
+    };
+    network(() =>
+      quoted([
+        { ...token, uid: "U1" },
+        { ...token, uid: "U2" },
+      ]),
+    );
+    const listed = await outcomeOf(tokens.listTokens(), "valid");
+    assert.deepEqual(
+      listed.data.map((t) => String(t.uid)),
+      ["U1", "U2"],
+    );
+    network(() => quoted(tariff));
+    assert.equal(String((await outcomeOf(tariffs.getTariff({ tariff_id: "T1" }), "valid")).data.id), "T1");
+  });
+
+  test("an answer that is not JSON stays one, also when it passes on a copy of it", async () => {
+    network(() => new Response("<html>Bad gateway</html>"));
+    const passing: ClientMiddleware[] = [(_call, next) => next(), async (_call, next) => ({ ...(await next()) })];
+    for (const middleware of passing) {
+      const { issues } = await outcomeOf(
+        cpo({ calls: [middleware] })
+          .party(emsp)
+          .tariffs.putTariff(tariff),
+        "unreadable",
+      );
+      assert.deepEqual(issues, [{ path: "", rule: "not_json", message: "the response is not JSON" }]);
+    }
+    // Data of its own in place of none is not the platform's body.
+    const own: ClientMiddleware = async (_call, next) => ({ ...(await next()), data: { id: "T1" } });
+    const { issues } = await outcomeOf(
+      cpo({ calls: [own] })
+        .party(emsp)
+        .tariffs.putTariff(tariff),
+      "unreadable",
+    );
+    assert.deepEqual(issues, [{ path: "", rule: "no_envelope", message: "the response is not an OCPI envelope" }]);
   });
 
   test("calling next() a second time, or returning no answer, is an error, and the call was sent once", async () => {

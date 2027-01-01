@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import type { Endpoint, OcpiEvent, Party, Platform, PlatformRegistry, Role, v221 } from "../src/index.ts";
-import type { Ocpi, Setup } from "./stand-ins.ts";
+import type { Ocpi, Setup, TestRegistry } from "./stand-ins.ts";
 import { connected, hasCode, network, ocpi, onEvery, readOf, rows, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
 
 standIns();
@@ -471,12 +471,51 @@ describe("nothing is deleted", () => {
     assert.deepEqual(all.flat(), ["IN-ACM CPO CONNECTED"]);
   });
 
-  test("a platform may end its connection to a company you no longer list", async () => {
+  test("a platform whose invite we accept and one that registers with ours, announcing one party at the same moment: one is kept", async () => {
+    const registry = testRegistry();
+    // A registry that takes its time between reading a party and answering, as a database's round trip does.
+    const slow: TestRegistry = {
+      ...registry,
+      getPlatformByParty: async (party, identity) => {
+        const found = await registry.getPlatformByParty(party, identity);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return found;
+      },
+    };
+    const { server } = serverAt("emsp.test", [emspEms], slow);
+    const [one, two] = [serverAt("a.test", [cpoAcme]), serverAt("b.test", [cpoAcme])];
+    const done = await Promise.allSettled([server.acceptInvite(await one.server.createInvite()), two.server.acceptInvite(await server.createInvite())]);
+    assert.deepEqual(done.map((d) => d.status).sort(), ["fulfilled", "rejected"]);
+    const all = await Promise.all((await registry.listPlatforms()).map(({ id }) => rows(registry, id)));
+    assert.deepEqual(
+      all.flat().filter((row) => row.endsWith("CONNECTED")),
+      ["IN-ACM CPO CONNECTED"],
+    );
+  });
+
+  test("a platform connected to a company you no longer list is refused as one that is not registered, and may end its connection", async () => {
     let listed = [emspEms];
     const { server, registry } = serverAt("emsp.test", [], connected("acme", emspEms, [acme]), { identities: () => listed });
+    const events = eventsOf(server);
     listed = [];
-    const ask = (method: string) => server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method, headers: auth("from-acme") }));
-    assert.deepEqual(await statusesOf(ask("GET")), [200, 3000]);
+    const ask = (method: string, path = "credentials") =>
+      server.fetch(new Request(`https://emsp.test/ocpi/2.2.1/${path}`, { method, headers: auth("from-acme") }));
+    const refused = await ask("GET");
+    assert.deepEqual(await statusesOf(refused), [401, 2000]);
+    assert.equal(
+      ((await refused.json()) as { status_message: string }).status_message,
+      "The token belongs to a connection to a company this server no longer serves",
+    );
+    assert.deepEqual(await statusesOf(ask("GET", "")), [401, 2000]);
+    assert.deepEqual(
+      events.map((e) => (e.type === "request.refused" ? `${e.type} ${e.reason} ${e.platformId}` : e.type)),
+      ["request.refused not_registered acme", "request.refused not_registered acme"],
+    );
+    // It is your configuration, not a failure: a warning says what to do, and no error is written.
+    assert.deepEqual(
+      [written.warn, written.error],
+      [Array(2).fill("ocpikit: a platform is connected to a company that is not one of your identities: its requests are refused"), []],
+    );
     assert.deepEqual(await statusesOf(ask("DELETE")), [200, 1000]);
     assert.equal((await registry.getPlatformById("acme"))?.status, "SUSPENDED");
   });

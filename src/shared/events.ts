@@ -79,12 +79,13 @@ export type Listeners = Map<string, Set<Listener>>;
 export function emit(ctx: { listeners: Listeners }, event: Emitted): void {
   const called = [...(ctx.listeners.get(event.type) ?? []), ...(ctx.listeners.get("*") ?? [])];
   if (called.length === 0) return;
-  // A copy: what a listener does to it changes nothing here.
-  const full: OcpiEvent = { ...structuredClone(event), time: new Date().toISOString() };
+  const time = new Date().toISOString();
   const failed = (err: unknown): void => logError("an event listener failed", { event: event.type, error: errorText(err) });
   for (const listener of called) {
+    // A copy for each: what a listener does to it changes nothing here, nor what another listener gets.
+    const copy: OcpiEvent = { ...structuredClone(event), time };
     try {
-      const result = listener(full);
+      const result = listener(copy);
       if (result instanceof Promise) result.catch(failed);
     } catch (err) {
       failed(err);

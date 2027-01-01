@@ -13,7 +13,7 @@ import type { Logging, ObjectsOf } from "./middleware.ts";
 import { checkIdentities } from "./parties.ts";
 import type { Context, SharedSettings } from "./protocol.ts";
 import { errorText, quietRegistry } from "./protocol.ts";
-import type { Identities, Party, PlatformRegistry, VersionNumber } from "./types.ts";
+import type { Identities, PlatformRegistry, VersionNumber } from "./types.ts";
 import { OcpikitError } from "./types.ts";
 
 /** A setting, a handler or a validator that a client or a server cannot be created with. The message names it. */
@@ -46,7 +46,7 @@ export interface OcpiConfig<V extends VersionNumber = VersionNumber> {
    * are read from here and never stored: when a company's details change,
    * updateCredentials tells a platform.
    */
-  identities: Party[] | (() => Party[] | Promise<Party[]>);
+  identities: Identities;
   /**
    * Where platforms, their tokens and their parties are kept: a registry on your
    * database. memoryPlatformRegistry() is for tests and examples: it loses them

@@ -3,7 +3,20 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import { inspect } from "node:util";
-import type { ClientResult, Endpoint, ListPage, Party, Platform, PlatformRegistry, Role, ServerRequest, VersionNumber, v221, v230 } from "../src/index.ts";
+import type {
+  ClientMiddleware,
+  ClientResult,
+  Endpoint,
+  ListPage,
+  Party,
+  Platform,
+  PlatformRegistry,
+  Role,
+  ServerRequest,
+  VersionNumber,
+  v221,
+  v230,
+} from "../src/index.ts";
 import { CiString, DateTime, memoryPlatformRegistry, notImplemented, OcpiError, OcpikitError, PlatformError } from "../src/index.ts";
 import type { Ocpi, Setup, TestRegistry } from "./stand-ins.ts";
 import { connected, dataOf, hasCode, network, ocpi, onEvery, outcomeOf, readOf, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
@@ -841,8 +854,13 @@ describe("events", () => {
     assert.deepEqual(found, ["cpo outgoing unknown_code", "emsp incoming unknown_code"]);
   });
 
-  test("a listener gets a copy: what it does to an event changes nothing", async () => {
+  test("a listener gets a copy of its own: what it does to an event changes nothing, for ocpikit or another listener", async () => {
     emsp.on("object.flagged", (event) => void event.issues.splice(0));
+    const later: number[] = [];
+    const off = [
+      emsp.on("object.flagged", (event) => void later.push(event.issues.length)),
+      emsp.on("*", (event) => void later.push(event.type === "object.flagged" ? event.issues.length : -1)),
+    ];
     const sent = { ...location("LOC1"), publish: "yes" };
     const { outgoingToken = "" } = (await cpoRegistry.getPlatformById(emspId)) ?? {};
     const res = await emsp.fetch(
@@ -855,6 +873,8 @@ describe("events", () => {
     // Listeners are called before the refusal is written: an issue a listener took away would be missing from it.
     const answer = (await res.json()) as { status_code: number; status_message: string };
     assert.deepEqual([res.status, answer.status_code, answer.status_message], [200, 2001, "publish: must be true or false"]);
+    for (const stop of off) stop();
+    assert.deepEqual(later.slice(0, 2), [1, 1]);
     assert.equal(received.size, 0);
   });
 
@@ -1106,6 +1126,21 @@ describe("edges", () => {
     page = { items: [], total: 5 };
     const { headers } = await ask();
     assert.deepEqual([headers.get("X-Total-Count"), headers.get("Link")], ["5", null]);
+    // The total is a count, and a page holds no more items than the partner asked for.
+    errors.length = 0;
+    for (page of [
+      { items: [], total: Number.NaN },
+      { items: [], total: -1 },
+      { items: [], total: 1.5 },
+    ])
+      assert.deepEqual(await statusesOf(ask()), [200, 3000]);
+    page = { items: [{}, {}], total: 2 };
+    const limited = new Request("https://cpo.test/ocpi/2.2.1/tariffs?limit=1", { headers: { Authorization: "Token from-ems" } });
+    assert.deepEqual(await statusesOf(server.fetch(limited)), [200, 3000]);
+    assert.deepEqual(errors, [
+      ...Array(3).fill("listTariffs returned a total that is not a count: a whole number, 0 or more"),
+      "listTariffs returned more items than req.query.limit",
+    ]);
   });
 
   test("your registry and your authentication are asked only for what a request has: no token, no lookup", async () => {
@@ -1368,6 +1403,47 @@ describe("edges", () => {
     assert.deepEqual(await statusesOf(push(serverWith(true))), [200, 2001]);
     assert.deepEqual(await statusesOf(push(serverWith(false))), [200, 1000]);
     assert.deepEqual(seen, ["whitelist enum"]);
+  });
+
+  test("a token's type in the body must be the one of the URL, which is RFID when the URL leaves it out", async () => {
+    const seen: string[] = [];
+    const server = ocpi({
+      baseUrl: "https://cpo.test/ocpi",
+      ocpiVersion: "2.2.1",
+      identities: [cpoUs],
+      registry: registered(),
+      handlers: {
+        tokens: {
+          receiver: {
+            getToken: unused,
+            putToken: (req, body) => void seen.push(`${req.query.type} ${body.type}`),
+            patchToken: (req, fields) => void seen.push(`${req.query.type} ${fields.type}`),
+          },
+        },
+      },
+    });
+    const send = async (method: string, query: string, body: object) => {
+      const url = `https://cpo.test/ocpi/2.2.1/tokens/NL/EMS/0102AB${query}`;
+      const res = await server.fetch(new Request(url, { method, headers: auth, body: JSON.stringify(body) }));
+      return [...(await statusesOf(res)), ((await res.json()) as { status_message: string }).status_message];
+    };
+    const refused = [200, 2001, "type in the body must match the query parameter type, or its default when the URL leaves it out"];
+    const appUser = { ...token, type: "APP_USER" };
+    const { last_updated } = token;
+    assert.deepEqual(await send("PUT", "", appUser), refused);
+    assert.deepEqual(await send("PUT", "?type=APP_USER", token), refused);
+    assert.deepEqual(await send("PATCH", "", { type: "APP_USER", last_updated }), refused);
+    assert.deepEqual(await send("PATCH", "?type=APP_USER", { type: "RFID", last_updated }), refused);
+    assert.deepEqual(seen, []);
+    for (const [method, query, body] of [
+      ["PUT", "?type=APP_USER", appUser],
+      ["PUT", "", token],
+      ["PATCH", "?type=APP_USER", { type: "APP_USER", last_updated }],
+      ["PATCH", "?type=APP_USER", { valid: false, last_updated }],
+    ] as const) {
+      assert.deepEqual(await send(method, query, body), [200, 1000, "Success"]);
+    }
+    assert.deepEqual(seen, ["APP_USER APP_USER", "RFID RFID", "APP_USER APP_USER", "APP_USER undefined"]);
   });
 
   test("a field that is null is one left out, as OCPI has it, in what comes in, what a handler returns and what a platform answers; a PATCH makes one empty with it", async () => {
@@ -1793,6 +1869,14 @@ describe("edges", () => {
       await again(readAll(), `${before} and ${round}`);
       assert.ok(calls >= before + round && calls <= 4 * (before + round), `${calls} calls for ${before} and ${round}`);
     }
+    // A fragment makes no other page: it is never sent.
+    calls = 0;
+    network((req) => {
+      calls += 1;
+      return ok([location(`LOC${calls}`)], { Link: `<${req.url}#again>; rel="next"` });
+    });
+    await again(listLocations(), "with a fragment");
+    assert.equal(calls, 1);
   });
 
   test("the next page is found wherever rel stands in the Link header, and read against the page's own URL", async () => {
@@ -2077,6 +2161,69 @@ describe("edges", () => {
       await assert.rejects(byId(params), (err: unknown) => hasCode("invalid_param")(err) && /its parameters are one object/.test(err.message));
     }
     assert.equal(urls.length, 3);
+  });
+
+  test("an endpoint with a query keeps it after the operation's path", async () => {
+    const urls: string[] = [];
+    const server = calling([{ identifier: "locations", role: "RECEIVER", url: "https://platform.test/ocpi/locations/?tenant=acme" }], (req) => {
+      urls.push(req.url);
+      return ok();
+    });
+    const { locations } = server.party(emspThem);
+    await readOf(locations.putLocation(location("LOC1")));
+    await readOf(locations.putEvse({ location_id: "LOC1" }, { uid: "3256" } as unknown as v221.EVSE));
+    assert.deepEqual(urls, [
+      "https://platform.test/ocpi/locations/IN/CPO/LOC1?tenant=acme",
+      "https://platform.test/ocpi/locations/IN/CPO/LOC1/3256?tenant=acme",
+    ]);
+  });
+
+  test("an option that is not what it says is refused before anything runs, and so is a call whose signal has aborted", async () => {
+    let ran = 0;
+    const counting: ClientMiddleware = (_call, next) => {
+      ran++;
+      return next();
+    };
+    const counted = { beforeCall: [() => void ran++], calls: [counting], logging: () => void ran++ };
+    const server = calling(
+      [{ identifier: "locations", role: "RECEIVER", url: "https://platform.test/ocpi/locations" }],
+      () => assert.fail("nothing is sent"),
+      counted,
+    );
+    const { putLocation } = server.party(emspThem).locations;
+    const refused = (message: string) => (err: unknown) => hasCode("invalid_param")(err) && err.message === message;
+    for (const signal of [{}, "abort", new AbortController()]) {
+      await assert.rejects(putLocation(location("LOC1"), { signal: signal as AbortSignal }), refused("putLocation: signal must be an AbortSignal"));
+    }
+    for (const toParty of [{ country_code: "IN" }, { country_code: "IN", party_id: "" }, { country_code: "IN", party_id: 7 }, "IN-OTH"]) {
+      await assert.rejects(
+        putLocation(location("LOC1"), { toParty: toParty as never }),
+        refused("putLocation: toParty must be a party's { country_code, party_id }"),
+      );
+    }
+    for (const identity of [{ country_code: "IN" }, { country_code: "IN", party_id: "" }, "IN-CPO"]) {
+      assert.throws(() => server.party(emspThem, { identity: identity as never }), refused("an identity is named by { country_code, party_id }"));
+    }
+    const reason = new Error("given up");
+    await assert.rejects(putLocation(location("LOC1"), { signal: AbortSignal.abort(reason) }), (err: unknown) => err === reason);
+    // No hook, no middleware and no log line ran.
+    assert.equal(ran, 0);
+  });
+
+  test("an object is checked once its URL can be made: a call that fails for its URL sends nothing, and no event says the object", async () => {
+    const endpoints: Endpoint[] = [
+      { identifier: "locations", role: "RECEIVER", url: "https://platform.test/ocpi/locations" },
+      { identifier: "commands", role: "SENDER", url: "https://platform.test/ocpi/commands" },
+    ];
+    for (const blockInvalidRequests of [true, false]) {
+      const server = calling(endpoints, () => assert.fail("nothing is sent"), { blockInvalidRequests });
+      const flagged: string[] = [];
+      server.client.on("object.flagged", (e) => void flagged.push(e.operation ?? ""));
+      const { locations, commands } = server.party(emspThem);
+      await assert.rejects(locations.putEvse({} as never, { uid: "E1" } as v221.EVSE), hasCode("missing_param"));
+      await assert.rejects(commands.postCommandResult("not a url", { result: "MAYBE" } as unknown as v221.CommandResult), hasCode("invalid_param"));
+      assert.deepEqual(flagged, [], `blockInvalidRequests: ${blockInvalidRequests}`);
+    }
   });
 
   test("OCPI 2.3.0: a booking request names the eMSP it is for, one of the caller's parties", async () => {
@@ -2469,6 +2616,22 @@ describe("edges", () => {
       await assert.rejects(cdrs.getCdr(given as string), (err: unknown) => err instanceof OcpikitError && err.code === "invalid_param");
     }
     assert.equal(sent.length, 5);
+  });
+
+  test("a URL the platform gave is read without URL.parse, which Node 22.0 does not have", async () => {
+    const sent: string[] = [];
+    const server = calling([{ identifier: "cdrs", role: "RECEIVER", url: "https://platform.test/ocpi/cdrs" }], (req) => {
+      sent.push(req.url);
+      return ok(cdr("IN", "CPO"));
+    });
+    const { parse } = URL;
+    Reflect.deleteProperty(URL, "parse");
+    try {
+      await readOf(server.party(emspThem).cdrs.getCdr("https://platform.test/kept/1"));
+    } finally {
+      Object.defineProperty(URL, "parse", { value: parse, writable: true, configurable: true });
+    }
+    assert.deepEqual(sent, ["https://platform.test/kept/1"]);
   });
 
   test("a command's or charging profile's result is posted to the response_url the platform gave", async () => {

@@ -9,13 +9,13 @@ import type { Target } from "../client/calls.ts";
 import { checkUrl, listPage, peerOf, send, withoutQuery } from "../client/calls.ts";
 import { DateTime, isRecord } from "../core/types.ts";
 import { issuesText } from "../core/validator.ts";
+import type { OperationRule } from "../core/versions.ts";
 import { TABLES, validatorFor } from "../core/versions.ts";
 import { emit } from "../shared/events.ts";
 import type { OpenLine } from "../shared/middleware.ts";
 import { logged } from "../shared/middleware.ts";
 import type { ClientInfo, CredentialsObject } from "../shared/parties.ts";
 import {
-  activeParties,
   announced,
   chosenIdentity,
   identityOf,
@@ -23,6 +23,7 @@ import {
   keepClientInfos,
   keyOf,
   newer,
+  oneAtATime,
   suspend,
   takenAnswer,
   takenError,
@@ -45,6 +46,7 @@ import {
   registered,
   sleep,
   succeeded,
+  tokenHider,
   versionsUrl,
   withoutTokens,
 } from "../shared/protocol.ts";
@@ -89,7 +91,7 @@ export async function createInvite(ctx: ServerContext, options: InviteOptions = 
 /** Starts the handshake with a platform from its invite: its versions URL and the one-time token it gave you. */
 export async function acceptInvite(ctx: ServerContext, invite: Invite, options: InviteOptions = {}): Promise<Platform> {
   const { versionsUrl, token } = invite ?? {};
-  if ([versionsUrl, token].some((said) => typeof said !== "string" || said === "")) {
+  if ([versionsUrl, token].some((said) => typeof said !== "string" || said === "") || !URL.canParse(versionsUrl)) {
     throw new OcpikitError("invalid_param", "an invite is { versionsUrl, token }: the platform's versions URL, and the token it gave you");
   }
   const platform = await invited(ctx, options);
@@ -99,7 +101,8 @@ export async function acceptInvite(ctx: ServerContext, invite: Invite, options: 
 }
 
 /** A platform before its handshake, with a new id, for one identity of ours. */
-async function invited(ctx: ServerContext, { name, identity }: InviteOptions): Promise<Platform> {
+async function invited(ctx: ServerContext, options: InviteOptions | undefined): Promise<Platform> {
+  const { name, identity } = options ?? {};
   const { country_code, party_id } = await identityOf(ctx, chosenIdentity(ctx.identities, identity));
   return {
     id: randomUUID(),
@@ -122,7 +125,8 @@ export async function updateCredentials(ctx: ServerContext, id: string): Promise
 
 /**
  * The exchange we start, to register (POST) or to update (PUT): read the
- * platform's versions and endpoints, send our credentials with a new token,
+ * platform's versions and endpoints, with the invite's token or the one we
+ * call it with, send our credentials with a new token,
  * and keep theirs, with its parties. The new token is saved first, because the
  * platform calls back with it while answering; during a registration it is
  * PENDING, so the token only registers. A registration that fails leaves the
@@ -131,10 +135,10 @@ export async function updateCredentials(ctx: ServerContext, id: string): Promise
  * What the platform itself did while an update ran stands: it may have ended
  * the connection, or renewed the tokens on its side.
  */
-async function sendCredentials(ctx: ServerContext, method: "POST" | "PUT", given: Platform, remoteUrl: string, inviteToken: string): Promise<Platform> {
+async function sendCredentials(ctx: ServerContext, method: "POST" | "PUT", given: Platform, remoteUrl: string, versionsToken: string): Promise<Platform> {
   const version = ctx.config.ocpiVersion;
   const ours = await announcing(ctx, given);
-  const endpoints = await discover(ctx, given.id, remoteUrl, inviteToken);
+  const endpoints = await discover(ctx, given, remoteUrl, versionsToken);
   const credentialsUrl = endpoints.find((e) => e.identifier === "credentials")?.url;
   if (!credentialsUrl) throw new OcpikitError("no_endpoint", `platform ${given.id} lists no credentials endpoint for OCPI ${version}`);
   const ended = (): OcpikitError => new OcpikitError("not_registered", `platform ${given.id} ended the connection while its credentials were being updated`);
@@ -146,23 +150,27 @@ async function sendCredentials(ctx: ServerContext, method: "POST" | "PUT", given
   await ctx.registry.savePlatform({ ...platform, incomingToken, last_updated: DateTime.now() });
   let theirToken: string | undefined;
   try {
-    const { data, from } = await request(ctx, platform.id, method, credentialsUrl, remoteToken, credentialsObject(ctx, ours, incomingToken));
+    const { data, from } = await request(ctx, platform, method, credentialsUrl, remoteToken, credentialsObject(ctx, ours, incomingToken));
     const answer = data as CredentialsObject;
     const issues = validatorFor(version).validate("Credentials", answer);
     if (isRecord(answer) && !issues.some((i) => i.path === "token")) theirToken = answer.token;
     if (issues.length > 0) throw invalidAnswer(from, "Credentials", issues);
-    if ((await ctx.registry.getPlatformById(platform.id))?.status === "SUSPENDED") throw ended();
-    const { done, parties } = exchanged(ctx, platform, answer, endpoints, incomingToken);
-    // By now the platform has made an update on its side, and it cannot be taken back: a party we cannot keep is left out.
-    const taken = await keepAnnounced(ctx, done, parties, { since: platform.last_updated, leaveOut: method === "PUT" });
-    if (taken) throw takenError(taken);
-    await ctx.registry.savePlatform(done);
+    // Checked and saved after a registration with ours that announces the same party, or before it.
+    const done = await oneAtATime(platform.identity, async () => {
+      if ((await ctx.registry.getPlatformById(platform.id))?.status === "SUSPENDED") throw ended();
+      const { done, parties } = exchanged(ctx, platform, answer, endpoints, incomingToken);
+      // By now the platform has made an update on its side, and it cannot be taken back: a party we cannot keep is left out.
+      const taken = await keepAnnounced(ctx, done, parties, { since: platform.last_updated, leaveOut: method === "PUT" });
+      if (taken) throw takenError(taken);
+      await ctx.registry.savePlatform(done);
+      return done;
+    });
     warnOfLateHub(done);
     return done;
   } catch (err) {
     if (method === "POST" && theirToken !== undefined) {
       // The platform has us registered, and we cannot have it: tell it so, or it could not invite us again.
-      await request(ctx, platform.id, "DELETE", credentialsUrl, theirToken).catch((failure: unknown) =>
+      await request(ctx, { id: platform.id, incomingToken }, "DELETE", credentialsUrl, theirToken).catch((failure: unknown) =>
         logWarning("a platform we could not register still has us registered", { platformId: platform.id, error: errorText(failure) }),
       );
     }
@@ -228,7 +236,7 @@ export async function unregister(ctx: ServerContext, id: string): Promise<void> 
   const credentialsUrl = platform.endpoints.find((e) => e.identifier === "credentials")?.url;
   if (credentialsUrl) {
     try {
-      await request(ctx, id, "DELETE", credentialsUrl, platform.outgoingToken);
+      await request(ctx, platform, "DELETE", credentialsUrl, platform.outgoingToken);
     } catch (err) {
       // A platform that no longer knows our token (401), or us as registered (405), has ended it already.
       if (!(err instanceof PlatformError && (err.httpStatus === 401 || err.httpStatus === 405))) throw err;
@@ -261,19 +269,18 @@ export async function syncParties(ctx: ServerContext, id: string): Promise<Party
   if (!platform) throw new OcpikitError("unknown_platform", `no platform ${id}`);
   const peer = await peerOf(ctx, platform);
   if (!platform.hub) throw new OcpikitError("invalid_param", `platform ${id} is not a hub: its parties are those of its credentials`);
-  const op = TABLES[ctx.config.ocpiVersion].hubclientinfo?.sender?.operations.find((o) => o.paginated);
-  if (!op) throw new Error(`OCPI ${ctx.config.ocpiVersion} has no Hub Client Info list`);
   const list: Target = {
     module: "hubclientinfo",
     side: "sender",
-    op,
-    party: theirParty(platform, await activeParties(ctx, platform)),
+    // Both versions have it.
+    op: TABLES[ctx.config.ocpiVersion].hubclientinfo?.sender?.operations.find((o) => o.paginated) as OperationRule,
+    // A hub's own party, which its list of parties does not decide.
+    party: theirParty(platform, []),
     options: { correlationId: correlationOf() },
   };
   // The list is how things are now, whatever we have, unless the hub pushed something newer while we were reading it.
   const known = new Map((await ctx.registry.listParties(id)).map((p) => [keyOf(p), p.last_updated]));
   const pushed = (row: Party, info: ClientInfo): boolean => known.get(keyOf(row)) !== row.last_updated && newer(row, info);
-  const validator = validatorFor(ctx.config.ocpiVersion);
   const listed = new Set<string>();
   let pages = 0;
   let read = 0;
@@ -283,17 +290,18 @@ export async function syncParties(ctx: ServerContext, id: string): Promise<Party
   let more: boolean;
   do {
     pages += 1;
-    const { items, rejected, page } = await listPage(ctx, peer, list, { next });
-    const sent = [...items, ...rejected.map((r) => r.item)] as ClientInfo[];
-    const infos = sent.filter((item) => {
-      const issues = validator.validate("ClientInfo", item);
+    // Each entry was validated as it was read. None is refused for its owner: Hub Client Info is the hub's own.
+    const { items, issues: found, page } = await listPage(ctx, peer, list, { next });
+    const sent = items as ClientInfo[];
+    const infos = sent.filter((item, i) => {
+      const issues = found.filter((issue) => issue.item === i);
       // An entry whose party cannot be told: the list says less than it holds.
-      if (issues.some((i) => !["status", "last_updated"].includes(i.path))) whole = false;
+      if (issues.some((issue) => !["status", "last_updated"].includes(issue.path))) whole = false;
       else listed.add(keyOf(item));
       if (issues.length > 0) logWarning("a party in a hub's list was left out: it has issues", { platformId: id, issues: issuesText(issues) });
       return issues.length === 0;
     });
-    await keepClientInfos(ctx, platform, infos, pushed);
+    await oneAtATime(platform.identity, () => keepClientInfos(ctx, platform, infos, pushed));
     for (const info of infos) known.set(keyOf(info), info.last_updated);
     read += sent.length;
     total = page.total;
@@ -343,9 +351,10 @@ function warnOfSync(id: string, err: unknown): void {
 
 /**
  * The server side: a platform POSTs (registering with our invite), PUTs or
- * DELETEs its credentials. We answer with our identity as it is now, and a new token.
+ * DELETEs its credentials. We answer with our identity as it is now, the one
+ * read for the request, and a new token.
  */
-export async function acceptCredentials(ctx: ServerContext, operation: string, platform: Platform, body: unknown): Promise<unknown> {
+export async function acceptCredentials(ctx: ServerContext, operation: string, platform: Platform, ours: Identity, body: unknown): Promise<unknown> {
   const version = ctx.config.ocpiVersion;
   const isRegistered = registered(platform);
   const about = { platformId: platform.id, version };
@@ -356,18 +365,12 @@ export async function acceptCredentials(ctx: ServerContext, operation: string, p
     return undefined;
   }
   const answer = body as CredentialsObject;
-  let ours: Identity;
-  try {
-    ours = await announcing(ctx, platform);
-  } catch (err) {
-    // Answered as an internal error; the detail is logged where the request fails.
-    emit(ctx, { type: "handshake.failed", ...about, error: errorText(err) });
-    throw err;
-  }
+  // Our identity was read for the request: a list was looked at when the server was made.
+  if (!Array.isArray(ctx.identities)) warnUnserved(ctx, ours.parties);
   let endpoints: Endpoint[];
   try {
     // The platform waits for our answer meanwhile, so what went wrong must reach it before it gives up.
-    endpoints = await discover(ctx, platform.id, answer.url, answer.token, AbortSignal.timeout(Math.ceil(ctx.config.timeoutMs / 2)));
+    endpoints = await discover(ctx, platform, answer.url, answer.token, AbortSignal.timeout(Math.ceil(ctx.config.timeoutMs / 2)));
     if (!endpoints.some((e) => e.identifier === "credentials")) throw new OcpiError(3003, `Your version details for ${version} list no credentials endpoint`);
   } catch (err) {
     // The detail stays here: what the platform's URL answered is never sent back to it.
@@ -379,7 +382,7 @@ export async function acceptCredentials(ctx: ServerContext, operation: string, p
     throw new OcpiError(3001, "Unable to use the client's API: its versions or version details could not be read");
   }
   const { done, parties } = exchanged(ctx, platform, answer, endpoints, randomUUID());
-  await oneAtATime(partyText(platform.identity) ?? platform.id, async () => {
+  await oneAtATime(platform.identity, async () => {
     // Reading the platform's versions takes a while, so a platform that gave up
     // waiting may have sent its credentials again and been answered meanwhile.
     // That answer holds the token it uses: this request must not replace it.
@@ -402,29 +405,9 @@ export async function acceptCredentials(ctx: ServerContext, operation: string, p
   return credentialsObject(ctx, ours, done.incomingToken);
 }
 
-/** What is being saved for the credentials of an identity's platforms, by the identity's codes. */
-const saving = new Map<string, Promise<void>>();
-
-/**
- * Runs a step for an identity of ours after the one before it for the same
- * identity, so that of two requests with one token, or two platforms with one
- * party, sent at the same moment, one is kept. This holds within a process:
- * two processes with one registry can still meet.
- */
-async function oneAtATime(identity: string, step: () => Promise<void>): Promise<void> {
-  const before = saving.get(identity);
-  const mine = (before ?? Promise.resolve()).then(step, step);
-  saving.set(identity, mine);
-  try {
-    await mine;
-  } finally {
-    if (saving.get(identity) === mine) saving.delete(identity);
-  }
-}
-
 /** Reads a platform's versions, and its endpoints in the version this server speaks. */
-async function discover(ctx: ServerContext, platformId: string, versionsUrl: string, token: string, signal?: AbortSignal): Promise<Endpoint[]> {
-  const { data: list, from } = await request(ctx, platformId, "GET", versionsUrl, token, undefined, signal);
+async function discover(ctx: ServerContext, platform: Platform, versionsUrl: string, token: string, signal?: AbortSignal): Promise<Endpoint[]> {
+  const { data: list, from } = await request(ctx, platform, "GET", versionsUrl, token, undefined, signal);
   if (!Array.isArray(list)) throw wrongAnswer(from, "the versions answer carries no list");
   const offered = new Map(list.flatMap((v: unknown) => (isRecord(v) && typeof v.url === "string" ? [[String(v.version), v.url]] : [])));
   const url = offered.get(ctx.config.ocpiVersion);
@@ -432,7 +415,7 @@ async function discover(ctx: ServerContext, platformId: string, versionsUrl: str
     throw new OcpiError(3002, `No common version: this server speaks ${ctx.config.ocpiVersion}, they offer ${[...offered.keys()].join(", ") || "none"}`);
   }
   if (!URL.canParse(url)) throw wrongAnswer(from, `the versions answer has no full URL for ${ctx.config.ocpiVersion}`);
-  const { data: details, from: answered } = await request(ctx, platformId, "GET", url, token, undefined, signal);
+  const { data: details, from: answered } = await request(ctx, platform, "GET", url, token, undefined, signal);
   if (!isRecord(details) || !Array.isArray(details.endpoints)) throw wrongAnswer(answered, "the version details carry no endpoints");
   return details.endpoints.map((e: unknown): Endpoint => {
     const { identifier, role, url: at } = isRecord(e) ? e : {};
@@ -441,38 +424,44 @@ async function discover(ctx: ServerContext, platformId: string, versionsUrl: str
     if (typeof identifier === "string" && (side === "SENDER" || side === "RECEIVER") && typeof at === "string" && URL.canParse(at)) {
       return { identifier, role: side, url: at };
     }
-    const which = typeof identifier === "string" ? ` (${hideTokens(identifier, token)})` : "";
+    const which = typeof identifier === "string" ? ` (${hideTokens(identifier, token, platform.incomingToken)})` : "";
     throw wrongAnswer(answered, `the version details have an endpoint${which} without an identifier, a role or a full URL`);
   });
 }
 
-/** A configuration request (versions, credentials): no routing headers. Any answer but a success is thrown as the platform's error. */
+/**
+ * A configuration request (versions, credentials): no routing headers. Any
+ * answer but a success is thrown as the platform's error. The token is the one
+ * it carries; it is hidden where the URL or the platform's message is told, as
+ * is the token the platform calls us with, and the one in the body.
+ */
 async function request(
   ctx: ServerContext,
-  platformId: string,
+  { id: platformId, incomingToken }: Pick<Platform, "id" | "incomingToken">,
   method: "GET" | "POST" | "PUT" | "DELETE",
   url: string,
   token: string,
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<{ data: unknown; from: Answered }> {
-  checkUrl(ctx, url, token);
+  checkUrl(ctx, url, token, incomingToken);
+  const hide = tokenHider(token, incomingToken, isRecord(body) ? String(body.token) : undefined);
   const requestId = randomUUID();
   const correlationId = correlationOf();
   const headers = new Headers({ Authorization: authorization(token), "X-Request-ID": requestId, "X-Correlation-ID": correlationId });
   const text = body === undefined ? "" : JSON.stringify(body);
   if (text) headers.set("Content-Type", "application/json");
-  const line: OpenLine = { direction: "outgoing", method, url: hideTokens(withoutQuery(url), token), platformId, requestId, correlationId };
+  const line: OpenLine = { direction: "outgoing", method, url: hide(withoutQuery(url)), platformId, requestId, correlationId };
   const res = await logged(
     ctx.logging,
     line,
-    () => send(ctx, platformId, { method, url, headers, body: text, token, options: { signal } }),
+    () => send(ctx, platformId, { method, url, headers, body: text, hide, options: { signal } }),
     (r) => r.status,
   );
   const { code, message, data } = readEnvelope(res.body);
   const from = { platformId, url, httpStatus: res.status, ocpiStatus: code };
   if (succeeded(res.status, code)) return { data, from };
-  throw refusedBy(from, message && hideTokens(message, token, isRecord(body) ? String(body.token) : undefined));
+  throw refusedBy(from, message && hide(message));
 }
 
 /**

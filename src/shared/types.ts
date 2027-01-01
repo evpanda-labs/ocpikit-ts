@@ -254,9 +254,10 @@ export function memoryPlatformRegistry(platforms: Platform[] = [], parties: Reco
 // Errors: every error ocpikit throws is an OcpikitError with a code. A
 // handler throws OcpiError to answer with an OCPI error, and a platform's
 // error to a request the server sends itself is a PlatformError (a call to a
-// party returns it as its result's outcome). Everything else is told by its code: an object
-// that failed validation is invalid_object, with its issues, and a setting a
-// client or a server cannot be created with is invalid_config.
+// party returns a ClientResult instead, whose outcome says how it went).
+// Everything else is told by its code: an object that failed validation is
+// invalid_object, with its issues, and a setting a client or a server cannot
+// be created with is invalid_config.
 
 /** What went wrong, for code that handles errors. */
 export type ErrorCode =

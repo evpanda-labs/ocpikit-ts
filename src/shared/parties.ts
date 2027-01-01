@@ -10,7 +10,7 @@ import type { Side } from "../core/versions.ts";
 import { validatorFor } from "../core/versions.ts";
 import { emit } from "./events.ts";
 import type { Context } from "./protocol.ts";
-import { codesOf, endpointOf, logWarning, onlyParty, onSide, partyText, sameParty, sideRoles, withoutTokens } from "./protocol.ts";
+import { codesOf, endpointOf, logWarning, namedByCodes, onlyParty, onSide, partyText, sameParty, sideRoles, withoutTokens } from "./protocol.ts";
 import type { Identities, Identity, Party, PartyKey, Platform, Role, VersionNumber } from "./types.ts";
 import { OcpiError, OcpikitError, ROLES } from "./types.ts";
 
@@ -76,10 +76,14 @@ export function checkIdentities(version: VersionNumber, given: unknown, where: s
 /**
  * The codes of the identity that is meant: the one given, else the one
  * company the configuration lists, whatever its roles. With several, or a
- * function, there is no default.
+ * function, there is no default. What your code gives is checked here, for
+ * every method that takes an identity.
  */
 export function chosenIdentity(identities: Identities, given: PartyKey | undefined): PartyKey {
-  if (given) return codesOf(given);
+  if (given !== undefined) {
+    if (!namedByCodes(given)) throw new OcpikitError("invalid_param", "an identity is named by { country_code, party_id }");
+    return codesOf(given);
+  }
   const [only] = Array.isArray(identities) ? identities : [];
   if (only && Array.isArray(identities) && identities.every((p) => sameParty(p, only))) return codesOf(only);
   throw new OcpikitError(
@@ -265,6 +269,27 @@ export async function keepAnnounced(
   if (saved.length > 0) await ctx.registry.saveParties(platform.id, saved);
   reportTaken(ctx, platform, taken);
   return undefined;
+}
+
+/** What is being saved for the platforms of an identity of ours, by the identity's codes. */
+const saving = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs a step that checks and saves parties for an identity of ours after the
+ * one before it for the same identity, so that of two requests with one
+ * token, or two platforms with one party, at the same moment, one is kept. A
+ * step makes no call to a platform: it waits for nothing but the registry.
+ * This holds within a process: two processes with one registry can still meet.
+ */
+export async function oneAtATime<T>(identity: PartyKey, step: () => Promise<T>): Promise<T> {
+  const key = `${identity.country_code}-${identity.party_id}`.toUpperCase();
+  const mine = (saving.get(key) ?? Promise.resolve()).then(step, step);
+  saving.set(key, mine);
+  try {
+    return await mine;
+  } finally {
+    if (saving.get(key) === mine) saving.delete(key);
+  }
 }
 
 /** Whether a party already kept is still there. One that is gone may be on another platform by now. */

@@ -199,6 +199,12 @@ export function onlyParty(parties: readonly PartyKey[]): PartyKey | undefined {
   return first && others.every((p) => sameParty(p, first)) ? codesOf(first) : undefined;
 }
 
+/** Whether what your code gives names a company by its codes: a country_code and a party_id, each a text that is not empty. */
+export function namedByCodes(value: unknown): value is PartyKey {
+  const { country_code, party_id } = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof PartyKey, unknown>>;
+  return [country_code, party_id].every((code) => typeof code === "string" && code !== "");
+}
+
 /** A party's two codes alone, in capitals. */
 export function codesOf({ country_code, party_id }: PartyKey): PartyKey {
   return { country_code: country_code.toUpperCase(), party_id: party_id.toUpperCase() };
@@ -359,9 +365,14 @@ function isSuccess(ocpiStatus: number | undefined): boolean {
   return ocpiStatus !== undefined && ocpiStatus >= 1000 && ocpiStatus < 2000;
 }
 
+/** Whether an HTTP status says the request worked. */
+export function httpOk(status: number): boolean {
+  return status >= 200 && status < 300;
+}
+
 /** Whether an answer succeeded, by HTTP's status and OCPI's. */
 export function succeeded(httpStatus: number, ocpiStatus: number | undefined): boolean {
-  return httpStatus >= 200 && httpStatus < 300 && isSuccess(ocpiStatus);
+  return httpOk(httpStatus) && isSuccess(ocpiStatus);
 }
 
 /** The platform's error for an answer that did not succeed. It says the platform's status message, never the body: this text reaches events and logs. */

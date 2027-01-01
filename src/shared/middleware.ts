@@ -82,9 +82,10 @@ export type ServerMiddleware = (req: ServerRequest, next: Next) => Promise<OcpiR
 
 /**
  * Runs around every call you make, after logging. next() resolves with the
- * platform's answer, a refusal too, and throws only when there was none. A GET
- * that is tried again is one call. The calls of a handshake (versions and
- * credentials) do not come here; reading a hub's list of parties does.
+ * platform's answer, a refusal too, and throws only when no answer can be
+ * read: none came, or one larger than maxBodyBytes. A GET that is tried again
+ * is one call. The requests a server makes itself (the handshake, a hub's list
+ * of parties) do not come here.
  */
 export type ClientMiddleware = (call: ClientCall, next: Next) => Promise<OcpiResponse>;
 

@@ -1,10 +1,11 @@
 // OCPI 2.2.1: every object and enum of this version (generated from
-// openapi/2.2.1.yaml), validation and JSON reading, and what each module side
-// serves: one line per operation of the document, against the generated
-// types. The specification requires a Handle, and makes an OptionalHandle
-// optional; test/handlers.test.ts checks both against the document. The
-// Modules map at the end lists every side; the server's handlers and the
-// client's calls are typed from it.
+// openapi/2.2.1.yaml); validation, JSON reading and OCPI's rules for a change
+// (validate, decode, patch, withEvse and withConnector);
+// and what each module side serves: one line per operation of the document,
+// against the generated types. The specification requires a Handle, and makes
+// an OptionalHandle optional; test/handlers.test.ts checks both against the
+// document. The Modules map at the end lists every side; the server's handlers
+// and the client's calls are typed from it.
 
 import type { CiString, UrlString } from "./core/types.ts";
 import type { ValidatorsOf } from "./core/validator.ts";
