@@ -7,7 +7,7 @@ import { describe, test } from "node:test";
 import type { ClientMiddleware, Endpoint, HookResponse, OcpiEvent, OcpiRequest, Party, ServerMiddleware } from "../src/index.ts";
 import { CiString, DateTime, Decimal, memoryPlatformRegistry, notImplemented, OcpiError, UrlString, v221, v230 } from "../src/index.ts";
 import type { Setup } from "./stand-ins.ts";
-import { auth, connected, dataOf, hasCode, network, ocpi, readOf, standIns, statusesOf, unused, written } from "./stand-ins.ts";
+import { auth, connected, dataOf, envelope, hasCode, location, network, ocpi, readOf, standIns, statusesOf, unused, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -27,19 +27,8 @@ const endpoints: Endpoint[] = [
 ];
 const last_updated = DateTime.of("2026-10-26T10:00:00Z");
 
-const location = (id: string, more: Partial<v221.Location> = {}): v221.Location => ({
-  country_code: "IN",
-  party_id: CiString.of("ACM"),
-  id: CiString.of(id),
-  publish: true,
-  address: "Main Road 1",
-  city: "Pune",
-  country: "IND",
-  coordinates: { latitude: "18.520430", longitude: "73.856743" },
-  time_zone: "Asia/Kolkata",
-  last_updated,
-  ...more,
-});
+/** A location of ours, IN-ACM's. */
+const ours = (id: string, more: Partial<v221.Location> = {}) => location(id, { party_id: CiString.of("ACM"), ...more });
 /** A location of theirs, as they push it. */
 const theirs = (id: string, more: Partial<v221.Location> = {}) => location(id, { country_code: "NL", party_id: CiString.of("EMS"), ...more });
 const tariff: v221.Tariff = {
@@ -80,8 +69,8 @@ const cdr = (party: Pick<v221.CDR, "country_code" | "party_id">): v221.CDR => ({
 
 type Sender = v221.LocationsSender;
 const locations = (more: Partial<Sender> = {}): Sender => ({
-  listLocations: () => ({ items: [location("LOC1"), location("LOC2")], total: 5 }),
-  getLocation: (req) => location(String(req.params.location_id)),
+  listLocations: () => ({ items: [ours("LOC1"), ours("LOC2")], total: 5 }),
+  getLocation: (req) => ours(String(req.params.location_id)),
   getEvse: unused,
   getConnector: unused,
   ...more,
@@ -122,7 +111,6 @@ const request = (path: string, body?: unknown, init: RequestInit = {}) =>
     ...init,
     headers: { Authorization: auth("from-them"), ...(init.headers as Record<string, string>) },
   });
-const envelope = (data?: unknown, headers: Record<string, string> = {}) => Response.json({ status_code: 1000, data, timestamp: last_updated }, { headers });
 const sent = async (res: Response | Promise<Response>) =>
   (await (await res).clone().json()) as { data?: unknown; status_code: number; status_message?: string };
 
@@ -277,9 +265,9 @@ describe("hooks around a handler", () => {
     assert.deepEqual(await statusesOf(answering(unused).fetch(request("locations/LOC1"))), [200, 3000]);
     // Nothing where OCPI has an object, and a list that is no page.
     assert.deepEqual(await statusesOf(answering(() => undefined).fetch(request("locations/LOC1"))), [200, 3000]);
-    assert.deepEqual(await statusesOf(answering(unused, () => [location("LOC1")]).fetch(request("locations"))), [200, 3000]);
+    assert.deepEqual(await statusesOf(answering(unused, () => [ours("LOC1")]).fetch(request("locations"))), [200, 3000]);
     assert.equal(ran, 0);
-    assert.deepEqual(await statusesOf(answering(() => location("LOC1")).fetch(request("locations/LOC1"))), [200, 1000]);
+    assert.deepEqual(await statusesOf(answering(() => ours("LOC1")).fetch(request("locations/LOC1"))), [200, 1000]);
     assert.equal(ran, 1);
   });
 
@@ -307,10 +295,10 @@ describe("hooks around a handler", () => {
   test("what afterHandle leaves is validated like a handler's result, and never another company's", async () => {
     const leaving = (data: unknown, more: Partial<Setup<"2.2.1">> = {}) =>
       both({ afterHandle: [(req) => void Object.assign(req.response, { data })], ...more });
-    const { city: _, ...incomplete } = location("LOC1");
+    const { city: _, ...incomplete } = ours("LOC1");
     for (const [path, data, error] of [
       ["locations/LOC1", incomplete, /getLocation returned an invalid object: city/],
-      ["locations/LOC1", location("LOC1", { party_id: CiString.of("OTH") }), /returned an object of IN-OTH/],
+      ["locations/LOC1", ours("LOC1", { party_id: CiString.of("OTH") }), /returned an object of IN-OTH/],
       ["locations/LOC1", undefined, /an afterHandle hook left the answer to getLocation without its object/],
       ["locations", [incomplete], /listLocations returned an invalid object: \[0\]\.city/],
       ["locations", { items: [], total: 0 }, /an afterHandle hook left the answer to listLocations without its list/],
@@ -327,7 +315,7 @@ describe("hooks around a handler", () => {
     assert.deepEqual(await statusesOf(server.fetch(request("locations/LOC1"))), [200, 1000]);
     assert.deepEqual(flagged, ["outgoing Location"]);
     // Whose it is counts whatever the settings.
-    const other = leaving(location("LOC1", { party_id: CiString.of("OTH") }), { blockInvalidResponses: false });
+    const other = leaving(ours("LOC1", { party_id: CiString.of("OTH") }), { blockInvalidResponses: false });
     assert.deepEqual(await statusesOf(other.fetch(request("locations/LOC1"))), [200, 3000]);
   });
 
@@ -500,7 +488,7 @@ describe("hooks around a call", () => {
   });
 
   test("get the call as middleware does, without the token, and with the answer after it", async () => {
-    network(() => envelope(theirs("LOC1"), { "X-Served-By": "them" }));
+    network(() => envelope(theirs("LOC1"), { headers: { "X-Served-By": "them" } }));
     const seen: Record<string, unknown>[] = [];
     let inMiddleware: object = {};
     const note = (call: object) => void seen.push({ ...call });
@@ -669,7 +657,7 @@ describe("hooks around a call", () => {
 
   test("a call that answers with nothing has no data in afterCall, and where a posted CDR is kept is in its headers", async () => {
     const seen: unknown[] = [];
-    network((req) => envelope({ said: "by a chatty platform" }, req.method === "POST" ? { Location: "/ocpi/cdrs/1" } : {}));
+    network((req) => envelope({ said: "by a chatty platform" }, { headers: req.method === "POST" ? { Location: "/ocpi/cdrs/1" } : {} }));
     const { party } = both({ afterCall: [({ response }) => void seen.push(response.data, response.headers.get("Location"))] });
     assert.equal(await dataOf(party(emsp).tariffs.putTariff(tariff)), undefined);
     assert.equal(await dataOf(party(emsp).cdrs.postCdr(cdr(usCpo as never))), "https://them.test/ocpi/cdrs/1");
@@ -677,7 +665,7 @@ describe("hooks around a call", () => {
   });
 
   test("what afterCall puts in the answer's place is not what the call answers with, and what it throws is thrown by the call", async () => {
-    network((req) => envelope(req.url.endsWith("LOC1") ? theirs("LOC1") : [theirs("LOC1")], { "X-Total-Count": "1" }));
+    network((req) => envelope(req.url.endsWith("LOC1") ? theirs("LOC1") : [theirs("LOC1")], { headers: { "X-Total-Count": "1" } }));
     const { locations: replaced } = both({ afterCall: [(call) => void Object.assign(call.response, { data: "replaced", headers: new Headers() })] }).party(
       theirCpo,
     );
@@ -721,7 +709,7 @@ describe("hooks around a call", () => {
       if (failures-- > 0) return new Response("", { status: 503 });
       const offset = Number(new URL(req.url).searchParams.get("offset") ?? "0");
       const Link = `<${url(`locations?offset=${offset + 2}`)}>; rel="next"`;
-      return envelope([theirs(`LOC${offset + 1}`)], { "X-Total-Count": String(total.value), ...(offset + 2 < total.value ? { Link } : {}) });
+      return envelope([theirs(`LOC${offset + 1}`)], { headers: { "X-Total-Count": String(total.value), ...(offset + 2 < total.value ? { Link } : {}) } });
     });
     const { party } = both({
       retry: { delayMs: 0 },
@@ -868,7 +856,7 @@ describe("only and onlyCalls", () => {
     refused(v221.only, "postCdr", /^only: its second argument, the hook, must be a function$/, "audit");
   });
 
-  test("the types: the operation says what the object and the answer are, and what could not work does not compile", () => {
+  test("types: the operation says what the object and the answer are, and what could not work does not compile", () => {
     // The compiler checks this test (npm run typecheck). Nothing here is run.
     const check = (server: Pick<Setup<"2.2.1">, "beforeHandle" | "afterHandle">, client: Pick<Setup<"2.2.1">, "beforeCall" | "afterCall">) => [server, client];
     const later = (keep: (received: v221.CDR) => void) => {

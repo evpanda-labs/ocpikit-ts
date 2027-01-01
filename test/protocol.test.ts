@@ -9,6 +9,7 @@ import { Decimal } from "../src/index.ts";
 import {
   asParty,
   fillPath,
+  mapLimited,
   onSide,
   ownerOf,
   paramText,
@@ -133,11 +134,19 @@ describe("whose a request is", () => {
 
 describe("URLs and answers", () => {
   test("a path parameter is written so that it stays one segment, and one that cannot be is refused", () => {
-    assert.equal(fillPath("/{a}/{b}", { a: "x/y", b: "é ?" }), "/x%2Fy/%C3%A9%20%3F");
+    assert.equal(fillPath("/{a}/{b}", { a: "x/y", b: "é ?" }, "getB"), "/x%2Fy/%C3%A9%20%3F");
     for (const b of [undefined, ""]) {
-      assert.throws(() => fillPath("/{a}/{b}", { a: "1", ...(b === undefined ? {} : { b }) }), { code: "missing_param", message: /path parameter b$/ });
+      assert.throws(() => fillPath("/{a}/{b}", { a: "1", ...(b === undefined ? {} : { b }) }, "getB"), {
+        code: "missing_param",
+        message: "getB: the path parameter b is missing or empty",
+      });
     }
-    for (const b of [".", ".."]) assert.throws(() => fillPath("/{a}/{b}", { a: "1", b }), { code: "invalid_param" });
+    for (const b of [".", ".."]) {
+      assert.throws(() => fillPath("/{a}/{b}", { a: "1", b }, "getB"), {
+        code: "invalid_param",
+        message: `getB: the path parameter b cannot be ${b}: a URL cannot carry it`,
+      });
+    }
   });
 
   test("a query value is written as text", () => {
@@ -174,5 +183,46 @@ describe("URLs and answers", () => {
     ];
     for (const [http, ocpi] of yes) assert.equal(succeeded(http, ocpi), true, `${http} ${ocpi}`);
     for (const [http, ocpi] of no) assert.equal(succeeded(http, ocpi), false, `${http} ${ocpi}`);
+  });
+});
+
+describe("mapLimited", () => {
+  test("gives the results in the order of the items, with never more than limit running at once", async () => {
+    let running = 0;
+    let most = 0;
+    const started: number[] = [];
+    const results = await mapLimited([5, 1, 4, 2, 3, 0, 6, 9, 7, 8], 3, async (n) => {
+      started.push(n);
+      running += 1;
+      most = Math.max(most, running);
+      // The later items end first: their results still come in the items' order.
+      for (let i = 0; i < 10 - n; i++) await Promise.resolve();
+      running -= 1;
+      return n * 10;
+    });
+    assert.deepEqual(results, [50, 10, 40, 20, 30, 0, 60, 90, 70, 80]);
+    assert.equal(most, 3);
+    assert.deepEqual(started.toSorted(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  test("an empty list gives an empty one, without a call; a limit larger than the list runs each at once", async () => {
+    let calls = 0;
+    assert.deepEqual(
+      await mapLimited([], 8, async () => {
+        calls += 1;
+      }),
+      [],
+    );
+    assert.equal(calls, 0);
+    let running = 0;
+    let most = 0;
+    const two = await mapLimited(["a", "b"], 8, async (s) => {
+      running += 1;
+      most = Math.max(most, running);
+      await Promise.resolve();
+      running -= 1;
+      return s.toUpperCase();
+    });
+    assert.deepEqual([two, most], [["A", "B"], 2]);
   });
 });

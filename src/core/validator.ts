@@ -88,7 +88,18 @@ export type Rule = (typeof FIELD_RULES)[number] | LogicRule | ResponseRule | (st
  * unreadable, and owner: an object of a company the partner does not represent.
  * They are not checks of an object, so a server's validators cannot turn them off.
  */
-export const RESPONSE_RULES = ["too_large", "not_json", "no_envelope", "no_data", "not_a_list", "bad_link", "link_loop", "empty_pages", "owner"] as const;
+export const RESPONSE_RULES = [
+  "too_large",
+  "not_json",
+  "no_envelope",
+  "no_data",
+  "not_a_list",
+  "too_many_issues",
+  "bad_link",
+  "link_loop",
+  "empty_pages",
+  "owner",
+] as const;
 
 /** A rule of a partner's response. */
 export type ResponseRule = (typeof RESPONSE_RULES)[number];
@@ -508,7 +519,9 @@ const OWN_LOGIC = {
     session_only: (c: Cdr) =>
       c.charging_periods.flatMap((period, i) =>
         period.dimensions.flatMap(({ type }, j) =>
-          SESSION_ONLY.has(type) ? [Issue.of(`charging_periods[${i}].dimensions[${j}].type`, `must not be ${type}, which is only for Sessions`)] : [],
+          SESSION_ONLY.has(type)
+            ? [Issue.of(`charging_periods[${i}].dimensions[${j}].type`, "must be a dimension that a CDR can have: this one is only for Sessions")]
+            : [],
         ),
       ),
   },

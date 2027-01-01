@@ -1,4 +1,9 @@
-// ocpikit: OCPI for TypeScript.
+// ocpikit: the open-source TypeScript framework for OCPI.
+//
+// You write a handler for each module you support and a platform registry over
+// your database. ocpikit serves the endpoints, registers with partners, checks
+// the token of every request, validates every object in both directions, and
+// pages and routes the calls.
 //
 // Each OCPI version is its own module, with its objects, enums and handler interfaces:
 //   import * as v221 from "@evpanda/ocpikit/v221";

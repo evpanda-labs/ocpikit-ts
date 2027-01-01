@@ -4,8 +4,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import type { Endpoint, OcpiEvent, Party, Platform, PlatformRegistry, Role, v221 } from "../src/index.ts";
+import { PlatformError } from "../src/index.ts";
 import type { Ocpi, Setup, TestRegistry } from "./stand-ins.ts";
-import { connected, hasCode, network, ocpi, onEvery, readOf, rows, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
+import { auth, connected, envelope, hasCode, network, ocpi, onEvery, readOf, rows, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -21,9 +22,8 @@ const emspEms = identity("NL", "EMS", "EMSP");
 const cpoAcme = identity("IN", "ACM", "CPO");
 const acme: Party = { country_code: "IN", party_id: "ACM", role: "CPO" };
 const volt: Party = { country_code: "IN", party_id: "VLT", role: "CPO" };
-const auth = (token: string | undefined) => ({ Authorization: `Token ${Buffer.from(token ?? "").toString("base64")}` });
-const ok = (data?: unknown, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify({ ...(data === undefined ? {} : { data }), status_code: 1000, timestamp: "2026-10-26T10:00:00Z" }), { headers });
+/** The Authorization header of a token, as a platform sends it. */
+const authorized = (token: string | undefined) => ({ Authorization: auth(token ?? "") });
 const eventsOf = (server: Ocpi): OcpiEvent[] => {
   const events: OcpiEvent[] = [];
   onEvery(server, (e) => void events.push(e));
@@ -239,7 +239,7 @@ test("an update started while a request is answered is part of it: its calls car
     return reached(req);
   });
   const body = JSON.stringify({ country_code: "IN", party_id: "ACM", id: "CDR1" });
-  const headers = { ...auth(token), "X-Correlation-ID": "one-flow" };
+  const headers = { ...authorized(token), "X-Correlation-ID": "one-flow" };
   assert.deepEqual(await statusesOf(server.fetch(new Request("https://emsp.test/ocpi/2.2.1/cdrs", { method: "POST", headers, body }))), [200, 1000]);
   assert.deepEqual([...ids], ["one-flow"]);
 });
@@ -262,7 +262,7 @@ describe("nothing is deleted", () => {
       assert.ok(platform.versionsUrl && platform.version && platform.endpoints.length > 0);
       assert.deepEqual(await rows(side, ended), [`${their} SUSPENDED`]);
     }
-    const res = await server.fetch(new Request("https://emsp.test/ocpi/versions", { headers: auth(before.incomingToken) }));
+    const res = await server.fetch(new Request("https://emsp.test/ocpi/versions", { headers: authorized(before.incomingToken) }));
     assert.equal(res.status, 401);
     await assert.rejects(server.party(acme).locations.getLocation({ location_id: "L" }), hasCode("unknown_party"));
     await assert.rejects(theirs.server.party({ country_code: "NL", party_id: "EMS", role: "EMSP" }).tokens.listTokens(), hasCode("unknown_party"));
@@ -276,7 +276,7 @@ describe("nothing is deleted", () => {
 
   test("a platform saved as SUSPENDED by hand is refused, tokens or not", async () => {
     const { server } = serverAt("emsp.test", [emspEms], connected("acme", emspEms, [acme], { status: "SUSPENDED" }));
-    assert.equal((await server.fetch(new Request("https://emsp.test/ocpi/versions", { headers: auth("from-acme") }))).status, 401);
+    assert.equal((await server.fetch(new Request("https://emsp.test/ocpi/versions", { headers: authorized("from-acme") }))).status, 401);
     await assert.rejects(server.party(acme).locations.getLocation({ location_id: "L" }), hasCode("unknown_party"));
   });
 
@@ -288,7 +288,9 @@ describe("nothing is deleted", () => {
     const { server } = serverAt("emsp.test", [emspEms], registry, { blockInvalidRequests: false, handlers: { cdrs: { receiver: cdrs } } as never });
     const post = async (party_id: string, headers: Record<string, string> = {}) => {
       const body = JSON.stringify({ country_code: "IN", party_id, id: "CDR1" });
-      const res = await server.fetch(new Request("https://emsp.test/ocpi/2.2.1/cdrs", { method: "POST", headers: { ...auth("from-acme"), ...headers }, body }));
+      const res = await server.fetch(
+        new Request("https://emsp.test/ocpi/2.2.1/cdrs", { method: "POST", headers: { ...authorized("from-acme"), ...headers }, body }),
+      );
       return [...(await statusesOf(res)), res.headers.get("OCPI-to-party-id")];
     };
     // The only party left is who a request without routing headers is from.
@@ -314,8 +316,8 @@ describe("nothing is deleted", () => {
     const sent: string[] = [];
     network((req) => {
       sent.push(req.method);
-      if (req.url.endsWith("/versions")) return ok([{ version: "2.2.1", url: "https://a.test/2.2.1" }]);
-      return ok({ version: "2.2.1", endpoints: [{ identifier: "credentials", role: "SENDER", url: "http://a.test/credentials" }] });
+      if (req.url.endsWith("/versions")) return envelope([{ version: "2.2.1", url: "https://a.test/2.2.1" }]);
+      return envelope({ version: "2.2.1", endpoints: [{ identifier: "credentials", role: "SENDER", url: "http://a.test/credentials" }] });
     });
     await assert.rejects(server.acceptInvite({ versionsUrl: "https://a.test/versions", token: "their-token" }), hasCode("unsafe_url"));
     assert.deepEqual([sent, await registry.listPlatforms()], [["GET", "GET"], []]);
@@ -326,8 +328,8 @@ describe("nothing is deleted", () => {
     const sent: string[] = [];
     network((req) => {
       sent.push(`${req.method} ${req.headers.get("Content-Type")}`);
-      if (req.url.endsWith("/versions")) return ok([{ version: "2.2.1", url: "https://a.test/2.2.1" }]);
-      return ok({ version: "2.2.1", endpoints: [{ identifier: "locations", role: "SENDER", url: "https://a.test/locations" }] });
+      if (req.url.endsWith("/versions")) return envelope([{ version: "2.2.1", url: "https://a.test/2.2.1" }]);
+      return envelope({ version: "2.2.1", endpoints: [{ identifier: "locations", role: "SENDER", url: "https://a.test/locations" }] });
     });
     await assert.rejects(server.acceptInvite({ versionsUrl: "https://a.test/versions", token: "their-token" }), {
       code: "no_endpoint",
@@ -343,7 +345,7 @@ describe("nothing is deleted", () => {
     const ours = await server.createInvite({ name: "Ours" });
     // Its answer to our credentials cannot be used.
     const reached = globalThis.fetch;
-    network((req) => (req.method === "POST" ? ok({ token: "t" }) : reached(req)));
+    network((req) => (req.method === "POST" ? envelope({ token: "t" }) : reached(req)));
     await assert.rejects(server.acceptInvite(await theirs.server.createInvite(), { name: "Theirs" }), hasCode("platform_error"));
     const kept = (await registry.listPlatforms()).map((p) => [p.name, p.status, p.incomingToken !== undefined, p.outgoingToken]);
     assert.deepEqual(kept.sort(), [
@@ -384,7 +386,8 @@ describe("nothing is deleted", () => {
         // It has both our tokens at this moment, the one before the update and the new one.
         const answer = await reached(req.clone());
         const { token: renewed } = (await req.json()) as { token: string };
-        const ending = (sent?: string) => server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "DELETE", headers: auth(sent) }));
+        const ending = (sent?: string) =>
+          server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "DELETE", headers: authorized(sent) }));
         assert.deepEqual(await statusesOf(ending(token)), [401, 2000]);
         assert.deepEqual(await statusesOf(ending(renewed)), [200, 1000]);
         return answered ? answer : new Response("", { status: 405 });
@@ -422,7 +425,7 @@ describe("nothing is deleted", () => {
       if (req.method !== "PUT" || new URL(req.url).host !== "a.test") return reached(req);
       const { token } = (await req.json()) as { token: string };
       const body = JSON.stringify({ token: "renewed", url: "https://a.test/ocpi/versions", roles: [party("CPO", "IN", "ACM")] });
-      const res = await server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "PUT", headers: auth(token), body }));
+      const res = await server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "PUT", headers: authorized(token), body }));
       assert.deepEqual(await statusesOf(res), [200, 1000]);
       return new Response("", { status: 500 });
     });
@@ -433,16 +436,48 @@ describe("nothing is deleted", () => {
     assert.deepEqual([(await registry.getPlatformById(id))?.status, (await registry.getPlatformById(id))?.outgoingToken], ["REGISTERED", "renewed"]);
   });
 
+  test("a registration that announces many parties asks the registry about eight of them at a time, and keeps them in their order", async () => {
+    const registry = testRegistry();
+    let running = 0;
+    let most = 0;
+    let asked = 0;
+    const getPlatformByParty = registry.getPlatformByParty.bind(registry);
+    registry.getPlatformByParty = async (...args) => {
+      asked += 1;
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+      return getPlatformByParty(...args);
+    };
+    const { server } = serverAt("emsp.test", [emspEms], registry);
+    network((req) => {
+      if (req.url.endsWith("/versions")) return envelope([{ version: "2.2.1", url: "https://a.test/2.2.1" }]);
+      return envelope({ version: "2.2.1", endpoints: [{ identifier: "credentials", role: "SENDER", url: "https://a.test/credentials" }] });
+    });
+    const { platformId, token } = await server.createInvite();
+    const ids = Array.from({ length: 30 }, (_, i) => `P${String(i).padStart(2, "0")}`);
+    const body = JSON.stringify({ token: "theirs", url: "https://a.test/versions", roles: ids.map((id) => party("CPO", "IN", id)) });
+    const res = server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "POST", headers: authorized(token), body }));
+    assert.deepEqual(await statusesOf(res), [200, 1000]);
+    assert.ok(asked >= ids.length, `${asked} asked`);
+    assert.equal(most, 8);
+    assert.deepEqual(
+      (await registry.listParties(platformId)).map((p) => p.party_id),
+      ids,
+    );
+  });
+
   test("two registrations with one invite, sent at the same moment: one is kept, whole", async () => {
     const { server, registry } = serverAt("emsp.test", [emspEms]);
     network((req) => {
-      if (req.url.endsWith("/versions")) return ok([{ version: "2.2.1", url: "https://a.test/2.2.1" }]);
-      return ok({ version: "2.2.1", endpoints: [{ identifier: "credentials", role: "SENDER", url: "https://a.test/credentials" }] });
+      if (req.url.endsWith("/versions")) return envelope([{ version: "2.2.1", url: "https://a.test/2.2.1" }]);
+      return envelope({ version: "2.2.1", endpoints: [{ identifier: "credentials", role: "SENDER", url: "https://a.test/credentials" }] });
     });
     const { platformId, token } = await server.createInvite();
     const post = (theirs: string, party_id: string) => {
       const body = JSON.stringify({ token: theirs, url: "https://a.test/versions", roles: [party("CPO", "IN", party_id)] });
-      return server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "POST", headers: auth(token), body }));
+      return server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "POST", headers: authorized(token), body }));
     };
     const answers = await Promise.all([post("one", "ONE"), post("two", "TWO")]);
     assert.deepEqual(await Promise.all(answers.map((res) => statusesOf(res))), [
@@ -499,7 +534,7 @@ describe("nothing is deleted", () => {
     const events = eventsOf(server);
     listed = [];
     const ask = (method: string, path = "credentials") =>
-      server.fetch(new Request(`https://emsp.test/ocpi/2.2.1/${path}`, { method, headers: auth("from-acme") }));
+      server.fetch(new Request(`https://emsp.test/ocpi/2.2.1/${path}`, { method, headers: authorized("from-acme") }));
     const refused = await ask("GET");
     assert.deepEqual(await statusesOf(refused), [401, 2000]);
     assert.equal(
@@ -544,7 +579,7 @@ describe("nothing is deleted", () => {
       return [];
     };
     const { server, registry } = serverAt("emsp.test", [], connected("acme", emspEms, [acme]), { identities });
-    const end = () => statusesOf(server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "DELETE", headers: auth("from-acme") })));
+    const end = () => statusesOf(server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "DELETE", headers: authorized("from-acme") })));
     assert.deepEqual(await end(), [200, 3000]);
     assert.equal((await registry.getPlatformById("acme"))?.status, "REGISTERED");
     down = false;
@@ -557,7 +592,7 @@ describe("nothing is deleted", () => {
     const handlers = { locations: { sender: locations } } as never;
     const { server } = serverAt("emsp.test", [cpoAcme, emspEms], connected("volt", emspEms, [volt]), { handlers });
     const events = eventsOf(server);
-    const ask = new Request("https://emsp.test/ocpi/2.2.1/locations/L1", { headers: auth("from-volt") });
+    const ask = new Request("https://emsp.test/ocpi/2.2.1/locations/L1", { headers: authorized("from-volt") });
     assert.deepEqual(await statusesOf(server.fetch(ask)), [404, 2000]);
     assert.deepEqual(
       events.map((e) => (e.type === "request.refused" ? [e.reason, e.module, e.operation, e.platformId] : e.type)),
@@ -599,30 +634,32 @@ function onNetwork(hub: Hub): Hub {
     const url = new URL(req.url);
     hub.calls.push(`${req.method} ${url.pathname}`);
     if (url.host !== "hub.test") return servers.get(url.host)?.fetch(req) ?? new Response("nobody here", { status: 502 });
-    if (url.pathname === "/ocpi/versions") return ok([{ version: hub.version, url: `${base}/details` }]);
+    if (url.pathname === "/ocpi/versions") return envelope([{ version: hub.version, url: `${base}/details` }]);
     if (url.pathname === "/ocpi/details") {
       const endpoints: Endpoint[] = [
         { identifier: "credentials", role: "SENDER", url: `${base}/credentials` },
         { identifier: "locations", role: "SENDER", url: `${base}/locations` },
       ];
       if (hub.clientInfos) endpoints.push({ identifier: "hubclientinfo", role: "SENDER", url: `${base}/hubclientinfo` });
-      return ok({ version: hub.version, endpoints });
+      return envelope({ version: hub.version, endpoints });
     }
     if (url.pathname === "/ocpi/credentials") {
-      if (req.method === "DELETE") return ok();
+      if (req.method === "DELETE") return envelope();
       hub.ourToken = ((await req.json()) as { token: string }).token;
-      return ok(credentialsOf(hub));
+      return envelope(credentialsOf(hub));
     }
     if (url.pathname === "/ocpi/hubclientinfo" && hub.clientInfos) {
       const offset = Number(url.searchParams.get("offset") ?? 0);
       await hub.onPage?.(offset);
       const more = offset + 2 < hub.clientInfos.length;
-      return ok(hub.clientInfos.slice(offset, offset + 2), {
-        "X-Total-Count": String(hub.total ?? hub.clientInfos.length),
-        ...(more ? { Link: `<${base}/hubclientinfo?offset=${offset + 2}>; rel="next"` } : {}),
+      return envelope(hub.clientInfos.slice(offset, offset + 2), {
+        headers: {
+          "X-Total-Count": String(hub.total ?? hub.clientInfos.length),
+          ...(more ? { Link: `<${base}/hubclientinfo?offset=${offset + 2}>; rel="next"` } : {}),
+        },
       });
     }
-    return ok([]);
+    return envelope([]);
   });
   return hub;
 }
@@ -661,7 +698,35 @@ describe("a hub's parties", () => {
       info("CPO", "IN", "VLT", "OFFLINE"),
     );
     assert.equal((await registry.getPlatformByParty({ ...acme, party_id: "ZAP" }, emspEms))?.id, id);
-    assert.equal(written.warn.filter((w) => w.includes("left out: it has issues")).length, 1);
+    assert.equal(written.warn.filter((w) => w.includes("1 of a hub's parties was left out: it has issues")).length, 1);
+  });
+
+  test("parties with issues are left out with one warning for their page, which counts them", async () => {
+    const hub = onNetwork({
+      version: "2.2.1",
+      roles: [hubRole],
+      clientInfos: [info("CPO", "IN", "ZAP", "SLEEPING"), info("CPO", "IN", "BAD", "SLEEPING"), info("CPO", "IN", "ACM"), info("CPO", "IN", "VLT", "NAPPING")],
+      calls: [],
+    });
+    const { server, registry } = serverAt("emsp.test", [emspEms]);
+    const { id } = await server.acceptInvite(hubInvite);
+    assert.deepEqual(await rows(registry, id), ["IN-ACM CPO CONNECTED", "NL-HBX HUB CONNECTED"]);
+    assert.equal(hub.calls.filter((c) => c === "GET /ocpi/hubclientinfo").length, 2);
+    assert.deepEqual(
+      written.warn.filter((w) => w.includes("of a hub's parties")).map((w) => w.split("\n")[0]),
+      ["ocpikit: 2 of a hub's parties were left out: they have issues", "ocpikit: 1 of a hub's parties was left out: it has issues"],
+    );
+  });
+
+  test("a page of Hub Client Info with more issues than a page may have is not read on: syncParties throws, and the parties stay as they were", async () => {
+    onNetwork({ version: "2.2.1", roles: [hubRole], clientInfos: [info("CPO", "IN", "ACM")], calls: [] });
+    const { server, registry } = serverAt("emsp.test", [emspEms]);
+    const { id } = await server.acceptInvite(hubInvite);
+    const before = await rows(registry, id);
+    // Three thousand empty entries: each has an issue for each of the five fields it lacks.
+    network(() => envelope(Array(3_000).fill({}), { headers: { "X-Total-Count": "3000" } }));
+    await assert.rejects(server.syncParties(id), (err: unknown) => err instanceof PlatformError && /more than 10000 issues/.test(err.message));
+    assert.deepEqual(await rows(registry, id), before);
   });
 
   test("OCPI 2.3.0: hub_party_id names its own, and its credentials list the others with their business details", async () => {
@@ -718,7 +783,7 @@ describe("a hub's parties", () => {
     const from = { "OCPI-from-country-code": "IN", "OCPI-from-party-id": "VLT" };
     const cdrs = { postCdr: () => undefined, getCdr: unused };
     const again = serverAt("emsp.test", [emspEms], registry, { handlers: { cdrs: { receiver: cdrs } } as never });
-    const res = again.server.fetch(new Request("https://emsp.test/ocpi/2.2.1/cdrs/CDR1", { headers: { ...auth(kept?.incomingToken), ...from } }));
+    const res = again.server.fetch(new Request("https://emsp.test/ocpi/2.2.1/cdrs/CDR1", { headers: { ...authorized(kept?.incomingToken), ...from } }));
     assert.deepEqual(await statusesOf(res), [200, 2001]);
   });
 
@@ -753,7 +818,11 @@ describe("a hub's parties", () => {
       if (refusals-- > 0) throw new TypeError("fetch failed");
     };
     const { token, platformId: id } = await server.createInvite();
-    const post = new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "POST", headers: auth(token), body: JSON.stringify(credentialsOf(hub)) });
+    const post = new Request("https://emsp.test/ocpi/2.2.1/credentials", {
+      method: "POST",
+      headers: authorized(token),
+      body: JSON.stringify(credentialsOf(hub)),
+    });
     assert.deepEqual(await statusesOf(server.fetch(post)), [200, 1000]);
     assert.deepEqual(await rows(registry, id), ["NL-HBX HUB CONNECTED"]);
     for (let i = 0; i < 100 && (await rows(registry, id)).length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -770,7 +839,11 @@ describe("a hub's parties", () => {
       return Promise.reject(new TypeError("fetch failed"));
     };
     const { token, platformId: id } = await server.createInvite();
-    const post = new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "POST", headers: auth(token), body: JSON.stringify(credentialsOf(hub)) });
+    const post = new Request("https://emsp.test/ocpi/2.2.1/credentials", {
+      method: "POST",
+      headers: authorized(token),
+      body: JSON.stringify(credentialsOf(hub)),
+    });
     assert.deepEqual(await statusesOf(server.fetch(post)), [200, 1000]);
     const said = () => written.warn.filter((w) => w.includes("a hub's parties could not be read")).length;
     for (let i = 0; i < 200 && said() === 0; i++) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -884,7 +957,7 @@ describe("a hub's parties", () => {
     network((req) => {
       const url = new URL(req.url);
       to.push(`${req.method} ${url.pathname.split("/")[2]} ${req.headers.get("OCPI-to-party-id")} from ${req.headers.get("OCPI-from-party-id")}`);
-      return ok(url.pathname.endsWith("/locations") ? [] : url.pathname.includes("commands") ? { result: "ACCEPTED", timeout: 1 } : {});
+      return envelope(url.pathname.endsWith("/locations") ? [] : url.pathname.includes("commands") ? { result: "ACCEPTED", timeout: 1 } : {});
     });
     const at = (identifier: string, role: "SENDER" | "RECEIVER"): Endpoint => ({ identifier, role, url: `https://hub.test/ocpi/${identifier}` });
     const endpoints = [at("locations", "SENDER"), at("tokens", "RECEIVER"), at("commands", "RECEIVER")];
@@ -924,7 +997,7 @@ describe("a hub's parties", () => {
     const again = await server.acceptInvite(hubInvite);
     const push = new Request("https://emsp.test/ocpi/2.2.1/hubclientinfo/IN/ACM", {
       method: "PUT",
-      headers: auth(hub.ourToken),
+      headers: authorized(hub.ourToken),
       body: JSON.stringify(info("CPO", "IN", "ACM", "CONNECTED", "2026-10-02T10:00:00Z")),
     });
     assert.deepEqual(await statusesOf(server.fetch(push)), [200, 1000]);
@@ -939,7 +1012,7 @@ describe("what a hub pushes about its parties", () => {
     const res = await server.fetch(
       new Request(`https://emsp.test/ocpi/2.2.1/hubclientinfo/${path}`, {
         method,
-        headers: auth(token),
+        headers: authorized(token),
         body: body === undefined ? null : JSON.stringify(body),
       }),
     );
@@ -956,7 +1029,7 @@ describe("what a hub pushes about its parties", () => {
     assert.equal((await pushTo(server, "GET", "IN/VLT")).status, 404);
 
     const listed = async (server: Ocpi, token: string) => {
-      const res = await server.fetch(new Request("https://emsp.test/ocpi/2.2.1", { headers: auth(token) }));
+      const res = await server.fetch(new Request("https://emsp.test/ocpi/2.2.1", { headers: authorized(token) }));
       return ((await res.json()) as { data: { endpoints: Endpoint[] } }).data.endpoints.filter((e) => e.identifier === "hubclientinfo");
     };
     // Listed for every platform: which one is a hub is known only once it has read this and registered.
@@ -966,6 +1039,20 @@ describe("what a hub pushes about its parties", () => {
     assert.deepEqual(await listed(regular.server, "from-acme"), receiver);
     assert.equal((await pushTo(regular.server, "PUT", "IN/ACM", planned, "from-acme")).status, 404);
     assert.deepEqual(await rows(regular.registry, "acme"), ["IN-ACM CPO CONNECTED"]);
+  });
+
+  test("a party in two roles is read back in the one that changed last", async () => {
+    const registry = hubRegistry();
+    const { server } = serverAt("emsp.test", [emspEms], registry);
+    const asCpo = info("CPO", "IN", "ACM", "CONNECTED", "2026-10-02T10:00:00Z");
+    const asEmsp = info("EMSP", "IN", "ACM", "OFFLINE", "2026-10-03T10:00:00Z");
+    assert.equal((await pushTo(server, "PUT", "IN/ACM", asCpo)).status_code, 1000);
+    assert.equal((await pushTo(server, "PUT", "IN/ACM", asEmsp)).status_code, 1000);
+    assert.deepEqual(await rows(registry, "hub-x"), ["IN-ACM CPO CONNECTED", "IN-ACM EMSP OFFLINE", "NL-HBX HUB CONNECTED"]);
+    assert.deepEqual((await pushTo(server, "GET", "IN/ACM")).data, asEmsp);
+    // And the other way round, whatever order they were pushed in.
+    assert.equal((await pushTo(server, "PUT", "IN/ACM", { ...asCpo, last_updated: "2026-10-04T10:00:00Z" })).status_code, 1000);
+    assert.deepEqual((await pushTo(server, "GET", "IN/ACM")).data, { ...asCpo, last_updated: "2026-10-04T10:00:00Z" });
   });
 
   test("reaches a handler of yours too, after it is kept", async () => {
@@ -986,7 +1073,7 @@ describe("what a hub pushes about its parties", () => {
     assert.equal((await pushTo(server, "PUT", "IN/ACM", info("CPO", "IN", "ACM", "OFFLINE"))).status_code, 1000);
     assert.deepEqual(got, ["hub-x ACM OFFLINE", "IN-ACM CPO OFFLINE", "NL-HBX HUB CONNECTED"]);
     // Yours takes the place of the one ocpikit serves: the version details list it once.
-    const details = await server.fetch(new Request("https://emsp.test/ocpi/2.2.1", { headers: auth("from-hub-x") }));
+    const details = await server.fetch(new Request("https://emsp.test/ocpi/2.2.1", { headers: authorized("from-hub-x") }));
     const { endpoints } = ((await details.json()) as { data: { endpoints: Endpoint[] } }).data;
     assert.equal(endpoints.filter((e) => e.identifier === "hubclientinfo").length, 1);
   });

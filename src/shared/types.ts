@@ -197,9 +197,11 @@ type Found<T> = T | null | undefined | Promise<T | null | undefined>;
 
 /**
  * The platform registry: where platforms and their parties live, in your
- * database. Two tables do: platforms, by id, and parties, by the platform's id,
- * country_code, party_id and role together. Nothing is ever deleted: a platform
- * or a party that is gone is saved as SUSPENDED.
+ * database. You write these six methods, and ocpikit calls them when it
+ * registers a partner, checks a token or routes a call. Two tables do:
+ * platforms, by id, and parties, by the platform's id, country_code, party_id
+ * and role together. Nothing is ever deleted: a platform or a party that is
+ * gone is saved as SUSPENDED.
  */
 export interface PlatformRegistry {
   getPlatformById(id: string): Found<Platform>;

@@ -214,7 +214,7 @@ describe("an object changed in part", () => {
     assert.equal(String(patched.kwh), "2.5");
   });
 
-  test("only an object OCPI has a PATCH for can be patched: the compiler refuses the others", () => {
+  test("types: only an object OCPI has a PATCH for can be patched: the compiler refuses the others", () => {
     // @ts-expect-error a CDR is never patched
     void (() => v221.patch("CDR", {}, {}));
   });
@@ -291,7 +291,7 @@ describe("ClientResult", () => {
   type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
   const assertType = <T extends true>(): T | undefined => undefined;
 
-  test("data and page are there only once the outcome says the answer was read", () => {
+  test("types: data and page are there only once the outcome says the answer was read", () => {
     // Never called: the compiler checks these.
     const read = (list: ClientResult<v221.Location[], ListPage<v221.Location>>, one: ClientResult<v221.Location>) => {
       // @ts-expect-error page is undefined until the outcome is valid or invalid
@@ -321,7 +321,7 @@ describe("ClientResult", () => {
     void read;
   });
 
-  test("a push has no data, and postCdr the URL the CDR is kept at", () => {
+  test("types: a push has no data, and postCdr the URL the CDR is kept at", () => {
     type Calls = v221.Calls;
     assertType<Equal<Awaited<ReturnType<Calls["tokens"]["putToken"]>>, ClientResult<undefined>>>();
     assertType<Equal<Awaited<ReturnType<Calls["cdrs"]["postCdr"]>>, ClientResult<UrlString | undefined>>>();

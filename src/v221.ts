@@ -49,7 +49,7 @@ export interface CDRsReceiver {
   /** Create a new CDR. */
   postCdr: Handle<None, m.CDR, void>;
   /** Retrieve an existing CDR. Asked for at your CDRs URL with its id, or with its owner before its id: country_code and party_id are set then. */
-  getCdr: Handle<{ cdr_id: string; country_code?: string; party_id?: string }, never, m.CDR>;
+  getCdr: Handle<{ cdr_id: string; country_code?: CiString; party_id?: CiString }, never, m.CDR>;
 }
 
 // ChargingProfiles

@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { describe, test } from "node:test";
 import { toNodeHandler } from "../src/adapter.ts";
 import type { Party } from "../src/index.ts";
-import { connected, ocpi, standIns, written } from "./stand-ins.ts";
+import { auth, connected, ocpi, standIns, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -41,7 +41,7 @@ describe("toNodeHandler", () => {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/ocpi/2.2.1/tariffs/IN/CPO/T1`, {
         method: "PUT",
-        headers: { Authorization: `Token ${Buffer.from("from-cpo").toString("base64")}` },
+        headers: { Authorization: auth("from-cpo") },
         body: '{"country_code":"IN","party_id":"CPO","id":"T1","currency":"INR","elements":[{"price_components":[{"type":"ENERGY","price":18.000,"step_size":1}]}],"last_updated":"2026-10-26T10:00:00Z"}',
       });
       assert.equal(res.status, 200);
@@ -59,7 +59,7 @@ describe("toNodeHandler", () => {
     // node:http sends any method and any request target, which fetch does not.
     const send = (method: string, path: string) =>
       new Promise<string>((resolve, reject) => {
-        const headers = { Authorization: `Token ${Buffer.from("from-cpo").toString("base64")}` };
+        const headers = { Authorization: auth("from-cpo") };
         const req = request({ host: "127.0.0.1", port, method, path, headers }, (res) => {
           let body = "";
           res.on("data", (chunk) => {
@@ -92,7 +92,7 @@ describe("toNodeHandler", () => {
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });
     const send = (method: string, path: string, token: string, body = "") =>
       new Promise<number | undefined>((resolve, reject) => {
-        const headers = { Authorization: `Token ${Buffer.from(token).toString("base64")}`, "Content-Length": body.length };
+        const headers = { Authorization: auth(token), "Content-Length": body.length };
         const req = request({ host: "127.0.0.1", port, method, path, headers, agent, timeout: 3000 }, (res) => {
           res.resume().on("end", () => resolve(res.statusCode));
         });
@@ -119,7 +119,7 @@ describe("toNodeHandler", () => {
     await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
     const session = connect(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
     try {
-      const stream = session.request({ ":path": "/ocpi/versions", authorization: `Token ${Buffer.from("from-cpo").toString("base64")}` });
+      const stream = session.request({ ":path": "/ocpi/versions", authorization: auth("from-cpo") });
       let body = "";
       for await (const chunk of stream.setEncoding("utf8")) body += chunk;
       assert.equal((JSON.parse(body) as { status_code: number }).status_code, 1000);

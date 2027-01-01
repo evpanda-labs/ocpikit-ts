@@ -70,6 +70,20 @@ describe("the settings a client and a server both have", () => {
     }
   });
 
+  test("the settings a client and a server run with cannot be changed once they are made, retry's neither", () => {
+    for (const config of [client.config, server.config]) {
+      // The types say readonly: only a cast gets this far.
+      const writable = config as { timeoutMs: number; retry: { attempts: number } };
+      assert.throws(() => {
+        writable.timeoutMs = 1;
+      }, TypeError);
+      assert.throws(() => {
+        writable.retry.attempts = 100;
+      }, TypeError);
+      assert.deepEqual([config.timeoutMs, config.retry.attempts], [defaults.timeoutMs, defaults.retry.attempts]);
+    }
+  });
+
   test("an unknown key is refused, naming it, so a typo cannot pass silently", () => {
     refused({ timeoutMS: 5 }, /config: unknown setting timeoutMS \(known: ocpiVersion, identities, registry, /);
     refused({ retry: { attempt: 1 } }, /config\.retry: unknown setting attempt \(known: attempts, delayMs\)/);
@@ -169,6 +183,11 @@ describe("a server's own settings", () => {
 
   test("a handler that is not under its side is refused, and told where it goes", () => {
     refusedServer({ handlers: { cdrs: { postCdr: () => undefined } } }, /^handlers\.cdrs takes \{ sender, receiver \}, and postCdr is neither$/);
+  });
+
+  test("a handler of a module the version does not have is refused, naming both, and so is one of a module ocpikit serves itself", () => {
+    refusedServer({ handlers: { bookings: { receiver: {} } } }, /^handlers: OCPI 2\.2\.1 has no module bookings$/);
+    refusedServer({ handlers: { credentials: { sender: {} } } }, /^handlers: credentials is built in, and takes no handler$/);
   });
 
   test("values a server could not run with are refused", () => {

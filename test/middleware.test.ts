@@ -21,7 +21,7 @@ import type {
 } from "../src/index.ts";
 import { CiString, DateTime, Decimal, memoryPlatformRegistry, OcpiError, PlatformError } from "../src/index.ts";
 import type { Setup } from "./stand-ins.ts";
-import { auth, connected, hasCode, network, ocpi, outcomeOf, readOf, standIns, statusesOf, unused, written } from "./stand-ins.ts";
+import { auth, connected, envelope, hasCode, location, network, ocpi, outcomeOf, readOf, standIns, statusesOf, unused, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -34,18 +34,6 @@ const endpoints: Endpoint[] = [
 ];
 const last_updated = DateTime.of("2026-10-26T10:00:00Z");
 
-const location = (id: string, party = "CPO"): v221.Location => ({
-  country_code: "IN",
-  party_id: CiString.of(party),
-  id: CiString.of(id),
-  publish: true,
-  address: "Main Road 1",
-  city: "Pune",
-  country: "IND",
-  coordinates: { latitude: "18.520430", longitude: "73.856743" },
-  time_zone: "Asia/Kolkata",
-  last_updated,
-});
 const tariff: v221.Tariff = {
   country_code: "IN",
   party_id: CiString.of("CPO"),
@@ -71,10 +59,6 @@ const cpo = (more: Partial<Setup<"2.2.1">> = {}, getLocation: GetLocation = (req
 /** A request the eMSP sends: a GET of one location, unless it is said to be another. */
 const request = (path = "locations/LOC1", init: RequestInit = {}) =>
   new Request(`https://cpo.test/ocpi/2.2.1/${path}`, { ...init, headers: { Authorization: auth("from-emsp"), ...(init.headers as Record<string, string>) } });
-
-/** An answer of a platform. */
-const envelope = (data?: unknown, status_code = 1000, status = 200) =>
-  Response.json({ status_code, ...(status_code === 1000 ? {} : { status_message: "Not today" }), data, timestamp: last_updated }, { status });
 
 /** Middleware that looks at each request or call, and lets it go on. */
 const noting =
@@ -384,7 +368,7 @@ describe("client middleware", () => {
   });
 
   test("next() resolves with a refusal too, and the call then returns it", async () => {
-    network(() => envelope(undefined, 2001, 200));
+    network(() => envelope(undefined, { status_code: 2001, status_message: "Not today" }));
     const seen: unknown[] = [];
     const noted: ClientMiddleware = async (_call, next) => {
       const answer = await next();
@@ -540,7 +524,7 @@ describe("client middleware", () => {
   });
 
   test("one that awaits next() late, or never, does not leave a failed call as a rejection nobody handled", async () => {
-    network(() => envelope(undefined, 2000, 500));
+    network(() => envelope(undefined, { status: 500, status_code: 2000, status_message: "Not today" }));
     const unhandled: unknown[] = [];
     const note = (err: unknown) => void unhandled.push(err);
     process.on("unhandledRejection", note);
@@ -593,36 +577,42 @@ describe("the two lists", () => {
   });
 
   test("a handshake: the platform's requests run the server's list, and the calls you make are logged and run none", async () => {
-    const ran: string[] = [];
-    const lines: string[] = [];
-    const make = (name: string, identity: Party) =>
-      ocpi({
-        baseUrl: `https://${name}.test/ocpi`,
-        ocpiVersion: "2.2.1",
-        identities: [identity],
-        registry: memoryPlatformRegistry(),
-        logging: (line) => void lines.push(`${name} ${line.direction} ${line.method} ${line.url} ${line.httpStatus}`),
-        requests: [noting((req) => void ran.push(`${name} ${req.operation}`))],
-        calls: [noting((call) => void ran.push(`${name} calls ${call.operation}`))],
-      });
-    const a = make("a", cpoUs);
-    const b = make("b", { country_code: "NL", party_id: "EMS", role: "EMSP", business_details });
-    network((req) => (new URL(req.url).host === "a.test" ? a : b).fetch(req));
-    await b.acceptInvite(await a.createInvite());
-    assert.deepEqual(ran, ["a getVersions", "a getVersionDetails", "a postCredentials", "b getVersions", "b getVersionDetails"]);
-    // Each of the five requests has two lines: the one who sent it, and the one who answered.
-    assert.deepEqual(lines, [
-      "a incoming GET /ocpi/versions 200",
-      "b outgoing GET https://a.test/ocpi/versions 200",
-      "a incoming GET /ocpi/2.2.1 200",
-      "b outgoing GET https://a.test/ocpi/2.2.1 200",
-      "b incoming GET /ocpi/versions 200",
-      "a outgoing GET https://b.test/ocpi/versions 200",
-      "b incoming GET /ocpi/2.2.1 200",
-      "a outgoing GET https://b.test/ocpi/2.2.1 200",
-      "a incoming POST /ocpi/2.2.1/credentials 200",
-      "b outgoing POST https://a.test/ocpi/2.2.1/credentials 200",
-    ]);
+    for (const version of ["2.2.1", "2.3.0"] as const) {
+      const ran: string[] = [];
+      const lines: string[] = [];
+      const make = (name: string, identity: Party) =>
+        ocpi({
+          baseUrl: `https://${name}.test/ocpi`,
+          ocpiVersion: version,
+          identities: [identity],
+          registry: memoryPlatformRegistry(),
+          logging: (line) => void lines.push(`${name} ${line.direction} ${line.method} ${line.url} ${line.httpStatus}`),
+          requests: [noting((req) => void ran.push(`${name} ${req.operation}`))],
+          calls: [noting((call) => void ran.push(`${name} calls ${call.operation}`))],
+        });
+      const a = make("a", cpoUs);
+      const b = make("b", { country_code: "NL", party_id: "EMS", role: "EMSP", business_details });
+      network((req) => (new URL(req.url).host === "a.test" ? a : b).fetch(req));
+      await b.acceptInvite(await a.createInvite());
+      assert.deepEqual(ran, ["a getVersions", "a getVersionDetails", "a postCredentials", "b getVersions", "b getVersionDetails"], version);
+      // Each of the five requests has two lines: the one who sent it, and the one who answered.
+      assert.deepEqual(
+        lines,
+        [
+          "a incoming GET /ocpi/versions 200",
+          "b outgoing GET https://a.test/ocpi/versions 200",
+          `a incoming GET /ocpi/${version} 200`,
+          `b outgoing GET https://a.test/ocpi/${version} 200`,
+          "b incoming GET /ocpi/versions 200",
+          "a outgoing GET https://b.test/ocpi/versions 200",
+          `b incoming GET /ocpi/${version} 200`,
+          `a outgoing GET https://b.test/ocpi/${version} 200`,
+          `a incoming POST /ocpi/${version}/credentials 200`,
+          `b outgoing POST https://a.test/ocpi/${version}/credentials 200`,
+        ],
+        version,
+      );
+    }
   });
 });
 
@@ -863,7 +853,7 @@ describe("whose objects an answer holds", () => {
     for (const path of ["locations", "locations/LOC1"]) {
       written.error.length = 0;
       assert.deepEqual(await statusesOf(answering(location("LOC1")).fetch(request(path))), [200, 1000], path);
-      const server = answering(location("LOC9", "ACM"));
+      const server = answering(location("LOC9", { party_id: CiString.of("ACM") }));
       const errors: string[] = [];
       server.on("handler.failed", (e) => void errors.push(e.error));
       const res = await server.fetch(request(path));

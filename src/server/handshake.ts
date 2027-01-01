@@ -5,6 +5,7 @@
 // announce it; the platform's parties are kept from its credentials, and a
 // hub's from its Hub Client Info as well.
 import { randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 import type { Target } from "../client/calls.ts";
 import { checkUrl, listPage, peerOf, send, withoutQuery } from "../client/calls.ts";
 import { DateTime, isRecord } from "../core/types.ts";
@@ -38,15 +39,17 @@ import {
   endpointOf,
   errorText,
   hideTokens,
+  inList,
+  issuesByItem,
   logWarning,
   onSide,
   partyText,
   readEnvelope,
   refusedBy,
   registered,
-  sleep,
   succeeded,
   tokenHider,
+  valueHidden,
   versionsUrl,
   withoutTokens,
 } from "../shared/protocol.ts";
@@ -145,15 +148,19 @@ async function sendCredentials(ctx: ServerContext, method: "POST" | "PUT", given
   const platform = method === "POST" ? given : await ctx.registry.getPlatformById(given.id);
   const remoteToken = platform?.outgoingToken;
   if (!platform || !remoteToken || (method === "PUT" && !registered(platform))) throw ended();
-  checkUrl(ctx, credentialsUrl, remoteToken);
+  await checkUrl(ctx, credentialsUrl, remoteToken);
   const incomingToken = randomUUID();
   await ctx.registry.savePlatform({ ...platform, incomingToken, last_updated: DateTime.now() });
   let theirToken: string | undefined;
   try {
     const { data, from } = await request(ctx, platform, method, credentialsUrl, remoteToken, credentialsObject(ctx, ours, incomingToken));
     const answer = data as CredentialsObject;
-    const issues = validatorFor(version).validate("Credentials", answer);
-    if (isRecord(answer) && !issues.some((i) => i.path === "token")) theirToken = answer.token;
+    const found = validatorFor(version).validate("Credentials", answer);
+    if (isRecord(answer) && !found.some((i) => i.path === "token")) theirToken = answer.token;
+    // A value can repeat a token: the one we called with, the one we just gave, or theirs.
+    const tokens = [remoteToken, incomingToken, theirToken];
+    const hide = tokenHider(...tokens);
+    const issues = found.map((issue) => valueHidden(issue, hide, tokens));
     if (issues.length > 0) throw invalidAnswer(from, "Credentials", issues);
     // Checked and saved after a registration with ours that announces the same party, or before it.
     const done = await oneAtATime(platform.identity, async () => {
@@ -171,7 +178,7 @@ async function sendCredentials(ctx: ServerContext, method: "POST" | "PUT", given
     if (method === "POST" && theirToken !== undefined) {
       // The platform has us registered, and we cannot have it: tell it so, or it could not invite us again.
       await request(ctx, { id: platform.id, incomingToken }, "DELETE", credentialsUrl, theirToken).catch((failure: unknown) =>
-        logWarning("a platform we could not register still has us registered", { platformId: platform.id, error: errorText(failure) }),
+        logWarning("a platform that could not be registered still has your party registered", { platformId: platform.id, error: errorText(failure) }),
       );
     }
     if ((await ctx.registry.getPlatformById(platform.id))?.incomingToken === incomingToken) {
@@ -293,14 +300,22 @@ export async function syncParties(ctx: ServerContext, id: string): Promise<Party
     // Each entry was validated as it was read. None is refused for its owner: Hub Client Info is the hub's own.
     const { items, issues: found, page } = await listPage(ctx, peer, list, { next });
     const sent = items as ClientInfo[];
+    const byItem = issuesByItem(found);
     const infos = sent.filter((item, i) => {
-      const issues = found.filter((issue) => issue.item === i);
+      const issues = byItem.get(i) ?? [];
       // An entry whose party cannot be told: the list says less than it holds.
       if (issues.some((issue) => !["status", "last_updated"].includes(issue.path))) whole = false;
       else listed.add(keyOf(item));
-      if (issues.length > 0) logWarning("a party in a hub's list was left out: it has issues", { platformId: id, issues: issuesText(issues) });
       return issues.length === 0;
     });
+    // One warning for the page, with the first few: a page can hold thousands.
+    if (infos.length < sent.length) {
+      const left = sent.length - infos.length;
+      logWarning(left === 1 ? "1 of a hub's parties was left out: it has issues" : `${left} of a hub's parties were left out: they have issues`, {
+        platformId: id,
+        issues: issuesText(found.slice(0, 10).flatMap((issue) => inList(issue.item ?? 0, [issue]))),
+      });
+    }
     await oneAtATime(platform.identity, () => keepClientInfos(ctx, platform, infos, pushed));
     for (const info of infos) known.set(keyOf(info), info.last_updated);
     read += sent.length;
@@ -334,7 +349,8 @@ function syncAfterAnswer(ctx: ServerContext, id: string): void {
   const { attempts, delayMs } = ctx.config.retry;
   void (async () => {
     for (let attempt = 1; ; attempt++) {
-      await sleep(delayMs);
+      // Not a reason for the process to stay: a server that is stopped does not wait for it.
+      await wait(delayMs, undefined, { ref: false });
       try {
         await syncParties(ctx, id);
         return;
@@ -377,7 +393,7 @@ export async function acceptCredentials(ctx: ServerContext, operation: string, p
     const detail = errorText(err);
     logWarning("a platform's credentials could not be used", { platformId: platform.id, error: detail });
     emit(ctx, { type: "handshake.failed", ...about, error: detail });
-    if (err instanceof OcpiError && err.ocpiStatus === 3002) throw new OcpiError(3002, `No common version; this server speaks ${version}`);
+    if (err instanceof OcpiError && err.ocpiStatus === 3002) throw new OcpiError(3002, `No common version: this server speaks ${version}`);
     if (err instanceof OcpiError) throw err;
     throw new OcpiError(3001, "Unable to use the client's API: its versions or version details could not be read");
   }
@@ -412,7 +428,9 @@ async function discover(ctx: ServerContext, platform: Platform, versionsUrl: str
   const offered = new Map(list.flatMap((v: unknown) => (isRecord(v) && typeof v.url === "string" ? [[String(v.version), v.url]] : [])));
   const url = offered.get(ctx.config.ocpiVersion);
   if (url === undefined) {
-    throw new OcpiError(3002, `No common version: this server speaks ${ctx.config.ocpiVersion}, they offer ${[...offered.keys()].join(", ") || "none"}`);
+    // What they offer is their text, and can repeat a token: hidden, and no more than a few.
+    const offers = [...offered.keys()].slice(0, 10).map((v) => hideTokens(v, token, platform.incomingToken).slice(0, 40));
+    throw new OcpiError(3002, `No common version: this server speaks ${ctx.config.ocpiVersion}, they offer ${offers.join(", ") || "none"}`);
   }
   if (!URL.canParse(url)) throw wrongAnswer(from, `the versions answer has no full URL for ${ctx.config.ocpiVersion}`);
   const { data: details, from: answered } = await request(ctx, platform, "GET", url, token, undefined, signal);
@@ -444,7 +462,7 @@ async function request(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<{ data: unknown; from: Answered }> {
-  checkUrl(ctx, url, token, incomingToken);
+  await checkUrl(ctx, url, token, incomingToken);
   const hide = tokenHider(token, incomingToken, isRecord(body) ? String(body.token) : undefined);
   const requestId = randomUUID();
   const correlationId = correlationOf();

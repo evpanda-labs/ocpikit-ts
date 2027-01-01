@@ -5,7 +5,10 @@
 // validating bodies.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { inspect } from "node:util";
+import { type LookupAddress, lookup } from "node:dns";
+// The module itself, so that tests can stand in for its lookup as they do for fetch.
+import dns from "node:dns/promises";
+import { Agent } from "undici";
 import { CiString, DateTime, isRecord, parse, plain } from "../core/types.ts";
 import type { Issue, Validator } from "../core/validator.ts";
 import type { BodyRule, OperationRule, Side } from "../core/versions.ts";
@@ -75,6 +78,34 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Runs fn for each item, at most limit at a time, and returns the results in
+ * the items' order. For a list whose length a platform decides: all at once
+ * would ask the registry for thousands of things in the same moment.
+ */
+export async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  // The workers share one iterator, so each item is taken once.
+  const queue = items.entries();
+  const work = async (): Promise<void> => {
+    for (const [i, item] of queue) results[i] = await fn(item);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, work));
+  return results;
+}
+
+/** A list's issues by the index of their object, read once: a page can hold thousands of each. */
+export function issuesByItem(issues: readonly Issue[]): Map<number, Issue[]> {
+  const by = new Map<number, Issue[]>();
+  for (const issue of issues) {
+    if (issue.item === undefined) continue;
+    const of = by.get(issue.item);
+    if (of) of.push(issue);
+    else by.set(issue.item, [issue]);
+  }
+  return by;
+}
+
 /** A warning: something is off, and ocpikit carried on. */
 export function logWarning(message: string, ...fields: [Record<string, unknown>?]): void {
   console.warn(`ocpikit: ${message}`, ...fields);
@@ -108,27 +139,27 @@ export interface Served {
   hubOnly?: boolean;
 }
 
-/** The settings a server and a client both have, with every default applied. */
+/** The settings a server and a client both have, with every default applied. They are fixed once the server or client is made: config shows them and cannot change them. */
 export interface SharedSettings {
-  ocpiVersion: VersionNumber;
-  timeoutMs: number;
-  retry: { attempts: number; delayMs: number };
-  maxBodyBytes: number;
-  httpsOnly: boolean;
+  readonly ocpiVersion: VersionNumber;
+  readonly timeoutMs: number;
+  readonly retry: { readonly attempts: number; readonly delayMs: number };
+  readonly maxBodyBytes: number;
+  readonly httpsOnly: boolean;
 }
 
 /** A client's settings, with every default applied. */
 export interface ClientSettings extends SharedSettings {
-  blockInvalidRequests: boolean;
+  readonly blockInvalidRequests: boolean;
 }
 
 /** A server's settings, with every default applied. */
 export interface ServerSettings extends SharedSettings {
   /** Without the slashes at its end. */
-  baseUrl: string;
-  blockInvalidRequests: boolean;
-  blockInvalidResponses: boolean;
-  maxPageSize: number;
+  readonly baseUrl: string;
+  readonly blockInvalidRequests: boolean;
+  readonly blockInvalidResponses: boolean;
+  readonly maxPageSize: number;
 }
 
 /** What every call is made with: a client's, and those a server makes itself. */
@@ -469,6 +500,27 @@ export function tokenHider(...tokens: (string | undefined)[]): (text: string) =>
 }
 
 /**
+ * An issue with the tokens hidden in its value. A value that was cut can end
+ * in the start of a token, which hide cannot see: that start is hidden too.
+ */
+export function valueHidden(issue: Issue, hide: (text: string) => string, tokens: (string | undefined)[]): Issue {
+  if (typeof issue.value !== "string") return issue;
+  let value = hide(issue.value);
+  if (value.endsWith("…")) {
+    const kept = value.slice(0, -1);
+    for (const token of tokens) {
+      for (let n = Math.min((token ?? "").length - 1, kept.length); n >= 4; n--) {
+        if (kept.endsWith((token ?? "").slice(0, n))) {
+          value = `${kept.slice(0, -n)}${HIDDEN}…`;
+          break;
+        }
+      }
+    }
+  }
+  return value === issue.value ? issue : { ...issue, value };
+}
+
+/**
  * JSON that was read, with every text in it hidden as hide does. It is read
  * first, because JSON can write any character of a token as an escape. The
  * very same value comes back when there was nothing to hide.
@@ -488,13 +540,19 @@ export function hideIn(value: unknown, hide: (text: string) => string): unknown 
 /**
  * What was thrown, without these tokens. An error that holds one, in its
  * message, a field or its cause, is replaced by one that says the same with
- * the token hidden: its name, message, stack and the fields that are text or
- * numbers. Any other is thrown as it is.
+ * the token hidden: its name, message, stack, the fields that are text or
+ * numbers, and its cause, hidden the same way. Any other is thrown as it is.
  */
 export function withoutTokensIn(err: unknown, tokens: (string | undefined)[]): unknown {
-  const hide = (text: string): string => hideTokens(text, ...tokens);
-  const shown = inspect(err, { depth: 6 });
-  if (hide(shown) === shown) return err;
+  return withoutHidden(err, tokenHider(...tokens));
+}
+
+/** How many values of an error are looked at for a token. One with more is replaced as if it held one. */
+const LOOKED_AT = 10_000;
+
+/** withoutTokensIn, with the hiding function of the tokens. */
+export function withoutHidden(err: unknown, hide: (text: string) => string): unknown {
+  if (!holds(err, hide)) return err;
   const clean = new Error(hide(errorText(err)));
   if (typeof err !== "object" || err === null) return clean;
   for (const [field, value] of Object.entries(err)) {
@@ -504,8 +562,34 @@ export function withoutTokensIn(err: unknown, tokens: (string | undefined)[]): u
   if (err instanceof Error) {
     clean.name = err.name;
     if (err.stack) clean.stack = hide(err.stack);
+    if (err.cause !== undefined) clean.cause = withoutHidden(err.cause, hide);
   }
   return clean;
+}
+
+/**
+ * Whether something thrown holds a text that hide changes, anywhere in it: its
+ * fields, the items of its lists, its cause, however deep or long. What has
+ * more values than can be looked at counts as holding one.
+ */
+function holds(thrown: unknown, hide: (text: string) => string): boolean {
+  const seen = new Set<object>();
+  const waiting: unknown[] = [thrown];
+  for (let looked = 0; waiting.length > 0; looked++) {
+    if (looked >= LOOKED_AT) return true;
+    const value = waiting.pop();
+    if (typeof value === "string") {
+      if (hide(value) !== value) return true;
+      continue;
+    }
+    if (typeof value !== "object" || value === null || seen.has(value)) continue;
+    seen.add(value);
+    // An error's message, stack and cause are not enumerable, nor the errors of an AggregateError (one for each address of a host).
+    if (value instanceof Error) waiting.push(value.message, value.stack, value.cause);
+    if (value instanceof AggregateError) waiting.push(...value.errors);
+    for (const [name, field] of Object.entries(value)) waiting.push(name, field);
+  }
+  return false;
 }
 
 /**
@@ -591,16 +675,16 @@ export function inList(index: number, issues: readonly Issue[]): Issue[] {
   return issues.map((issue) => ({ ...issue, path: issue.path ? `[${index}].${issue.path}` : `[${index}]` }));
 }
 
-/** Fills a path template: /{location_id}/{evse_uid} with the given parameters. */
-export function fillPath(template: string, params: Readonly<Record<string, string>>): string {
+/** Fills a path template: /{location_id}/{evse_uid} with the given parameters. who is what an error names first: the operation. */
+export function fillPath(template: string, params: Readonly<Record<string, string>>, who: string): string {
   return template.replace(/\{([^}]+)\}/g, (_m, name: string) => {
     const v = params[name];
     if (v === undefined || v === "") {
-      throw new OcpikitError("missing_param", `missing path parameter ${name}`);
+      throw new OcpikitError("missing_param", `${who}: the path parameter ${name} is missing or empty`);
     }
     // A URL drops these two segments, encoded or not, so the request would reach another object.
     if (v === "." || v === "..") {
-      throw new OcpikitError("invalid_param", `the path parameter ${name} cannot be ${v}: a URL cannot carry it`);
+      throw new OcpikitError("invalid_param", `${who}: the path parameter ${name} cannot be ${v}: a URL cannot carry it`);
     }
     return encodeURIComponent(v);
   });
@@ -674,9 +758,9 @@ function tooMuchIn(text: string): string | undefined {
 
 /**
  * Why a URL is not safe to call, or undefined when it is: it must be https,
- * without a user name or password, and its host must not be localhost or a private, loopback, link-local or
- * reserved address. A host name that resolves to such an address is not
- * caught here; restrict outgoing traffic in the network for that.
+ * without a user name or password, and its host must not be localhost or a
+ * private, loopback, link-local or reserved address. What a host name
+ * resolves to is unsafeHost's to look up.
  */
 export function unsafeUrl(url: string): string | undefined {
   let u: URL;
@@ -691,6 +775,65 @@ export function unsafeUrl(url: string): string | undefined {
   const host = u.hostname.toLowerCase().replace(/\.$/, "");
   if (host === "localhost" || host.endsWith(".localhost")) return "its host is localhost";
   return reservedV6(host) || reservedV4(host) ? "its address is private or reserved" : undefined;
+}
+
+/** How long what a host name resolves to is kept, and for how many names at most. */
+const LOOKUP_MS = 60_000;
+const LOOKUPS_KEPT = 1000;
+const lookups = new Map<string, { unsafe: string | undefined; until: number }>();
+
+/**
+ * unsafeUrl, and for a host name, the addresses it resolves to: one of them
+ * private or reserved makes the URL unsafe. What a name resolves to is kept for
+ * a minute. This is the early check, with its own error; checkedDispatcher
+ * checks again in the lookup that the request connects with.
+ */
+export async function unsafeHost(url: string): Promise<string | undefined> {
+  const unsafe = unsafeUrl(url);
+  if (unsafe !== undefined) return unsafe;
+  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
+  if (host.startsWith("[") || /^[0-9]+(\.[0-9]+){3}$/.test(host)) return undefined;
+  const now = Date.now();
+  const kept = lookups.get(host);
+  if (kept && kept.until > now) return kept.unsafe;
+  // A name that cannot be looked up is left to fetch, which then says the platform could not be reached.
+  const addresses = await dns.lookup(host, { all: true, verbatim: true }).catch(() => []);
+  if (addresses.length === 0) return undefined;
+  const found = addresses.find(isReserved);
+  const verdict = found ? `its host name resolves to ${found.address}, a private or reserved address` : undefined;
+  if (lookups.size >= LOOKUPS_KEPT) lookups.clear();
+  lookups.set(host, { unsafe: verdict, until: now + LOOKUP_MS });
+  return verdict;
+}
+
+/**
+ * What fetch connects with when httpsOnly is on: a lookup that refuses a
+ * private or reserved address, in the same step as the connection, so that a
+ * host name cannot point somewhere else between a check and the request (DNS
+ * rebinding). The request then ends before anything is sent: fetch fails, with
+ * this reason as its cause. It has the type fetch takes: undici's own types and
+ * Node's copy of them (undici-types) describe one Dispatcher, but differ in
+ * detail, so neither is assignable to the other.
+ */
+export const checkedDispatcher = new Agent({
+  connect: {
+    lookup: (host, options, done) => {
+      lookup(host, { ...options, all: true, verbatim: true }, (err, addresses) => {
+        if (err) return done(err, []);
+        const found = addresses.find(isReserved);
+        if (found) return done(new Error(`${host} resolves to ${found.address}, a private or reserved address`), []);
+        if (options.all) return done(null, addresses);
+        const [first] = addresses;
+        if (first === undefined) return done(Object.assign(new Error(`${host} has no address`), { code: "ENOTFOUND" }), []);
+        done(null, first.address, first.family);
+      });
+    },
+  },
+}) as unknown as NonNullable<RequestInit["dispatcher"]>;
+
+/** An address that a lookup found that is not public. */
+function isReserved({ address, family }: LookupAddress): boolean {
+  return family === 6 ? reservedV6(`[${address.toLowerCase()}]`) : reservedV4(address);
 }
 
 /** An IPv6 address that is not public: those are 2000::/3, but for 2002::/16, which carries an IPv4 address of any kind. */

@@ -3,6 +3,7 @@
 // global console, so a test file replaces both. Each file is a process of its
 // own, so nothing else is touched.
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
 import { afterEach, beforeEach } from "node:test";
 import { inspect } from "node:util";
 import type {
@@ -18,8 +19,9 @@ import type {
   ServerMiddleware,
   OcpikitError as Thrown,
   VersionNumber,
+  v221,
 } from "../src/index.ts";
-import { createOcpiClient, createOcpiServer, memoryPlatformRegistry, OcpikitError } from "../src/index.ts";
+import { CiString, createOcpiClient, createOcpiServer, DateTime, memoryPlatformRegistry, OcpikitError } from "../src/index.ts";
 
 /** Whether an error is ocpikit's, with the code given: hasCode("invalid_object"). */
 export const hasCode =
@@ -54,18 +56,34 @@ export const written: Record<"info" | "warn" | "error", string[]> = { info: [], 
 const levels = ["info", "warn", "error"] as const;
 const realFetch = globalThis.fetch;
 
-/** Keeps the console quiet for a whole file, recording what is written to it, and gives the network back after each test. Call it once, at the top. */
+/** The addresses host names resolve to in the running test, as resolving set them. Any other name resolves to a public address. */
+const resolved = new Map<string, string>();
+
+/** Makes a host name resolve to this address, until the running test ends. */
+export function resolving(host: string, address: string): void {
+  resolved.set(host, address);
+}
+
+/** Keeps the console quiet for a whole file, recording what is written to it, stands in for the lookup of host names, and gives the network back after each test. Call it once, at the top. */
 export function standIns(): void {
   for (const level of levels) {
     console[level] = (line: unknown) => {
       written[level].push(String(line));
     };
   }
+  // No test looks a host name up: ocpikit's check of what a name resolves to gets the stand-in's answer.
+  Object.assign(dns, {
+    lookup: async (host: string) => {
+      const address = resolved.get(host) ?? "203.0.113.10";
+      return [{ address, family: address.includes(":") ? 6 : 4 }];
+    },
+  });
   beforeEach(() => {
     for (const level of levels) written[level].length = 0;
   });
   afterEach(() => {
     globalThis.fetch = realFetch;
+    resolved.clear();
   });
 }
 
@@ -73,6 +91,40 @@ export function standIns(): void {
 export function network(answer: (req: Request) => Response | Promise<Response>): void {
   globalThis.fetch = async (input, init) => answer(new Request(input, init));
 }
+
+/** What a platform answers with, beside the data: HTTP 200 and OCPI's 1000 unless said otherwise. */
+export interface Answer {
+  status?: number;
+  status_code?: number;
+  status_message?: string;
+  headers?: Headers | Record<string, string>;
+}
+
+/** A platform's answer: the data in OCPI's envelope, as JSON. An answer without data has none in its envelope. */
+export function envelope(data?: unknown, { status = 200, status_code = 1000, status_message, headers = {} }: Answer = {}): Response {
+  const body = {
+    ...(data === undefined ? {} : { data }),
+    status_code,
+    ...(status_message === undefined ? {} : { status_message }),
+    timestamp: "2026-10-26T10:00:00Z",
+  };
+  return Response.json(body, { status, headers });
+}
+
+/** The one Location of the tests: IN-CPO's, valid in 2.2.1, with this id and these fields changed. */
+export const location = (id: string, more: Partial<v221.Location> = {}): v221.Location => ({
+  country_code: "IN",
+  party_id: CiString.of("CPO"),
+  id: CiString.of(id),
+  publish: true,
+  address: "Main Road 1",
+  city: "Pune",
+  country: "IND",
+  coordinates: { latitude: "18.520430", longitude: "73.856743" },
+  time_zone: "Asia/Kolkata",
+  last_updated: DateTime.of("2026-10-26T10:00:00Z"),
+  ...more,
+});
 
 /** A token as OCPI's Authorization header carries it. */
 export const auth = (token: string): string => `Token ${Buffer.from(token).toString("base64")}`;

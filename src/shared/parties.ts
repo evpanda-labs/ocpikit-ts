@@ -10,9 +10,12 @@ import type { Side } from "../core/versions.ts";
 import { validatorFor } from "../core/versions.ts";
 import { emit } from "./events.ts";
 import type { Context } from "./protocol.ts";
-import { codesOf, endpointOf, logWarning, namedByCodes, onlyParty, onSide, partyText, sameParty, sideRoles, withoutTokens } from "./protocol.ts";
+import { codesOf, endpointOf, logWarning, mapLimited, namedByCodes, onlyParty, onSide, partyText, sameParty, sideRoles, withoutTokens } from "./protocol.ts";
 import type { Identities, Identity, Party, PartyKey, Platform, Role, VersionNumber } from "./types.ts";
 import { OcpiError, OcpikitError, ROLES } from "./types.ts";
+
+/** How many parties are looked up in the registry at a time. A platform decides how many it lists. */
+const AT_ONCE = 8;
 
 /** OCPI's Credentials object, as it is sent and received: it calls the parties roles. */
 export interface CredentialsObject {
@@ -241,7 +244,7 @@ export async function keepAnnounced(
     const fields = { platformId: platform.id, parties: all.filter((p) => ours.has(keyOf(p))).map(keyOf) };
     logWarning("a platform lists a party of ours as its own, which was left out", fields);
   }
-  const holders = await Promise.all(parties.map((p) => (isActive(kept.get(keyOf(p))) ? undefined : heldElsewhere(ctx, platform, p))));
+  const holders = await mapLimited(parties, AT_ONCE, async (p) => (isActive(kept.get(keyOf(p))) ? undefined : heldElsewhere(ctx, platform, p)));
   const taken = parties.flatMap((party, i): Taken[] => (holders[i] === undefined ? [] : [{ party, heldBy: holders[i] }]));
   const refused = leaveOut ? undefined : taken.find((t) => !behindHub(platform, t.party));
   if (refused) return refused;
@@ -320,27 +323,18 @@ export async function keepClientInfos(
 ): Promise<Taken[]> {
   const [ours, rows] = await Promise.all([ourKeys(ctx, platform), ctx.registry.listParties(platform.id)]);
   const kept = new Map(rows.map((row) => [keyOf(row), row]));
-  const taken: Taken[] = [];
-  const saved: Party[] = [];
-  await Promise.all(
-    infos.map(async (info) => {
-      const party = { ...codesOf(info), role: info.role };
-      const row = kept.get(keyOf(party));
-      if (ours.has(keyOf(party)) || (row && stale(row, info))) return;
-      const heldBy = isActive(row) ? undefined : await heldElsewhere(ctx, platform, party);
-      if (heldBy !== undefined) {
-        taken.push({ party, heldBy });
-        return;
-      }
-      const details = row?.business_details;
-      saved.push({
-        ...party,
-        status: info.status,
-        ...(details ? { business_details: details } : {}),
-        last_updated: info.last_updated,
-      });
-    }),
-  );
+  const outcomes = await mapLimited(infos, AT_ONCE, async (info): Promise<{ taken: Taken } | { saved: Party } | undefined> => {
+    const party = { ...codesOf(info), role: info.role };
+    const row = kept.get(keyOf(party));
+    if (ours.has(keyOf(party)) || (row && stale(row, info))) return undefined;
+    const heldBy = isActive(row) ? undefined : await heldElsewhere(ctx, platform, party);
+    if (heldBy !== undefined) return { taken: { party, heldBy } };
+    const details = row?.business_details;
+    return { saved: { ...party, status: info.status, ...(details ? { business_details: details } : {}), last_updated: info.last_updated } };
+  });
+  // In the list's order, whichever lookup ended first.
+  const taken = outcomes.flatMap((k) => (k && "taken" in k ? [k.taken] : []));
+  const saved = outcomes.flatMap((k) => (k && "saved" in k ? [k.saved] : []));
   if (saved.length > 0) await ctx.registry.saveParties(platform.id, saved);
   reportTaken(ctx, platform, taken);
   return taken;

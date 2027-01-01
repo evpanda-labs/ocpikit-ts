@@ -6,9 +6,9 @@ import { describe, test } from "node:test";
 import type { Check, Validators } from "../src/core/validator.ts";
 import { validatorFor, validatorWith } from "../src/core/versions.ts";
 import type { OcpiClientConfig, Party, v230 } from "../src/index.ts";
-import { Decimal, Issue, notImplemented, OcpiError, OcpikitError, v221 } from "../src/index.ts";
+import { CiString, DateTime, Decimal, Issue, notImplemented, OcpiError, OcpikitError, v221 } from "../src/index.ts";
 import type { Ocpi, Setup } from "./stand-ins.ts";
-import { connected, hasCode, network, ocpi, outcomeOf, readOf, standIns, statusesOf, written } from "./stand-ins.ts";
+import { connected, hasCode, location, network, ocpi, outcomeOf, readOf, standIns, statusesOf, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -24,19 +24,8 @@ const tariff = (more: object = {}) =>
     last_updated: at,
     ...more,
   }) as unknown as v221.Tariff;
-const location = (more: object = {}) => ({
-  country_code: "IN",
-  party_id: "ACM",
-  id: "L1",
-  publish: true,
-  address: "MG Road 1",
-  city: "Pune",
-  country: "IND",
-  coordinates: { latitude: "18.520430", longitude: "73.856743" },
-  time_zone: "Asia/Kolkata",
-  last_updated: at,
-  ...more,
-});
+/** IN-ACM's location L1, with these fields changed or added. */
+const acmeL1 = (more: object = {}) => location("L1", { party_id: CiString.of("ACM"), last_updated: DateTime.of(at), ...more });
 const evse = (uid: string, more: object = {}) => ({
   uid,
   status: "AVAILABLE",
@@ -103,7 +92,7 @@ describe("a check of your own", () => {
     const given = Issue.of("status", "is not one we sell");
     assert.deepEqual(given, { path: "status", rule: "", message: "is not one we sell" });
     const validator = validatorWith("2.2.1", { EVSE: { mine: () => given } });
-    assert.deepEqual(validator.validate("Location", location({ evses: [evse("E1")] })), [
+    assert.deepEqual(validator.validate("Location", acmeL1({ evses: [evse("E1")] })), [
       { path: "evses[0].status", rule: "mine", message: "is not one we sell" },
     ]);
     assert.equal(given.path, "status");
@@ -120,7 +109,7 @@ describe("a check of your own", () => {
       },
       Connector: { mine: () => Issue.of("", "is wrong") },
     };
-    assert.deepEqual(issuesOf(validators, "Location", location({ evses: [evse("E1"), evse("E2")] })), [
+    assert.deepEqual(issuesOf(validators, "Location", acmeL1({ evses: [evse("E1"), evse("E2")] })), [
       "evses[0].connectors[0] mine",
       "evses[1].connectors[0] mine",
       "evses[1].status mine",
@@ -136,11 +125,11 @@ describe("a check of your own", () => {
       return undefined;
     };
     const validators: v221.Validators = { Location: { mine: see("Location") }, EVSE: { mine: (e) => see(e.uid)() }, Connector: { mine: see("Connector") } };
-    issuesOf(validators, "Location", location({ evses: [evse("E1", { status: "nope" }), evse("E2")] }));
+    issuesOf(validators, "Location", acmeL1({ evses: [evse("E1", { status: "nope" }), evse("E2")] }));
     assert.deepEqual(seen, ["Connector", "E2", "Connector"]);
     // A field OCPI does not define is no issue, so it does not stop it.
     seen.length = 0;
-    issuesOf(validators, "Location", location({ extra: 1 }));
+    issuesOf(validators, "Location", acmeL1({ extra: 1 }));
     assert.deepEqual(seen, ["Location"]);
   });
 
@@ -162,7 +151,7 @@ describe("a check of your own", () => {
     const seen: number[] = [];
     const check = (l: unknown) => void seen.push((l as { directions: unknown[] }).directions.splice(0).length);
     const validator = validatorWith("2.2.1", { Location: { first: check, second: check } } as unknown as Validators);
-    validator.validate("Location", location({ directions: [{ language: "en", text: "left" }] }));
+    validator.validate("Location", acmeL1({ directions: [{ language: "en", text: "left" }] }));
     assert.deepEqual(seen, [1, 1]);
   });
 
@@ -186,7 +175,7 @@ describe("overriding a rule", () => {
     assert.deepEqual(issuesOf({ Tariff: { unknown_code: only } }, "Tariff", unknown), []);
     assert.deepEqual(issuesOf({ Tariff: { unknown_code: only } }, "Tariff", tariff({ currency: "EUR" })), ["currency unknown_code"]);
     // Other objects and other rules stay as they are.
-    assert.deepEqual(issuesOf({ Tariff: { unknown_code: false } }, "Location", location({ country: "XXX" })), ["country unknown_code"]);
+    assert.deepEqual(issuesOf({ Tariff: { unknown_code: false } }, "Location", acmeL1({ country: "XXX" })), ["country unknown_code"]);
     assert.deepEqual(issuesOf({ Tariff: { unknown_code: false } }, "Tariff", tariff({ currency: "XYZ", id: "x".repeat(37) })), ["id max_length"]);
   });
 
@@ -199,11 +188,11 @@ describe("overriding a rule", () => {
   });
 
   test("counts for the objects inside too", () => {
-    const broken = location({ country: "XXX", evses: [evse("E1", { status: "nope", connectors: [{ ...evse("E1").connectors[0], format: "nope" }] })] });
+    const broken = acmeL1({ country: "XXX", evses: [evse("E1", { status: "nope", connectors: [{ ...evse("E1").connectors[0], format: "nope" }] })] });
     assert.deepEqual(issuesOf({ Location: { enum: false } }, "Location", broken), ["country unknown_code"]);
     assert.deepEqual(issuesOf({ Connector: { enum: false } }, "Location", broken), ["country unknown_code", "evses[0].status enum"]);
     // A path that only starts like the object's is not inside it.
-    const eleven = location({ evses: Array.from({ length: 11 }, (_, i) => evse(`E${i}`, i === 10 ? { status: "nope" } : {})) });
+    const eleven = acmeL1({ evses: Array.from({ length: 11 }, (_, i) => evse(`E${i}`, i === 10 ? { status: "nope" } : {})) });
     assert.deepEqual(issuesOf({ Connector: { enum: false } }, "Location", eleven), ["evses[10].status enum"]);
   });
 
@@ -461,7 +450,7 @@ describe("an object with many issues", () => {
 
   test("is not looked into once it has 100, so a body of broken entries does not keep the server busy", () => {
     // Three fields are missing from each: the 34th EVSE is the one that passes 100.
-    const value = location({ evses: many(200_000, (i) => ({ uid: `E${i}` })) });
+    const value = acmeL1({ evses: many(200_000, (i) => ({ uid: `E${i}` })) });
     const found = validatorFor("2.2.1").validate("Location", value);
     assert.equal(found.length, 100);
     assert.equal(new Set(found.map((i) => i.path.split(".")[0])).size, 34);
@@ -477,12 +466,12 @@ describe("an object with many issues", () => {
 
   test("a rule turned off does not count, so the search goes on past what it would have found", () => {
     const evses = many(500, (i) => evse(`E${i}`, i === 499 ? { last_updated: undefined } : { status: "CLOSED" }));
-    assert.deepEqual(issuesOf({ EVSE: { enum: false } }, "Location", location({ evses })), ["evses[499].last_updated required"]);
+    assert.deepEqual(issuesOf({ EVSE: { enum: false } }, "Location", acmeL1({ evses })), ["evses[499].last_updated required"]);
   });
 
   test("your own checks stop at 100 as well, also one that finds many at once", () => {
     let calls = 0;
-    const value = location({ evses: many(500, (i) => evse(`E${i}`)) });
+    const value = acmeL1({ evses: many(500, (i) => evse(`E${i}`)) });
     const one = { EVSE: { ours: () => Issue.of("uid", `is refused, call ${++calls}`) } };
     assert.equal(validatorWith("2.2.1", one).validate("Location", value).length, 100);
     assert.equal(calls, 100);

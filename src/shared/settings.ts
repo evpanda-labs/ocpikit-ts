@@ -109,7 +109,8 @@ export function sharedContext<S extends SharedSettings>(
 ): Omit<Context, "config" | "middleware" | "beforeCall" | "afterCall"> & { config: S } {
   const { ocpiVersion } = settings;
   return {
-    config: settings,
+    // Frozen: a server's routes and a client's checks were made from them, so a change later would hold for only part of it.
+    config: Object.freeze({ ...settings, retry: Object.freeze({ ...settings.retry }) }),
     identities: identitiesFrom(ocpiVersion, identities),
     registry: quietRegistry(checkedRegistry(registry)),
     logging: checkedLogging(logging),

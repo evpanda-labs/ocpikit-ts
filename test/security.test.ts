@@ -1,26 +1,41 @@
 // The security fixes, each held by a test: who a platform may act for, what
 // it can make this server fetch, registry failures, and size limits.
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
 import { createServer } from "node:http";
 import { describe, test } from "node:test";
 import { inspect } from "node:util";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { TABLES } from "../src/core/versions.ts";
-import type { ClientMiddleware, Endpoint, OcpiEvent, OcpiResponse, Party, Platform, PlatformRegistry, Role, ServerMiddleware, v221 } from "../src/index.ts";
+import type {
+  ClientMiddleware,
+  Endpoint,
+  Issue,
+  OcpiEvent,
+  OcpiResponse,
+  Party,
+  Platform,
+  PlatformRegistry,
+  Role,
+  ServerMiddleware,
+  v221,
+} from "../src/index.ts";
 import { memoryPlatformRegistry, notImplemented, OcpiError, OcpikitError, PlatformError } from "../src/index.ts";
-import { tokenCandidates, unsafeUrl } from "../src/shared/protocol.ts";
+import { checkedDispatcher, tokenCandidates, unsafeUrl } from "../src/shared/protocol.ts";
 import type { Ocpi, Setup, TestRegistry } from "./stand-ins.ts";
 import {
   auth,
   connected,
   dataOf,
+  envelope,
   hasCode,
   network,
   ocpi,
   onEvery,
   outcomeOf,
   readOf,
+  resolving,
   standIns,
   statusesOf,
   testRegistry,
@@ -35,8 +50,6 @@ const emsp: Party = { country_code: "NL", party_id: "EMS", role: "EMSP", busines
 const cpo: Party = { country_code: "IN", party_id: "ACM", role: "CPO" };
 /** The CPO as its credentials name it. */
 const cpoRole = { ...cpo, business_details: bd };
-const envelope = (data: unknown, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify({ data, status_code: 1000, timestamp: "2026-10-26T00:00:00Z" }), { headers: { "Content-Type": "application/json", ...headers } });
 
 /** The platform p, registered with our eMSP, with these parties: it sends the token "in", and we send it "out". */
 const registered = (parties: Party[], more: Partial<Platform> = {}): TestRegistry =>
@@ -221,6 +234,11 @@ describe("who a platform may act for", () => {
     assert.deepEqual(await statusesOf(post(serving(), "DE", "VIC")), [200, 2001]);
     assert.deepEqual(await statusesOf(post(serving(), "in", "acm")), [200, 1000]);
     assert.deepEqual(await statusesOf(post(serving(true), "DE", "VIC")), [200, 1000]);
+    assert.deepEqual(posted, ["acm", "VIC"]);
+    // One that does not say whose it is is refused, and told so.
+    const unowned = await post(serving(), 5 as unknown as string, "ACM");
+    const { status_code, status_message } = (await unowned.json()) as { status_code: number; status_message: string };
+    assert.deepEqual([status_code, status_message], [2001, "The body does not say whose it is: country_code and party_id must be text"]);
     assert.deepEqual(posted, ["acm", "VIC"]);
   });
 
@@ -555,15 +573,18 @@ describe("credentials that go half right", () => {
 
   test("a platform whose versions cannot be read is told so while it still waits", async () => {
     // It never answers: only the call's signal ends it.
-    globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+    let tries = 0;
+    globalThis.fetch = (_url, init) => {
+      tries += 1;
+      return new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+    };
     const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emsp], registry: memoryPlatformRegistry(), timeoutMs: 200 });
     const { token } = await server.createInvite();
-    const began = performance.now();
     const body = JSON.stringify({ token: "t", url: "https://cpo.test/versions", roles: [cpoRole] });
     const res = await server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "POST", headers: { Authorization: auth(token) }, body }));
     assert.deepEqual(await statusesOf(res), [200, 3001]);
-    // Its three tries would have taken three times timeoutMs.
-    assert.ok(performance.now() - began < 400);
+    // Tried once, not three times: each try waits timeoutMs while the platform waits for its answer.
+    assert.equal(tries, 1);
   });
 
   test("a POST of credentials by a platform that is registered is answered 405, whatever its body holds", async () => {
@@ -752,6 +773,83 @@ describe("what a platform can make this server fetch", () => {
       (err: unknown) => err instanceof OcpikitError && err.code === "unsafe_url",
     );
   });
+
+  test("a host name is looked up: one that resolves to a private or reserved address is refused before anything is sent, and with httpsOnly off none is looked up", async () => {
+    const looked: string[] = [];
+    const lookup = dns.lookup;
+    Object.assign(dns, {
+      lookup: (host: string, options: object) => {
+        looked.push(host);
+        return (lookup as (host: string, options: object) => Promise<unknown>)(host, options);
+      },
+    });
+    try {
+      let fetched = 0;
+      network(() => {
+        fetched += 1;
+        return envelope({ id: "LOC1" });
+      });
+      const at = (url: string, config: Partial<Setup<"2.2.1">> = {}) =>
+        emspServer(registered([cpo], { endpoints: [{ identifier: "locations", role: "SENDER", url }] }), { blockInvalidResponses: false, ...config });
+      const refusedFor = (address: string) => (err: unknown) =>
+        err instanceof OcpikitError && err.code === "unsafe_url" && err.message.includes(`its host name resolves to ${address}, a private or reserved address`);
+      // A name of its own in each case: what a name resolves to is kept for a minute.
+      for (const [host, address] of [
+        ["ten.resolving.test", "10.0.0.5"],
+        ["unique-local.resolving.test", "fd00::1"],
+        ["mapped.resolving.test", "::ffff:127.0.0.1"],
+      ] as const) {
+        resolving(host, address);
+        await assert.rejects(at(`https://${host}/ocpi/locations`).party(cpo).locations.getLocation({ location_id: "LOC1" }), refusedFor(address));
+      }
+      resolving("invite.resolving.test", "192.168.1.20");
+      const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emsp], registry: memoryPlatformRegistry() });
+      await assert.rejects(server.acceptInvite({ versionsUrl: "https://invite.resolving.test/ocpi/versions", token: "x" }), refusedFor("192.168.1.20"));
+      assert.equal(fetched, 0);
+      assert.deepEqual(looked, ["ten.resolving.test", "unique-local.resolving.test", "mapped.resolving.test", "invite.resolving.test"]);
+      // A public address is called.
+      await readOf(at("https://public.resolving.test/ocpi/locations").party(cpo).locations.getLocation({ location_id: "LOC1" }));
+      assert.deepEqual([fetched, looked.at(-1)], [1, "public.resolving.test"]);
+      // With httpsOnly off, as in local development, nothing is looked up.
+      looked.length = 0;
+      resolving("local.resolving.test", "127.0.0.1");
+      await readOf(at("http://local.resolving.test/ocpi/locations", { httpsOnly: false }).party(cpo).locations.getLocation({ location_id: "LOC1" }));
+      assert.deepEqual([fetched, looked], [2, []]);
+    } finally {
+      Object.assign(dns, { lookup });
+    }
+  });
+
+  test("with httpsOnly every fetch connects through the dispatcher that checks each address it connects to; without it, fetch's own", async () => {
+    const dispatchers: unknown[] = [];
+    globalThis.fetch = async (input, init) => {
+      dispatchers.push(init && "dispatcher" in init ? init.dispatcher : "none");
+      const url = String(input);
+      if (url.endsWith("/versions")) return envelope([{ version: "2.2.1", url: url.replace("/versions", "/2.2.1") }]);
+      if (url.endsWith("/2.2.1"))
+        return envelope({ version: "2.2.1", endpoints: [{ identifier: "credentials", role: "SENDER", url: url.replace("/2.2.1", "/credentials") }] });
+      return envelope({ id: "LOC1" });
+    };
+    for (const [httpsOnly, expected] of [
+      [true, checkedDispatcher],
+      [false, "none"],
+    ] as const) {
+      dispatchers.length = 0;
+      const scheme = httpsOnly ? "https" : "http";
+      const server = emspServer(registered([cpo], { endpoints: [{ identifier: "locations", role: "SENDER", url: `${scheme}://cpo.test/ocpi/locations` }] }), {
+        httpsOnly,
+        blockInvalidResponses: false,
+      });
+      await readOf(server.party(cpo).locations.getLocation({ location_id: "LOC1" }));
+      // The handshake's calls too.
+      await server.acceptInvite({ versionsUrl: `${scheme}://cpo.test/ocpi/versions`, token: "x" }).catch(() => undefined);
+      assert.ok(dispatchers.length >= 3, `${dispatchers.length} calls`);
+      assert.ok(
+        dispatchers.every((d) => d === expected),
+        String(httpsOnly),
+      );
+    }
+  });
 });
 
 describe("registry failures", () => {
@@ -866,6 +964,20 @@ describe("size limits", () => {
     const large = await outcomeOf(server.party(cpo).locations.getLocation({ location_id: "LOC1" }), "unreadable");
     assert.deepEqual([large.httpStatus, large.ocpiStatus, large.headers.get("Content-Type")], [200, undefined, "application/json"]);
     assert.deepEqual(large.issues, [{ path: "", rule: "too_large", message: "the response is larger than 100 bytes" }]);
+    assert.equal(calls, 1);
+  });
+
+  test("an answer larger than maxBodyBytes in a handshake ends it, and is not asked for again", async () => {
+    let calls = 0;
+    const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emsp], maxBodyBytes: 100, registry: memoryPlatformRegistry() });
+    network(() => {
+      calls += 1;
+      return envelope([{ version: "2.2.1", url: `https://cpo.test/${"x".repeat(500)}` }]);
+    });
+    await assert.rejects(server.acceptInvite({ versionsUrl: "https://cpo.test/versions", token: "invite" }), {
+      name: "PlatformError",
+      message: "cpo.test answered HTTP 200: the response is larger than 100 bytes",
+    });
     assert.equal(calls, 1);
   });
 });
@@ -1091,8 +1203,8 @@ describe("tokens stay between ocpikit, the platform and the registry", () => {
         endpoints: [{ identifier: "locations", role: "SENDER", url: "https://cpo.test/ocpi/locations" }],
       });
       const server = emspServer(registry, { calls: [noted(seenByMiddleware)], afterCall: [hooked] });
-      const location = { id: "LOC1", name: `Depot ${secret}`, evses: [{ uid: "E1", physical_reference: `Token ${Buffer.from(secret).toString("base64")}` }] };
-      network(() => envelope(location, { "X-Echo": Buffer.from(secret).toString("base64"), "Set-Cookie": `t=${encodeURIComponent(secret)}` }));
+      const location = { id: "LOC1", name: `Depot ${secret}`, evses: [{ uid: "E1", physical_reference: auth(secret) }] };
+      network(() => envelope(location, { headers: { "X-Echo": Buffer.from(secret).toString("base64"), "Set-Cookie": `t=${encodeURIComponent(secret)}` } }));
       const forms = [secret, JSON.stringify(secret).slice(1, -1), Buffer.from(secret).toString("base64")];
       const got = await readOf(server.party(cpo).locations.getLocation({ location_id: "LOC1" }));
       assert.equal(got.data.name, location.name);
@@ -1202,7 +1314,7 @@ describe("tokens stay between ocpikit, the platform and the registry", () => {
         sent.push(req.url);
         if (req.url.startsWith(next)) return new Response("", { status: 503 });
         // At another host, which is a warning too.
-        return envelope([], { Link: `<${next.replace("cpo.test", "elsewhere.test")}>; rel="next"` });
+        return envelope([], { headers: { Link: `<${next.replace("cpo.test", "elsewhere.test")}>; rel="next"` } });
       });
       const { listLocations } = server.party(cpo).locations;
       const { page } = await readOf(listLocations());
@@ -1292,6 +1404,180 @@ describe("tokens stay between ocpikit, the platform and the registry", () => {
     for (const [header, tokens] of reads) assert.deepEqual(tokenCandidates(header), tokens, String(header));
   });
 
+  test("a platform that is down: what fetch threw is the cause of a handshake's error, without the token it was sent", async () => {
+    const sent: string[] = [];
+    globalThis.fetch = async (input, init) => {
+      const token = Buffer.from((new Request(input, init).headers.get("Authorization") ?? "").slice(6), "base64").toString();
+      sent.push(token);
+      throw new TypeError("fetch failed", { cause: new Error(`connect refused for ${token}`) });
+    };
+    const registry = registered([cpo], {
+      incomingToken: "INCOMING-TOKEN-OF-P",
+      outgoingToken: "OUTGOING-TOKEN-OF-P",
+      versionsUrl: "https://cpo.test/ocpi/versions",
+      endpoints: [{ identifier: "credentials", role: "SENDER", url: "https://cpo.test/ocpi/2.2.1/credentials" }],
+    });
+    const server = emspServer(registry, { retry: { attempts: 1 } });
+    const events: unknown[] = [];
+    server.on("*", (e) => void events.push(e));
+    for (const [name, run] of [
+      ["acceptInvite", () => server.acceptInvite({ versionsUrl: "https://cpo.test/ocpi/versions", token: "INVITE-TOKEN-OF-P" })],
+      ["updateCredentials", () => server.updateCredentials("p")],
+      ["unregister", () => server.unregister("p")],
+    ] as const) {
+      const thrown = await (run as () => Promise<unknown>)().then(
+        () => assert.fail(`${name} did not throw`),
+        (err: unknown) => err,
+      );
+      assert.ok(thrown instanceof PlatformError, name);
+      const cause = thrown.cause as Error;
+      assert.deepEqual([cause.name, cause.message, (cause.cause as Error).message], ["TypeError", "fetch failed", "connect refused for [token]"], name);
+      const shown = inspect(thrown, { depth: 12, showHidden: true });
+      for (const token of sent) assert.ok(!shown.includes(token), `${name}: ${shown}`);
+    }
+    assert.deepEqual(sent, ["INVITE-TOKEN-OF-P", "OUTGOING-TOKEN-OF-P", "OUTGOING-TOKEN-OF-P"]);
+    const said = inspect([events, written], { depth: 12 });
+    for (const token of sent) assert.ok(!said.includes(token), said);
+  });
+
+  test("a platform that writes the token we call it with into its versions list: no common version is said without it, of ten versions at most, each cut", async () => {
+    const secret = "THEIR-SECRET-TOKEN-C";
+    const others = ["9".repeat(60), ...Array.from({ length: 10 }, (_, i) => `v${i + 3}`)];
+    network((req) =>
+      req.url.endsWith("/versions")
+        ? envelope([secret, ...others].map((version) => ({ version, url: "https://cpo.test/ocpi/details" })))
+        : new Response("", { status: 404 }),
+    );
+    const offered = `they offer [token], ${"9".repeat(40)}, v3, v4, v5, v6, v7, v8, v9, v10`;
+    const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emsp], registry: memoryPlatformRegistry() });
+    const failed: string[] = [];
+    server.on("handshake.failed", (e) => void failed.push(e.error));
+    // It registers with our invite, and gives us the token to call it with.
+    const { token } = await server.createInvite();
+    const body = JSON.stringify({ token: secret, url: "https://cpo.test/ocpi/versions", roles: [cpoRole] });
+    const res = await server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "POST", headers: { Authorization: auth(token) }, body }));
+    assert.deepEqual(await statusesOf(res.clone()), [200, 3002]);
+    assert.equal(((await res.json()) as { status_message: string }).status_message, "No common version: this server speaks 2.2.1");
+    // We accept its invite, whose token we call it with.
+    await assert.rejects(server.acceptInvite({ versionsUrl: "https://cpo.test/ocpi/versions", token: secret }), {
+      message: `No common version: this server speaks 2.2.1, ${offered}`,
+    });
+    assert.deepEqual(failed, [`No common version: this server speaks 2.2.1, ${offered}`, `No common version: this server speaks 2.2.1, ${offered}`]);
+    assert.ok(!inspect(written, { depth: 6 }).includes(secret), inspect(written.warn));
+  });
+
+  test("a platform that repeats tokens in the credentials it answers with: the answer's issues hide them, as it registers and as it updates", async () => {
+    const base = "https://cpo.test/ocpi";
+    let broken = true;
+    const sent: string[] = [];
+    let theirs = "";
+    network(async (req) => {
+      if (req.url === `${base}/versions`) return envelope([{ version: "2.2.1", url: `${base}/2.2.1` }]);
+      if (req.url === `${base}/2.2.1`)
+        return envelope({ version: "2.2.1", endpoints: [{ identifier: "credentials", role: "SENDER", url: `${base}/2.2.1/credentials` }] });
+      if (req.method === "DELETE") return envelope();
+      const calledWith = Buffer.from((req.headers.get("Authorization") ?? "").slice(6), "base64").toString();
+      const ours = ((await req.json()) as { token: string }).token;
+      theirs = `THEIR-TOKEN-FOR-US-${sent.length}`;
+      sent.push(calledWith, ours, theirs);
+      // The token we called with where a party id goes, the one we just gave where the URL goes, and their own where a role goes.
+      const roles = [{ role: broken ? theirs : "CPO", country_code: "IN", party_id: broken ? calledWith : "ACM", business_details: bd }];
+      return envelope({ token: theirs, url: broken ? ours : `${base}/versions`, roles });
+    });
+    const registry = memoryPlatformRegistry();
+    const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emsp], registry });
+    const invite = { versionsUrl: `${base}/versions`, token: "INVITE-TOKEN-FOR-US" };
+    const refused = (err: unknown): boolean => {
+      assert.ok(err instanceof PlatformError);
+      assert.deepEqual(
+        err.issues.filter((i) => ["url", "roles[0].role", "roles[0].party_id"].includes(i.path)).map((i) => [i.path, i.value]),
+        [
+          ["url", "[token]"],
+          ["roles[0].party_id", "[token]"],
+          ["roles[0].role", "[token]"],
+        ].sort(([a], [b]) => String(a).localeCompare(String(b))),
+      );
+      const shown = inspect(err, { depth: 8 });
+      for (const token of sent) assert.ok(!shown.includes(token), shown);
+      return true;
+    };
+    await assert.rejects(server.acceptInvite(invite), refused);
+    assert.equal(sent[0], "INVITE-TOKEN-FOR-US");
+    broken = false;
+    const { id } = await server.acceptInvite(invite);
+    broken = true;
+    await assert.rejects(server.updateCredentials(id), refused);
+    assert.equal(sent.length, 9);
+    const said = inspect(written, { depth: 6 });
+    for (const token of sent) assert.ok(!said.includes(token), said);
+  });
+
+  test("a request whose body repeats the caller's tokens: its issues hide them, in the event, for the handler and in the answer", async () => {
+    const incoming = "CPO-CALLS-US-WITH-THIS";
+    const outgoing = "WE-CALL-THE-CPO-WITH-THIS";
+    const flagged: unknown[] = [];
+    const handled: unknown[] = [];
+    const keep = (req: { issues: unknown[] }) => void handled.push(...req.issues);
+    const serving = (blockInvalidRequests: boolean, registry: PlatformRegistry) => {
+      const server = ocpi({
+        baseUrl: "https://emsp.test/ocpi",
+        ocpiVersion: "2.2.1",
+        identities: [emsp],
+        registry,
+        blockInvalidRequests,
+        handlers: { locations: { receiver: { ...receiver, putLocation: keep } } } as never,
+      });
+      server.on("object.flagged", (e) => void flagged.push(...e.issues));
+      return server;
+    };
+    const place = { country_code: "IN", party_id: "ACM", id: "LOC1", publish: true, address: "a", city: "c", country: incoming, parking_type: outgoing };
+    const body = JSON.stringify({
+      ...place,
+      coordinates: { latitude: "12.971599", longitude: "77.641151" },
+      time_zone: "Asia/Kolkata",
+      last_updated: "2026-10-26T10:00:00Z",
+    });
+    const put = (server: Ocpi) =>
+      server.fetch(new Request("https://emsp.test/ocpi/2.2.1/locations/IN/ACM/LOC1", { method: "PUT", headers: { Authorization: auth(incoming) }, body }));
+    const hidden = (issues: unknown[]) => (issues as Issue[]).filter((i) => ["country", "parking_type"].includes(i.path)).map((i) => [i.path, i.value]);
+    const registry = registered([cpo], { incomingToken: incoming, outgoingToken: outgoing });
+    assert.deepEqual(await statusesOf(put(serving(false, registry))), [200, 1000]);
+    assert.deepEqual(hidden(handled), [
+      ["country", "[token]"],
+      ["parking_type", "[token]"],
+    ]);
+    const refused = await put(serving(true, registry));
+    const { status_code, status_message } = (await refused.json()) as { status_code: number; status_message: string };
+    assert.deepEqual(
+      [status_code, status_message],
+      [2001, "country: must be a code of ISO 3166-1 alpha-3, such as NLD; parking_type: is not one of the values OCPI lists"],
+    );
+    assert.deepEqual(hidden(flagged), hidden(handled).concat(hidden(handled)));
+    // Credentials that repeat the invite they come with, and their own token.
+    const server = serving(true, memoryPlatformRegistry());
+    const { token: invite } = await server.createInvite();
+    const theirs = "THEIR-TOKEN-FOR-US-AS-A-ROLE";
+    const roles = [{ ...cpoRole, role: theirs }];
+    const registering = await server.fetch(
+      new Request("https://emsp.test/ocpi/2.2.1/credentials", {
+        method: "POST",
+        headers: { Authorization: auth(invite) },
+        body: JSON.stringify({ token: theirs, url: invite, roles }),
+      }),
+    );
+    const answered = await registering.text();
+    assert.equal((JSON.parse(answered) as { status_code: number }).status_code, 2001);
+    const said = inspect([answered, flagged, handled, written], { depth: 8 });
+    for (const token of [incoming, outgoing, invite, theirs]) assert.ok(!said.includes(token), said);
+    assert.deepEqual(
+      (flagged as Issue[]).filter((i) => ["url", "roles[0].role"].includes(i.path)).map((i) => [i.path, i.value]),
+      [
+        ["roles[0].role", "[token]"],
+        ["url", "[token]"],
+      ],
+    );
+  });
+
   test("a registry's error that repeats a token is thrown and logged without it", async () => {
     // Some database clients write the query's values into the message.
     const down = (platform: Platform) => {
@@ -1320,7 +1606,8 @@ describe("tokens stay between ocpikit, the platform and the registry", () => {
     await assert.rejects(unique.createInvite(), (err: unknown) => {
       const { name, message, code, detail, cause } = err as Error & { code: string; detail: string };
       assert.deepEqual([name, message, code, detail], ["TypeError", "duplicate key", "23505", "Key (incoming_token)=([token]) already exists."]);
-      assert.equal(cause, undefined);
+      // The cause is kept, the token hidden there too.
+      assert.equal((cause as Error).message, "Key (incoming_token)=([token]) already exists.");
       return true;
     });
     // Numbers stay, the stack says the same without the token, and what is no error at all is hidden too.
@@ -1351,6 +1638,42 @@ describe("tokens stay between ocpikit, the platform and the registry", () => {
       );
       assert.equal(thrown, nothing);
     }
+    // The whole error is looked through, however long, deep or wide, and its causes are kept, each without the token.
+    const hunted = async (make: (token: string) => unknown) => {
+      let token = "";
+      const err = await failing((held) => {
+        token = held;
+        return make(held);
+      }).then(
+        () => assert.fail("nothing was thrown"),
+        (err: unknown) => err as Error & Record<string, unknown>,
+      );
+      assert.ok(token.length > 20);
+      assert.ok(!inspect(err, { depth: null, showHidden: true }).includes(token), inspect(err, { depth: null }));
+      return err;
+    };
+    const values = await hunted((held) => Object.assign(new Error("insert failed"), { parameters: [...Array(100).fill("v"), held] }));
+    assert.deepEqual([values.message, values.parameters], ["insert failed", undefined]);
+    const deep = await hunted((held) =>
+      Object.assign(new Error("insert failed"), { detail: { a: { b: { c: { d: { e: { f: { g: { h: { i: held } } } } } } } } } }),
+    );
+    assert.deepEqual([deep.message, deep.detail], ["insert failed", undefined]);
+    const long = await hunted((held) => Object.assign(new Error("insert failed"), { sql: "x".repeat(10_000), value: held }));
+    assert.deepEqual([long.sql, long.value], ["x".repeat(10_000), "[token]"]);
+    const causes = await hunted((held) => new Error("insert failed", { cause: new Error("pool error", { cause: new Error(`refused for ${held}`) }) }));
+    assert.equal(((causes.cause as Error).cause as Error).message, "refused for [token]");
+    // One error for each address of the database's host.
+    const addresses = await hunted(
+      (held) => new AggregateError([new Error("connect ECONNREFUSED"), new Error(`password authentication failed for ${held}`)], "all failed"),
+    );
+    assert.equal(addresses.message, "all failed");
+    // One with more values than are looked at is taken to hold a token: what it says is kept, not the values.
+    const rows = Array.from({ length: 10_001 }, (_, i) => i);
+    const many = await failing(() => Object.assign(new Error("insert failed"), { code: "23505", rows })).then(
+      () => assert.fail("nothing was thrown"),
+      (err: unknown) => err as Error & Record<string, unknown>,
+    );
+    assert.deepEqual([many.name, many.message, many.code, many.rows], ["Error", "insert failed", "23505", undefined]);
     // An error without a token is thrown as it is.
     const plainError = new Error("connection refused");
     const refused = ocpi({

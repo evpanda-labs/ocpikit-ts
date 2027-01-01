@@ -154,11 +154,11 @@ type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ?
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const assertType = <T extends true>(): T | undefined => undefined;
 
-test("the fields every event has are exported, for a listener of every event", () => {
+test("types: the fields every event has are exported, for a listener of every event", () => {
   assertType<Equal<About["platformId"], string | undefined>>();
 });
 
-test("the calls are derived from the handler interfaces: the operations of both sides of a module, by name", () => {
+test("types: the calls are derived from the handler interfaces: the operations of both sides of a module, by name", () => {
   type Locations = Calls["locations"];
   // A PUT takes its object, which says its own id and whose it is, and then the call's options.
   type Put = Parameters<Locations["putLocation"]>;
@@ -197,7 +197,7 @@ test("the calls are derived from the handler interfaces: the operations of both 
   assertType<Equal<Parameters<Calls["cdrs"]["getCdr"]>, [url: string, options?: CallOptions]>>();
 });
 
-test("a handler receives what server middleware saw, with the query and the issues", () => {
+test("types: a handler receives what server middleware saw, with the query and the issues", () => {
   type InHandler = Parameters<v221.LocationsReceiver["putLocation"]>[0];
   type Both = keyof Exchange | "fromParty" | "toParty" | "values";
   assertType<Equal<keyof ServerRequest, Both>>();
@@ -205,7 +205,7 @@ test("a handler receives what server middleware saw, with the query and the issu
   assertType<Equal<InHandler, OcpiRequest<InHandler["params"], InHandler["query"]>>>();
 });
 
-test("a method OCPI makes optional is implemented or notImplemented, and a required one is implemented", () => {
+test("types: a method OCPI makes optional is implemented or notImplemented, and a required one is implemented", () => {
   const rest = { sendReserveNow: notImplemented, sendCancelReservation: notImplemented, sendUnlockConnector: notImplemented };
   const accept = () => ({ result: "ACCEPTED", timeout: 30 }) as const;
   const decided: v221.CommandsReceiver = { ...rest, sendStartSession: accept, sendStopSession: accept };
@@ -234,7 +234,7 @@ test("a method OCPI makes optional is implemented or notImplemented, and a requi
   assertType<Equal<ReturnType<Calls["commands"]["sendStopSession"]>, Promise<ClientResult<v221.CommandResponse>>>>();
 });
 
-test("a list is typed by its module", () => {
+test("types: a list is typed by its module", () => {
   // Never called: the compiler checks these calls.
   const calls = async (c221: OcpiClient<"2.2.1">, c230: OcpiClient<"2.3.0">) => {
     const them: Party = { country_code: "IN", party_id: "CPO", role: "CPO" };
@@ -252,7 +252,7 @@ test("a list is typed by its module", () => {
   void calls;
 });
 
-test("ocpiVersion types a server's handlers and a client's calls", () => {
+test("types: ocpiVersion types a server's handlers and a client's calls", () => {
   const baseUrl = "https://emsp.example.com/ocpi";
   const identities: Party[] = [{ country_code: "NL", party_id: "EMS", role: "EMSP", business_details: { name: "Example eMSP" } }];
   const registry = memoryPlatformRegistry();

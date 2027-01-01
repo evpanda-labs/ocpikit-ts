@@ -53,10 +53,12 @@ import {
   setRouting,
   sideRoles,
   tokenCandidates,
+  tokenHider,
   UNROUTED,
   unlikeUrl,
   validateBody,
   validatorOf,
+  valueHidden,
   versionUrl,
   withCorrelation,
   withoutAuthorization,
@@ -287,7 +289,11 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
       ctx.server.middleware,
       req,
       async () => {
-        const { body, issues } = readObjectIn(ctx, route, await bodyText());
+        const { body, issues: found } = readObjectIn(ctx, route, await bodyText());
+        // A value can repeat a token: the one the platform calls us with, the one we call it with, or the one its credentials give.
+        const tokens = [platform.incomingToken, platform.outgoingToken, isRecord(body) && typeof body.token === "string" ? body.token : undefined];
+        const hide = tokenHider(...tokens);
+        const issues = found.map((issue) => valueHidden(issue, hide, tokens));
         const query = readQuery(ctx, route, new URL(request.url).searchParams);
         if (issues.length > 0) {
           emit(ctx, { type: "object.flagged", ...about(), direction: "incoming", object: route.op.request?.object ?? route.op.name, issues });
@@ -302,7 +308,7 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
         // Without an owner in the URL, the one the body names must be one of the calling platform's parties.
         const sender = senderOf(route.op, body);
         if (sender) await checkOwner(sender);
-        else if (OWNED_BY_BODY[route.op.name]) throw OcpiError.invalid("the body does not say whose it is: country_code and party_id must be text");
+        else if (OWNED_BY_BODY[route.op.name]) throw OcpiError.invalid("The body does not say whose it is: country_code and party_id must be text");
         const given: OcpiRequest = { ...req, query, issues };
         // Hooks are around a handler of yours, and what ocpikit answers itself has none: versions, credentials, and what is notImplemented.
         const yours = typeof route.served?.handler[route.op.name] === "function";
@@ -480,17 +486,17 @@ function readQuery(ctx: ServerContext, { op }: Route, search: URLSearchParams): 
   for (const p of op.query) {
     const v = search.get(p.name) ?? p.default;
     if (v === undefined) {
-      if (p.required) throw OcpiError.invalid(`the query parameter ${p.name} is required`);
+      if (p.required) throw OcpiError.invalid(`The query parameter ${p.name} is required`);
       continue;
     }
     query[p.name] = queryValue(p, v);
     const [issue] = p.type && blockInvalidRequests ? ctx.validator.validate(p.type, v) : [];
-    if (issue) throw OcpiError.invalid(`the query parameter ${p.name} ${issue.message}`);
+    if (issue) throw OcpiError.invalid(`The query parameter ${p.name} ${issue.message}`);
   }
   if (op.paginated) {
     const offset = (query.offset as number | undefined) ?? 0;
     const limit = Math.min((query.limit as number | undefined) ?? maxPageSize, maxPageSize);
-    if (offset < 0 || limit < 1) throw OcpiError.invalid("offset must be 0 or more and limit 1 or more");
+    if (offset < 0 || limit < 1) throw OcpiError.invalid("The query parameter offset must be 0 or more, and limit 1 or more");
     query.offset = offset;
     query.limit = limit;
   }
@@ -511,7 +517,7 @@ function unlikeQuery({ op }: Route, query: Record<string, unknown>, body: unknow
 /** A query parameter's value: a number when its type is carried as a JSON integer. */
 function queryValue(p: ParamRule, v: string): unknown {
   if (p.integer) {
-    if (!/^-?[0-9]+$/.test(v) || !Number.isSafeInteger(Number(v))) throw OcpiError.invalid(`${p.name} must be a whole number`);
+    if (!/^-?[0-9]+$/.test(v) || !Number.isSafeInteger(Number(v))) throw OcpiError.invalid(`The query parameter ${p.name} must be a whole number`);
     return Number(v);
   }
   return v;

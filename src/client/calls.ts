@@ -18,12 +18,12 @@ import {
   asParty,
   authorization,
   carriable,
+  checkedDispatcher,
   codesOf,
   correlationOf,
   endpointOf,
   errorText,
   fillPath,
-  HIDDEN,
   hideIn,
   hideTokens,
   hosts,
@@ -50,11 +50,12 @@ import {
   tokenHider,
   UNROUTED,
   unlikeUrl,
-  unsafeUrl,
+  unsafeHost,
   validateBody,
   validatorOf,
+  valueHidden,
+  withoutHidden,
   withoutTokens,
-  withoutTokensIn,
 } from "../shared/protocol.ts";
 import { LONGEST_WAIT } from "../shared/settings.ts";
 import type { Answered, Called, CallOptions, ClientResult, Identity, ListPage, Party, PartyKey, Platform, Role, VersionNumber } from "../shared/types.ts";
@@ -330,7 +331,7 @@ function operationTo(
   if (id && field) said[id] = (body as Params | undefined)?.[field];
   const path = Object.fromEntries(op.pathParams.flatMap(({ name }) => (said[name] === undefined || said[name] === null ? [] : [[name, String(said[name])]])));
   // The URL first: an object that cannot be sent is not checked, and no event says it was.
-  const url = new URL(operationUrl(endpoint.url, fillPath(op.path, path)));
+  const url = new URL(operationUrl(endpoint.url, fillPath(op.path, path, op.name)));
   checkBody(ctx, platform, target, body);
   const unlike = unlikeUrl(op, path, body);
   if (unlike) throw new OcpikitError("invalid_param", `${op.name}: the object's ${unlike} is not the ${op.alsoInUrl?.[unlike]} given`);
@@ -440,7 +441,16 @@ function operationUrl(endpoint: string, path: string): string {
 interface Carried {
   data: unknown;
   objects: Decoded<unknown>[];
+  /** A page whose objects had more than PAGE_ISSUES issues: the rest was not read. */
+  cut?: true;
 }
+
+/**
+ * The most issues one page of a list may have. Each object stops at a hundred,
+ * and a page far under maxBodyBytes can hold a hundred thousand broken ones:
+ * past this, the page is not read on.
+ */
+const PAGE_ISSUES = 10_000;
 
 /** Reads an answer's data as the operation's response. In a list each object is read by itself, so that one bad object does not cost the page. */
 function carriedBy(ctx: Context, { module, op }: Target, data: unknown): Carried {
@@ -451,7 +461,14 @@ function carriedBy(ctx: Context, { module, op }: Target, data: unknown): Carried
     const object = read(data);
     return { data: object.value, objects: [object] };
   }
-  const objects = (data as unknown[]).map(read);
+  const objects: Decoded<unknown>[] = [];
+  let issues = 0;
+  for (const item of data as unknown[]) {
+    if (issues > PAGE_ISSUES) return { data: objects.map((o) => o.value), objects, cut: true };
+    const object = read(item);
+    objects.push(object);
+    issues += object.issues.length;
+  }
   return { data: objects.map((o) => o.value), objects };
 }
 
@@ -539,7 +556,7 @@ async function exchange(
   const from = asParty(identity, ctx.config.ocpiVersion, module, otherSide(side));
   const token = platform.outgoingToken ?? "";
   const hide = tokenHider(token, platform.incomingToken);
-  checkUrl(ctx, url, token, platform.incomingToken);
+  await checkUrl(ctx, url, token, platform.incomingToken);
   const text = op.request && body !== undefined ? JSON.stringify(body) : "";
   const requestId = randomUUID();
   const correlationId = correlationOf(options.correlationId);
@@ -577,7 +594,7 @@ async function exchange(
     const answer = await deliver(ctx, platform.id, { method: op.method, url, headers: sent, body: text, hide, options }).catch((err: unknown) => {
       // Not the reason of your own signal: that is thrown to you.
       if (err instanceof PlatformError && !options.signal?.aborted) {
-        failed = { error: err, result: { outcome: "unreachable", error: err, cause: withoutTokensIn(err.cause, [token, platform.incomingToken]) } };
+        failed = { error: err, result: { outcome: "unreachable", error: err, cause: err.cause } };
       }
       throw err;
     });
@@ -662,27 +679,6 @@ async function exchange(
   return { ...carried, objects, from: answeredBy, headers: own, about, seen: { call, response: res, objects: seen.objects }, reply };
 }
 
-/**
- * An issue with the tokens hidden in its value. A value that was cut can end
- * in the start of a token, which hide cannot see: that start is hidden too.
- */
-function valueHidden(issue: Issue, hide: (text: string) => string, tokens: (string | undefined)[]): Issue {
-  if (typeof issue.value !== "string") return issue;
-  let value = hide(issue.value);
-  if (value.endsWith("…")) {
-    const kept = value.slice(0, -1);
-    for (const token of tokens) {
-      for (let n = Math.min((token ?? "").length - 1, kept.length); n >= 4; n--) {
-        if (kept.endsWith((token ?? "").slice(0, n))) {
-          value = `${kept.slice(0, -n)}${HIDDEN}…`;
-          break;
-        }
-      }
-    }
-  }
-  return value === issue.value ? issue : { ...issue, value };
-}
-
 /** Headers with the platform's tokens hidden in their values, as your code sees them. */
 const hiddenHeaders = (headers: Headers, hide: (text: string) => string): Headers => new Headers([...headers].map(([name, value]) => [name, hide(value)]));
 
@@ -692,8 +688,8 @@ function pickReply({ httpStatus, ocpiStatus, message, headers }: OcpiResponse): 
 }
 
 /** Refuses to call a URL that is not safe, unless httpsOnly is false. The tokens are the platform's, the one the call would carry first: the error repeats neither. */
-export function checkUrl(ctx: Context, url: string, ...tokens: (string | undefined)[]): void {
-  const unsafe = ctx.config.httpsOnly ? unsafeUrl(url) : undefined;
+export async function checkUrl(ctx: Context, url: string, ...tokens: (string | undefined)[]): Promise<void> {
+  const unsafe = ctx.config.httpsOnly ? await unsafeHost(url) : undefined;
   if (unsafe) throw new OcpikitError("unsafe_url", `not calling ${hideTokens(url, ...tokens)}: ${unsafe} (set httpsOnly: false for local development)`);
 }
 
@@ -809,6 +805,8 @@ async function deliver(
           signal: stop,
           // A redirect could lead anywhere, past the URL check. And fetch follows one of a POST with a GET, which leaves the body behind.
           redirect: httpsOnly || method !== "GET" ? "manual" : "follow",
+          // It connects only to an address it has checked itself, whatever the host name says by then.
+          ...(httpsOnly ? { dispatcher: checkedDispatcher } : {}),
         });
         if ((res.status === 429 || res.status >= 500) && attempt < attempts) return res;
         // An answer too large is the platform's error: asking again would not help.
@@ -845,8 +843,8 @@ async function within<T>(timeoutMs: number, signal: AbortSignal | undefined, run
 
 /**
  * A request that got no answer, as the platform's error: it could not be
- * reached, or was too slow. What fetch threw is kept as the cause; what it
- * says is in the message, with the platform's tokens hidden.
+ * reached, or was too slow. What fetch threw is kept as the cause, and what it
+ * says is in the message, both with the platform's tokens hidden.
  */
 function noAnswer(called: Called, request: string, timeoutMs: number, err: unknown, hide: (text: string) => string): PlatformError {
   // Node's fetch says only "fetch failed"; why is in its cause (the host was not found, the connection was refused).
@@ -855,7 +853,8 @@ function noAnswer(called: Called, request: string, timeoutMs: number, err: unkno
   const why = cause?.message || cause?.code;
   const said = `${errorText(err)}${why ? `: ${why}` : ""}`;
   const reason = err instanceof Error && err.name === "TimeoutError" ? `no answer within ${timeoutMs} ms` : hide(said);
-  return new PlatformError(called, undefined, undefined, `${request}: ${reason}`, { cause: err });
+  // The cause is what fetch threw: it can repeat the URL, and so a token in it.
+  return new PlatformError(called, undefined, undefined, `${request}: ${reason}`, { cause: withoutHidden(err, hide) });
 }
 
 /** How long a platform asks us to wait: Retry-After in seconds or as an HTTP date, a minute at most. */
@@ -871,8 +870,8 @@ function retryAfter(res: Response): number | undefined {
 // after it must know in its fragment, which is never sent: the list it belongs
 // to, how many objects the list had, and what finds a list that never ends.
 
-/** How often an answer whose X-Total-Count dropped is asked for again. A platform cannot keep a call busy with it. */
-const REREADS = 100;
+/** How often an answer whose X-Total-Count dropped is asked for again: a few times, so that a platform cannot keep a call busy with it. */
+const REREADS = 3;
 
 /** How many pages in a row may be empty and link one more. */
 const EMPTY_PAGES = 100;
@@ -946,6 +945,7 @@ async function pageOf(ctx: Context, peer: Peer, target: Target, { next, ...filte
   }
   if (answer.data !== undefined && !Array.isArray(answer.data))
     return wrongIn(answer, "not_a_list", `a list response must carry a list, not ${typeof answer.data}`);
+  if (answer.cut) return wrongIn(answer, "too_many_issues", `the page has more than ${PAGE_ISSUES} issues, so it was not read to its end`);
   // Asked for again, and the total is back where it was: this platform counts something else, such as the page, so its total is not looked at again.
   const counts = page === 1 || (asked.total !== undefined && (before === asked.total || total === undefined || total < asked.total));
   const empty = answer.data === undefined || answer.data.length === 0 ? asked.empty + 1 : 0;

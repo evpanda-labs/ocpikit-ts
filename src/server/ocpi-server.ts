@@ -74,8 +74,9 @@ export interface OcpiServerConfig<V extends VersionNumber = VersionNumber> exten
 
 /**
  * An OCPI server: it answers platforms (fetch) and connects them
- * (createInvite, acceptInvite). Make one with createOcpiServer. Its methods
- * can be taken off it: const { createInvite, acceptInvite } = server.
+ * (createInvite, acceptInvite), doing the credentials handshake in both
+ * directions. Make one with createOcpiServer. Its methods can be taken off
+ * it: const { createInvite, acceptInvite } = server.
  */
 export interface OcpiServer {
   /** The settings, with every default applied. */
@@ -163,7 +164,11 @@ const SETTINGS: Record<keyof OcpiServerConfig, object> = {
 const checkSettings = settingsSchema<ServerSettings & OcpiServerConfig>(SETTINGS, ["ocpiVersion", "identities", "registry", "baseUrl"]);
 
 /**
- * A server from its configuration: who you are, where platforms are kept, its address, your handlers and the settings.
+ * Makes the OCPI server of your platform from one configuration: who you are,
+ * where platforms are kept, its address and your handlers. It serves the
+ * Versions and Credentials endpoints and every module you give a handler,
+ * checks each request's token, validates what comes in and what goes out, and
+ * answers in OCPI's envelope.
  * @throws OcpikitError invalid_config, naming the setting that is missing, unknown or invalid, or the handler that is incomplete.
  * @example
  * const server = createOcpiServer({
@@ -213,7 +218,7 @@ export function createOcpiServer<V extends VersionNumber>(config: OcpiServerConf
   warnDependencies(ctx);
   if (Array.isArray(ctx.identities)) warnUnserved(ctx, ctx.identities);
   return {
-    config: settings,
+    config: ctx.config,
     fetch: (request) => serve(ctx, request),
     createInvite: (options) => createInvite(ctx, options),
     acceptInvite: (invite, options) => acceptInvite(ctx, invite, options),
@@ -225,7 +230,7 @@ export function createOcpiServer<V extends VersionNumber>(config: OcpiServerConf
         throw new OcpikitError("no_endpoint", `register a ${module} sender handler to receive results`);
       }
       const callback = TABLES[ocpiVersion][module]?.sender?.operations.find((op) => RESULT_CALLBACKS.has(op.name));
-      return UrlString.of(`${moduleUrl(ctx, module)}${callback?.path ?? ""}${fillPath("/{ref}", { ref })}`);
+      return UrlString.of(`${moduleUrl(ctx, module)}${callback?.path ?? ""}${fillPath("/{ref}", { ref }, "responseUrl")}`);
     },
     on: listening(ctx),
   };

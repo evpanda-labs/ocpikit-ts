@@ -47,7 +47,7 @@ export interface OcpiClientConfig<V extends VersionNumber = VersionNumber> exten
   afterCall?: AfterCallOf<ModulesOf[V]>[] | undefined;
 }
 
-/** An OCPI client: it calls the parties your identities are connected to. Make one with createOcpiClient. */
+/** An OCPI client: it calls the parties your identities are connected to, as platform(id) or party(...). Make one with createOcpiClient. */
 export interface OcpiClient<V extends VersionNumber = VersionNumber> {
   /** The settings, with every default applied. */
   readonly config: ClientSettings;
@@ -95,7 +95,10 @@ const SETTINGS: Record<keyof OcpiClientConfig, object> = {
 const checkSettings = settingsSchema<ClientSettings & OcpiClientConfig>(SETTINGS, ["ocpiVersion", "identities", "registry"]);
 
 /**
- * A client from its configuration: who you are, where platforms are kept, and the settings.
+ * Makes the client that calls your partners, from who you are and where
+ * platforms are kept. Name a party, and it finds the platform, sends the
+ * request with the right token and routing headers, retries, follows the pages
+ * of a list and validates the response. Every call returns a ClientResult.
  * @throws OcpikitError invalid_config, naming the setting that is missing, unknown or invalid.
  * @example
  * const client = createOcpiClient({ ocpiVersion: "2.2.1", identities: [us], registry });
@@ -111,7 +114,7 @@ export function createOcpiClient<V extends VersionNumber>(config: OcpiClientConf
     afterCall: checkedFunctions("afterCall", config.afterCall),
   };
   return {
-    config: settings,
+    config: ctx.config,
     party: (party, options) => partyCalls(ctx, partyFrom(party), chosenIdentity(ctx.identities, options?.identity)) as CallsOf<ModulesOf[V]>,
     on: listening(ctx),
   };

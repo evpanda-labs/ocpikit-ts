@@ -218,9 +218,16 @@ describe("values", () => {
 });
 
 test("a number written with a million digits costs a server nothing", () => {
-  const started = performance.now();
-  const issues = validatorFor("2.2.1").validate("GeoLocation", { latitude: `1.${"9".repeat(5_000_000)}`, longitude: "4.90016" });
-  assert.deepEqual(issues.map((i) => i.rule).sort(), ["max_length", "pattern"]);
+  const timed = (latitude: string): [number, string[]] => {
+    const started = performance.now();
+    const issues = validatorFor("2.2.1").validate("GeoLocation", { latitude, longitude: "4.90016" });
+    return [performance.now() - started, issues.map((i) => i.rule).sort()];
+  };
+  timed(`x.${"x".repeat(5_000_000)}`);
+  // As long a text that is no number costs as much to look at.
+  const [plain] = timed(`x.${"x".repeat(5_000_000)}`);
+  const [digits, rules] = timed(`1.${"9".repeat(5_000_000)}`);
+  assert.deepEqual(rules, ["max_length", "pattern"]);
   // It took 1.4 seconds while the digits were read as one exact number.
-  assert.ok(performance.now() - started < 700);
+  assert.ok(digits < plain * 5 + 500, `${digits} ms, against ${plain} ms`);
 });
