@@ -1,5 +1,9 @@
 # Send requests
 
+You send requests to your partners with the [client](configure.md#create-the-client): you name a partner by its codes, and call one method for each OCPI operation. ocpikit finds the partner's URL and token, validates what you send and what comes back, and returns a result whose `outcome` says how the call went, so a refusal or a partner that does not respond is a value to check, not an exception.
+
+Each call sends an object, reads data or sends a command. See [Use the result](#use-the-result). A list returns one page at a time: see [Read a list](#read-a-list).
+
 ```ts
 const result = await client.party(acme).locations.getLocation({ location_id: "LOC1" });
 
@@ -21,22 +25,6 @@ switch (result.outcome) {
     break;
 }
 ```
-
-A list returns one page at a time. Check the outcome before you read `page.next`:
-
-```ts
-let next: string | undefined;
-do {
-  const result = await client.party(acme).locations.listLocations({ next });
-  if (result.outcome !== "valid" && result.outcome !== "invalid") {
-    throw new Error(`the locations were not read: ${result.outcome}`);
-  }
-  for (const location of result.data) await db.locations.save(location);
-  next = result.page.next;
-} while (next);
-```
-
-You send requests to your partners with the [client](configure.md#create-the-client). Each call is one OCPI operation: it sends an object, reads data or sends a command. It returns a result whose `outcome` says how the call went. See [Use the result](#use-the-result).
 
 ## When to send requests
 
@@ -163,7 +151,7 @@ A call returns a [`ClientResult`](../reference/types.md#clientresult). Its `outc
 |---|---|---|
 | `valid` | The partner accepted the request, and its response passed every check | The OCPI object |
 | `invalid` | The partner accepted the request, and its response failed some checks. `issues` lists them | The OCPI object, as the partner sent it |
-| `unreadable` | The partner responded with HTTP 2xx, but ocpikit cannot use the response: it is not an OCPI response, it is too large, the object is missing, or it is the object of another company. `issues` says what is wrong, with a rule such as `not_json`. See [Rules of a response](../reference/validation.md#rules-of-a-response) | `undefined` |
+| `unreadable` | HTTP 2xx, but the response cannot be used. `issues` names the [rule](../reference/validation.md#rules-of-a-response), such as `not_json` | `undefined` |
 | `refused` | The partner refused the request: the HTTP status is not 2xx, or the OCPI status is not 1xxx | `undefined` |
 | `unreachable` | The partner did not respond after every attempt: the network failed, or the call timed out. The partner may have processed the request | `undefined` |
 
@@ -179,13 +167,11 @@ What `data` holds depends on the operation:
 
 > **Note:** A decision such as `BLOCKED` or `REJECTED` is a `valid` result: the partner processed the request and decided.
 
-When the partner responded, the result also has `httpStatus`, `ocpiStatus`, `message` (the partner's status message), `timestamp` and `headers`. An `unreachable` result has `message`, which says why there is no response, and `cause`, the error that the network gave.
+The other fields of a result are in [The result of a call](../reference/client.md#the-result-of-a-call).
 
 ### Read an invalid result
 
-An `invalid` result has the object as the partner sent it, and `issues` lists every check that it failed. Each issue has the `path` of a field, the `rule` that failed and a `message`. Most issues of a field also have its `value`, such as `"FREE"` for a status that OCPI does not list. See [The value](../reference/validation.md#the-value). Use the object if its issues do not affect what you need, and log them so that the partner can correct its data.
-
-> **Note:** `data` keeps the full OCPI type, but the fields that its issues name may be missing or wrong. Read `issues` before you rely on them.
+An `invalid` result has the object as the partner sent it, and `issues` lists every check that it failed. Each issue has the `path` of a field, the `rule` that failed and a `message`. Most issues of a field also have its `value`, such as `"FREE"` for a status that OCPI does not list. See [The value](../reference/validation.md#the-value). Use the object if its issues do not affect what you need, and log them so that the partner can correct its data. The fields that the issues name may be missing or wrong: see [Invalid objects in a response](../reference/client.md#invalid-objects-in-a-response).
 
 ```ts
 const result = await client.party(volt).tokens.authorizeToken({ token_uid: "04A2B3C4" });
@@ -196,7 +182,7 @@ if (result.outcome === "invalid" && result.issues.some((issue) => issue.path ===
 
 ## Read a list
 
-A list method returns one page. Repeat the call with `page.next` until it is `undefined`. This run reads what has changed since the last one:
+A list method returns one page. ocpikit reads the partner's `Link`, `X-Total-Count` and `X-Limit` headers into `page`, so you repeat the call with `page.next` until it is `undefined`. This run reads what has changed since the last one:
 
 ```ts
 const started = DateTime.now();
@@ -217,6 +203,7 @@ await db.runs.save("locations", started);
 
 - **`date_from`** limits the list to objects that changed since then. Omit it for the first run, to read everything.
 - **Save the start time only after the last page.** A run that fails is then repeated in full.
+- **The loop always ends.** A partner whose `Link` header goes round, links empty pages without end, or links more than 100,000 pages makes the outcome `unreadable`, and the loop stops.
 - **`limit`** sets the number of objects on a page. The partner can return fewer.
 - **`issues`** of a page name the object that they are in: `item` is its index in `data`, and `path` is a field of that object. The outcome is `invalid` if any object in `data` has issues.
 - **`page.rejected`** contains the objects of a company that the partner does not represent, each with its issues. ocpikit keeps them out of `data`, so that a partner cannot replace another company's data in your database. They do not change the outcome.
@@ -226,8 +213,15 @@ This code saves only the objects that have no issues:
 ```ts
 const result = await client.party(acme).locations.listLocations();
 if (result.outcome === "valid" || result.outcome === "invalid") {
+  // The issues by the index of their object, gathered once for the whole page.
+  const byItem = new Map<number | undefined, Issue[]>();
+  for (const issue of result.issues) {
+    const list = byItem.get(issue.item);
+    if (list) list.push(issue);
+    else byItem.set(issue.item, [issue]);
+  }
   for (const [index, location] of result.data.entries()) {
-    const issues = result.issues.filter((issue) => issue.item === index);
+    const issues = byItem.get(index) ?? [];
     if (issues.length === 0) await db.locations.save(location);
     else log.warn("a location has issues", { id: location.id, issues });
   }
@@ -353,6 +347,22 @@ if (result.outcome !== "valid") {
 ### Complete examples
 
 The example applications contain complete implementations: [the requests of a CPO](https://github.com/evpanda-labs/ocpikit-ts/tree/master/examples/cpo/src/push), [the requests of an eMSP](https://github.com/evpanda-labs/ocpikit-ts/tree/master/examples/emsp/src/push), and [an eMSP that reads every list](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/pull.ts).
+
+## Upgrade from 1.0.0
+
+In 1.0.0, a call returned the partner's data, and threw a [`PlatformError`](../reference/errors.md#platformerror) if the partner refused the request, did not respond, or sent a response that cannot be used. From 1.1.0, every call returns a [`ClientResult`](../reference/types.md#clientresult). Update each call as this table shows:
+
+| In 1.0.0 | From 1.1.0 |
+|---|---|
+| A call returns the object, or the URL of the CDR for `postCdr` | `result.data`, when `outcome` is `valid` or `invalid` |
+| A list returns `{ items, page, rejected }` | `data` holds the items, and `page` holds `next`, `total`, `limit` and `rejected` |
+| An invalid object in a response is returned, and only the `object.flagged` event has its issues | `outcome` is `invalid`, and `issues` lists the problems |
+| A refusal throws a `PlatformError` | `outcome` is `refused` |
+| No response throws a `PlatformError` with `answered: false` | `outcome` is `unreachable` |
+| A response that cannot be used throws a `PlatformError` | `outcome` is `unreadable`, and `issues` names the rule |
+| An invalid object of yours throws `invalid_object` | Unchanged |
+
+A `try` and `catch` around a call no longer sees what the partner did. Check `outcome` instead, as [Handle errors](#handle-errors) shows.
 
 ## Reference
 

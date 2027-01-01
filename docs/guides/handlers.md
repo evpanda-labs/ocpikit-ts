@@ -1,6 +1,8 @@
 # Implement handlers
 
-A handler is your code for one OCPI module. When a partner sends a request, ocpikit checks it and calls the matching method of your handler. The method reads or writes your database, and ocpikit sends its result to the partner.
+A handler is your code for one OCPI module: an object of methods that take and return OCPI objects. ocpikit does the rest of each request, from authentication and routing to validation, paging and OCPI's response envelope, so a method holds only your own logic.
+
+When a partner sends a request, ocpikit checks it and calls the matching method of your handler. The method reads or writes your database, and ocpikit sends its result to the partner.
 
 ## Where handlers are used
 
@@ -15,7 +17,7 @@ Every OCPI module has two interfaces, and a handler implements one of them:
 | Sender | The company that owns the data | Returns the data when a partner reads it. Example: a CPO returns its locations |
 | Receiver | The company that uses the data | Stores the data that a partner sends. Example: an eMSP stores the locations of a CPO |
 
-Commands and charging profiles work differently: the receiver carries out what the partner asks for, and the sender receives the result later. See [Send and receive commands](commands.md).
+Commands and Charging Profiles work differently: the receiver carries out what the partner asks for, and the sender receives the result later. See [Send and receive commands](commands.md).
 
 Handlers implement OCPI's functional modules, such as Locations, Sessions and CDRs. Implement only the ones that you support. Partners see them in your list of endpoints.
 
@@ -53,7 +55,7 @@ const tariffs: ocpi.TariffsReceiver = {
 
 Every method works in the same way:
 
-- It receives the request as `req`. If the request contains an OCPI object, that object is the second argument.
+- It receives the request as `req`. If the request contains an OCPI object, that object is the second argument, already validated and typed.
 - It returns the result, or a promise of it.
 - It throws an [`OcpiError`](../reference/errors.md#ocpierror) to refuse the request.
 
@@ -122,8 +124,9 @@ Before it calls your method, ocpikit:
 - authenticates the partner
 - checks which party sent the request, and which of your identities it is for
 - checks that the partner changes only its own objects
-- validates the object, and checks that its ids match the URL
-- reads the query: `offset` and `limit` are always set, and `limit` is never more than your [`maxPageSize`](../reference/configuration.md#maxpagesize)
+- validates the object, and checks that its ids match the URL, and that the `type` of a token matches the query
+- reads the query: `offset` and `limit` are always set, and `limit` is never more than your [`maxPageSize`](../reference/configuration.md#maxpagesize). A token's `type` is always set too, to `RFID` if the URL names none
+- writes the `country_code` and `party_id` of the URL in capitals, because OCPI compares them without regard to case
 
 If a check fails, your method is not called, and the partner receives an error.
 
@@ -194,26 +197,7 @@ Some code does not belong in a single method, such as a rate limit or a check th
 | [`beforeHandle`](../reference/configuration.md#beforehandle) | After validation, before your method | Check the object against your data, and refuse it |
 | [`afterHandle`](../reference/configuration.md#afterhandle) | After your method has succeeded | Start follow-up work, such as billing |
 
-This server refuses a CDR for an unknown token, and creates an invoice for each CDR that was stored:
-
-```ts
-const server = createOcpiServer({
-  ...config,
-  baseUrl,
-  handlers,
-  beforeHandle: [
-    ocpi.only("postCdr", async (req) => {
-      const known = await db.tokens.has(req.body.cdr_token.uid);
-      if (!known) throw new OcpiError(2004, "cdr_token: no such token");
-    }),
-  ],
-  afterHandle: [
-    ocpi.only("postCdr", async (req) => {
-      await queue.add("invoice", req.body);
-    }),
-  ],
-});
-```
+[Server hooks](middleware.md#server-hooks) shows a hook that refuses a CDR for an unknown token, and one that creates an invoice.
 
 If a `beforeHandle` hook throws, your method is not called. If your method throws, the `afterHandle` hooks do not run. [Add middleware and hooks](middleware.md) covers them in detail.
 
@@ -238,6 +222,8 @@ const sessions: ocpi.SessionsSender = {
   putChargingPreferences: notImplemented,
 };
 ```
+
+ocpikit turns `total` into the `X-Total-Count` header, and builds the `Link` to the next page with the same filters, so the handler returns only the page. Return at most `limit` items. A page with more items, or a `total` that is not a whole number of 0 or more, is not sent: the partner receives OCPI status 3000.
 
 > **Note:** Locations and tariffs are usually visible to every partner. Sessions and CDRs are not: an eMSP may read only those of its own drivers. ocpikit cannot check this for you.
 
@@ -267,8 +253,8 @@ A CPO can ask an eMSP in real time whether a driver may charge. The eMSP decides
 ```ts
 const tokens: ocpi.TokensSender = {
   async authorizeToken(req, references) {
-    const type = req.query.type ?? "RFID";
-    const token: ocpi.Token | undefined = await db.tokens.get(req.params.token_uid, type);
+    // req.query.type is RFID if the URL names no type.
+    const token: ocpi.Token | undefined = await db.tokens.get(req.params.token_uid, req.query.type);
     if (!token) throw OcpiError.notFound();
     if (!token.valid) return { allowed: "BLOCKED", token };
     // references: where the driver is, if the CPO sent it.

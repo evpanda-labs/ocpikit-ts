@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page lists common errors with their causes and solutions. The first column contains the text that ocpikit writes, so that you can search for it.
+This page lists common errors with their causes and solutions. The first column contains the text that ocpikit writes to the partner, your log or your code, so that you can search for it.
 
 To see refused requests as they happen, listen to the [`request.refused`](reference/events.md#requestrefused) event, which contains the `reason`. Later failures emit `handler.failed`, `handshake.failed` or `party.refused`. See [Monitor events](guides/production.md#monitor-events).
 
@@ -29,6 +29,7 @@ The specification's [Status Codes chapter](https://github.com/ocpi/ocpi/blob/rel
 | HTTP 401, OCPI 2000, `Unknown or missing token` | The platform was unregistered: it is `SUSPENDED`, and its old token no longer works | Send a new invite. The partner then becomes a new platform |
 | HTTP 401, `The token belongs to a platform registered for OCPI 2.2.1` | The partner registered before you changed `ocpiVersion`, and has not renewed its credentials since | Call [`server.updateCredentials(platformId)`](reference/server.md#updatecredentials), or ask the partner to renew its credentials |
 | HTTP 401, `The token is only for registration` | The partner sent a request to a module with the token of an invite, or before its registration was complete | Complete the registration first: the partner sends its credentials with a `POST` and the token of the invite |
+| HTTP 401, OCPI 2000, from a registered partner | The platform is connected to a company that is no longer in your [`identities`](reference/configuration.md#identities) | Add the company again, or end the connection with [`server.unregister(platformId)`](reference/server.md#unregister) |
 
 A body parser that runs first also changes `18.000` to `18`.
 
@@ -44,6 +45,7 @@ A partner can send its token Base64-encoded, as OCPI requires, or unencoded. ocp
 | OCPI 2001, `OCPI-to names` | The `OCPI-to` headers name another party than the identity of the platform | The partner sends your codes, or no headers |
 | OCPI 2001, `OCPI-from names` | The `OCPI-from` headers name a party that is not in the partner's credentials | The partner sends its own party, or no headers |
 | OCPI 2001, `OCPI-from names` | The partner is a hub, but did not register as one | Unregister it and register it again |
+| OCPI 2001, on `OCPI-from`, from a hub | The hub's `OCPI-from` headers are not a valid country code and party id | The hub sends the codes of the party behind it |
 | OCPI 2001, `is the company this platform is connected to` | A hub names your own identity as the owner or the sender | The hub names the party that the request is about |
 | OCPI 2001, `is already connected another way` | A hub sends a request for a party that is connected through another of your platforms | The party uses its own connection. Or [move it](concepts/platforms-and-parties.md#one-platform-for-each-party) behind the hub |
 
@@ -61,12 +63,15 @@ If a platform says that it is a hub when it renews its credentials, ocpikit writ
 | HTTP 400, OCPI 2001, `is not a valid URL segment` | A part of the URL cannot be decoded | The partner encodes the id in its URL |
 | OCPI 2001, with the issues of an object | The object is invalid, and the server's `blockInvalidRequests` is `true`, the default | The message lists the first ten issues. The `object.flagged` event has all of them |
 | OCPI 2001, `in the body must match the URL` | The id or the owner of the object differs from the URL | The partner sends the object to its own URL |
-| OCPI 2001, `the query parameter date_from is required` | A required query parameter is missing | The partner adds it |
-| OCPI 2001, `the query parameter`, or `must be a whole number` | A value has the wrong type: a date that is not a DateTime, or an `offset` or `limit` that is not a whole number | The partner corrects its request |
-| OCPI 2001, `offset must be 0 or more and limit 1 or more` | An `offset` below 0, or a `limit` below 1 | The partner corrects its request |
+| OCPI 2001, on a `PUT` or `PATCH` of a token | The `type` of the token differs from the `type` in the query, which is `RFID` if the URL has none | The partner adds `?type=` with the token's type to the URL |
+| OCPI 2001, `The query parameter date_from is required` | A required query parameter is missing | The partner adds it |
+| OCPI 2001, `The query parameter`, with `must be a date and time` or `must be a whole number` | A value has the wrong type: a date that is not a DateTime, or an `offset` or `limit` that is not a whole number | The partner corrects its request |
+| OCPI 2001, `The query parameter offset must be 0 or more, and limit 1 or more` | An `offset` below 0, or a `limit` below 1 | The partner corrects its request |
 | HTTP 413, OCPI 2001, `The request body is larger than` | The body is larger than [`maxBodyBytes`](reference/configuration.md#maxbodybytes) | Increase `maxBodyBytes`, or the partner sends smaller requests |
 | HTTP 413, OCPI 2001, `The request body holds more than 1000000 values` | The body has more than one million values | The partner sends smaller requests |
 | HTTP 413, OCPI 2001, `The request body nests more than 100 levels deep` | The body has more than 100 levels of nested objects and arrays | The partner sends valid OCPI objects |
+| HTTP 413, OCPI 2001, `The request body has more than 1000 empty chunks` | The body is a stream that hands over empty chunks without end | Send the body as text, or end the stream |
+| HTTP 408, OCPI 2001, `The request body did not arrive within` | The body did not arrive within [`timeoutMs`](reference/configuration.md#timeoutms) | The partner sends the whole body at once, or increase `timeoutMs` |
 
 To turn off a rule, see [Add your own rules](guides/objects.md#add-your-own-rules). [Validation rules](reference/validation.md) lists every rule.
 
@@ -83,6 +88,7 @@ No OCPI object comes near one million values or 100 levels, so these two limits 
 | The same, with a `request.refused` event | A [`beforeHandle`](reference/configuration.md#beforehandle) hook or a middleware threw an `OcpiError` | Search them for the message |
 | OCPI 3000, `Internal error` | Your handler or a hook threw an error that is not an `OcpiError` | Throw an `OcpiError` for expected failures, such as `OcpiError.notFound()` |
 | OCPI 3000, `Internal error` | Your handler returned nothing where OCPI requires an object | Return the object, or throw `OcpiError.notFound()` |
+| OCPI 3000, `Internal error` | Your list handler returned more items than `req.query.limit`, or a `total` that is not a whole number of 0 or more | The log names the cause. Return at most `req.query.limit` items, from `req.query.offset`, and count every object that matches the filters |
 | OCPI 3000, `Internal error` | An `afterHandle` hook removed the data from the response, or replaced its headers | The log names the cause. Put an object in `req.response.data`, and set headers with `req.response.headers.set()` |
 | OCPI 3000, `Internal error` | Your handler or a hook returned an invalid object, and [`blockInvalidResponses`](reference/configuration.md#blockinvalidresponses) is `true`, the default | The log lists the issues. Correct the object |
 | OCPI 3000, `Internal error` | One of your validators failed | The log names it, under `config.validators` |
@@ -172,7 +178,7 @@ Each row is the code of an `OcpikitError` that a call throws, or the [outcome](r
 | `missing_party`, `is on both sides of` | You called a `GET` that exists on both sides of a module, for a party whose role does not determine the side | Call a CPO or an eMSP. For a hub, call the party behind it |
 | `foreign_party`, `the identity this platform is connected to` | The `country_code` and `party_id` of the object are not those of your identity | Send it as the owner: `party(..., { identity })`. You may not send the objects of another company |
 | `foreign_party`, `is not one of the parties of platform` | The [`toParty`](reference/client.md#calloptions) option names a party that is not in the partner's credentials, and the partner is not a hub | Remove `toParty`, because `party(...)` already names the party |
-| `missing_param`, `missing path parameter` | An id that the URL needs is missing or empty | Add it to the parameters |
+| `missing_param`, `the path parameter location_id is missing or empty` | An id that the URL needs is missing or empty | Add it to the parameters |
 | `invalid_param`, `a URL cannot carry it` | An id in the parameters is `.` or `..` | No URL can contain this id. Give the object another id |
 | `invalid_param`, `the object's id is not the location_id given` | An id in the parameters differs from the id in the object | Use the object's own id |
 | `invalid_param`, `a party's role is one of` | The `role` passed to `party(...)` does not exist in OCPI | Use a role from the message |
@@ -181,19 +187,28 @@ Each row is the code of an `OcpikitError` that a call throws, or the [outcome](r
 | `invalid_param`, `correlationId must be` | The `correlationId` option is not 1 to 255 printable ASCII characters | Use an id that a header can contain |
 | `invalid_param`, `is not a hub` | `syncParties` was called for a platform that is not a hub | Its parties come from its credentials. `updateCredentials` reads them again |
 | `invalid_param`, `next is not a page of this list` | `next` comes from another call or party, or was changed | Pass `page.next` to the same call, for the same party |
+| `invalid_param`, `next was changed` | The page number or count of empty pages in the fragment of `next` was changed | Pass `page.next` as the call returned it |
 | `invalid_param`, `its last argument is its options` | A call received one argument too many, such as ids that it reads from the object | A `put` call takes only the object. See [Calls by module and operation](reference/client.md#calls-by-module-and-operation) |
+| `invalid_param`, `its parameters are one object` | The parameters of a call are a string or another value, such as `getLocation("LOC1")` | Pass one object: `getLocation({ location_id: "LOC1" })` |
+| `invalid_param`, `and none was given` | A call that sends an object received none | Pass the object |
+| `invalid_param`, naming `signal`, `toParty` or `identity` | The `signal` option is not an `AbortSignal`, or `toParty` or the `identity` option of `party`, `createInvite` or `acceptInvite` has no `country_code` or `party_id` | Pass an `AbortSignal`, and both codes of the party |
 | `invalid_middleware` | A client middleware called `next()` twice, or returned no response | The message names it, such as `middleware[0]` |
 | `unsafe_url`, `it is not https` | A URL of the partner uses HTTP, and [`httpsOnly`](reference/configuration.md#httpsonly) is on | The partner fixes its URL |
 | `unsafe_url`, `its host is localhost` | A URL of the partner is on `localhost` | For local development, set `httpsOnly: false` |
 | `unsafe_url`, `its address is private or reserved` | A URL of the partner has a private, loopback or link-local address | For local development, set `httpsOnly: false` |
 | `unsafe_url`, `it carries a user name or a password` | A URL of the partner contains a user name or a password | The partner fixes its URL |
 | `unsafe_url`, `it is not a URL` | The partner sent something that is not a URL | The partner fixes its URL |
-| `unreadable`, rule `too_large`, `is larger than` | The partner's response is larger than `maxBodyBytes` | Increase `maxBodyBytes`, or read the list in smaller pages: `{ limit: 50 }` |
+| `unreadable`, rule `too_large`, `is larger than` | The partner's response is larger than `maxBodyBytes`. If its HTTP status is not 2xx, the outcome is `refused` | Increase `maxBodyBytes`, or read the list in smaller pages: `{ limit: 50 }` |
 | `unreadable`, rule `too_large`, `holds more than 1000000 values` | The partner's response has more than one million values | Read the list in smaller pages: `{ limit: 50 }` |
 | `unreadable`, rule `not_json` | The partner's response is not JSON, such as an HTML page | Check the partner's endpoint |
 | `unreadable`, rule `no_envelope` | The partner's response is JSON, but not in OCPI's format | Check the partner's endpoint |
 | `unreadable`, rule `no_data` | The partner returned a success without the requested object | Check the partner's endpoint |
 | `unreadable`, rule `not_a_list` | The partner's response to a list call contains no list | Check the partner's endpoint |
+| `unreadable`, rule `too_many_issues`, `more than 10000 issues` | The objects of one page have more than 10,000 issues together, so ocpikit stopped reading it | Inform the partner. A smaller `limit` can get the valid objects through |
+| `unreadable`, rule `bad_link`, `is not a URL` | The partner's `Link` header names a next page that is not a URL | Inform the partner. The pages read before it are complete |
+| `unreadable`, rule `too_many_pages`, `more than 100000 pages` | The partner's list has more than 100,000 pages, or its `Link` header never ends | Inform the partner. Read the list in parts, with `date_from` and `date_to` |
+| `unreadable`, rule `link_loop`, `was already read` | The partner's `Link` header leads back to a page that you read | Inform the partner |
+| `unreadable`, rule `empty_pages`, `pages in a row are empty` | The partner returned 100 empty pages in a row, each linking one more | Inform the partner |
 | `page` is `undefined`, or `result.page.next` does not compile | The outcome is not `valid` or `invalid`, so the call has no page | Check `outcome` first. See [Read a list](guides/send-requests.md#read-a-list) |
 
 - **A rule that you do not want:** replace it or turn it off, as [Add your own rules](guides/objects.md#add-your-own-rules) shows.
@@ -214,12 +229,12 @@ Each row is the code of an `OcpikitError` that a call throws, or the [outcome](r
 | A warning, `a platform lists a party of ours as its own` | The partner's credentials contain one of your parties | Contact the partner: it may have copied your credentials |
 | A warning, `a hub's parties could not be read` | The hub is registered, but its Hub Client Info did not respond | Call `server.syncParties(platformId)` when it responds |
 | A warning, `a hub's list was not complete` | The hub's Hub Client Info did not return its complete list | The warning lists the missing parties. Contact the hub, then call `server.syncParties(platformId)` |
-| A warning, `a party in a hub's list was left out: it has issues` | An entry of the hub's Hub Client Info is invalid | The warning lists the issues. Contact the hub |
+| A warning, `of a hub's parties was left out: it has issues` or `were left out: they have issues` | Entries of the hub's Hub Client Info are invalid | One warning for each page lists the first issues. Contact the hub |
 | A warning, `a platform that registered as an ordinary one now says it is a hub` | The partner's renewed credentials say that it is a hub, which is possible only during registration | Unregister it and register it again. Until then, its requests for other parties are refused |
 | `missing_identity` | Your identities have several companies, and you did not name the company of the platform | Pass `identity` to `createInvite` or `acceptInvite` |
 
 - **OCPI 3001, 3002 and 3003 on your own server:** the partner does not learn the reason. It is in your log, as `a platform's credentials could not be used`, and in the `handshake.failed` event.
-- **After `party_taken`:** nothing was saved, and ocpikit asked the partner to delete the connection, so that it can invite you again. If this request did not reach the partner, a warning says `a platform we could not register still has us registered`.
+- **After `party_taken`:** nothing was saved, and ocpikit asked the partner to delete the connection, so that it can invite you again. If this request did not reach the partner, a warning says `a platform that could not be registered still has your party registered`.
 - **One of your parties in a partner's credentials** is skipped, so the partner cannot act as you.
 - **A hub's list is incomplete** if it was empty, ended early, had fewer parties than its `X-Total-Count`, or had an entry without a party. The missing parties keep their status.
 

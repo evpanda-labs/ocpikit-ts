@@ -1,8 +1,10 @@
 # Security
 
+This page says how to report a vulnerability in `@evpanda/ocpikit`, what counts as one, and which versions receive fixes.
+
 ## Reporting a vulnerability
 
-Please report a vulnerability privately, not in a public issue: use **Report a vulnerability** on this repository's Security tab (GitHub's private vulnerability reporting). We will acknowledge the report, agree on a fix and a disclosure date with you, and credit you if you wish.
+Please report a vulnerability privately, not in a public issue: use **Report a vulnerability** on this repository's Security tab (GitHub's private vulnerability reporting). The maintainers acknowledge the report, agree on a fix and a disclosure date with you, and credit you if you wish.
 
 ## What counts
 

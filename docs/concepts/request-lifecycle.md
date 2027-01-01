@@ -1,6 +1,6 @@
 # Request lifecycle
 
-Every request passes through the same steps in the same order. This page shows the steps of the requests that you receive and of the requests that you send, and where your own code runs.
+Every request passes through the same steps in the same order, and ocpikit runs all of them except the ones marked as yours. This page shows the steps of the requests that you receive and of the requests that you send, so that you know what is already checked when your code runs.
 
 ## Requests you receive
 
@@ -22,7 +22,7 @@ Every request passes through the same steps in the same order. This page shows t
  Response to the partner
 ```
 
-The body is read only after authentication, and after your middleware has called `next()`. A request that is refused earlier therefore uses few resources.
+The body is read only after authentication, and after your middleware has called `next()`. A request that is refused earlier therefore uses few resources. One exception: when you and the partner are both on both sides of a module, such as Charging Profiles, one URL can match an operation of each side. ocpikit then reads the body after authentication but before your middleware, to tell which operation is meant. The body limits, such as [`maxBodyBytes`](../reference/configuration.md#maxbodybytes), apply in both cases.
 
 > **Note:** A request that is refused in steps 2 or 3 does not reach your middleware. It is still logged, and reported in a [`request.refused`](../reference/events.md#requestrefused) event.
 
@@ -56,7 +56,7 @@ ocpikit authenticates every request before your code runs:
 4. **The sender must be a party of the platform,** and the recipient must be your identity.
 5. **The object must belong to the sender.** A CPO cannot update the locations of another CPO.
 
-Authentication cannot be turned off, but you can [replace the token lookup](../guides/middleware.md#use-custom-authentication). Tokens never appear in your handlers, logs, events or errors.
+Your handler therefore receives only requests from a registered partner, for a module that it may use, and only objects that the partner owns. Authentication cannot be turned off, but you can [replace the token lookup](../guides/middleware.md#use-custom-authentication). Tokens never appear in your handlers, logs, events or errors.
 
 ## Sender and recipient
 
@@ -79,7 +79,7 @@ Every object is validated against the OCPI specification: required fields, types
 | In a request you send | The call throws, and nothing is sent |
 | In the response to a request you send | The call returns it as the partner sent it, with the outcome `invalid` and its issues |
 
-You can [add your own rules](../guides/objects.md#add-your-own-rules), and [turn off each of the first three checks](../guides/objects.md#invalid-objects).
+With the defaults, your handler receives only objects that have passed every check. You can [add your own rules](../guides/objects.md#add-your-own-rules), and [turn off each of the first three checks](../guides/objects.md#invalid-objects).
 
 ## Where to add your code
 
@@ -94,6 +94,8 @@ You can [add your own rules](../guides/objects.md#add-your-own-rules), and [turn
 The server and the client have separate middleware and hooks.
 
 ## Values set automatically
+
+ocpikit sets these values, so your code does not:
 
 | Value | Set on |
 |---|---|

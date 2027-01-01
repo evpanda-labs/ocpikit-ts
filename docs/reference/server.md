@@ -1,6 +1,8 @@
 # Server API
 
-This page describes every method and property of the server that `createOcpiServer` returns, with its signature, options and errors. For the settings, see [Configuration options](configuration.md). For the requests that you send, see [Client API](client.md).
+This page lists every method and property of the server that `createOcpiServer` returns, with its signature, options and errors. The server answers every request from your partners, and checks the token, the routing headers and the object before your handler runs. Its registration methods run the credentials handshake, the exchange of tokens that connects two platforms.
+
+For the settings, see [Configuration options](configuration.md). For the requests that you send, see [Client API](client.md).
 
 ## OcpiServer
 
@@ -34,14 +36,14 @@ A request passes through these steps in order. If a step fails, the partner rece
 
 1. The method and path are matched against the [endpoints](#endpoints).
 2. The token is [authenticated](request.md#authentication), with the platform registry or with your own function. A `SUSPENDED` platform has no access. A `PENDING` platform can only read the versions and send its credentials.
-3. For a module, the identity of the platform must have a role on the requested side, and the platform must be registered with the OCPI version of the server.
-4. The routing headers are checked: `OCPI-from` must be a party of the platform, and `OCPI-to` your identity. An owner in the URL must be one of the platform's parties, in a role that owns such objects. A hub can name any party that is not connected through another of your platforms.
+3. The identity of the platform must be in your `identities`, or the platform may only delete its credentials. For a module, the identity must have a role on the requested side, and the platform must be registered with the OCPI version of the server.
+4. The routing headers are checked: `OCPI-from` must be a party of the platform, and `OCPI-to` your identity. An owner in the URL must be one of the platform's parties, in a role that owns such objects. A hub can name any party that is not connected through another of your platforms, with a valid country code and party id.
 5. Your [middleware](request.md#servermiddleware) runs, in order.
-6. The body is read, up to `maxBodyBytes`, and validated. The query is read, with OCPI's default values.
-7. The `id` and the owner of an object in the body are compared with the URL. If only the body names an owner, such as in a CDR, a booking request or the token in a command, it must be one of the platform's parties.
+6. The body is read, up to `maxBodyBytes` and within `timeoutMs`, and validated. The query is read, with OCPI's default values. When one URL matches an operation on each side of a module, the body is read in step 4 instead, with the same limit, to tell which operation is meant.
+7. The `id` and the owner of an object in the body are compared with the URL, and the `type` of a token with the `type` query. If only the body names an owner, such as in a CDR, a booking request or the token in a command, it must be one of the platform's parties.
 8. Your [`beforeHandle` hooks](request.md#hooks) run, in order.
 9. Your handler runs, and then your `afterHandle` hooks, in order.
-10. The result is validated, and sent in `data` with OCPI status 1000.
+10. The result is validated, and sent in `data` with OCPI status 1000. A page of a list has at most `req.query.limit` items, and its `total` is a whole number of 0 or more.
 
 The promise never rejects because of an error in your handler, hooks, middleware or registry. The partner receives an OCPI error instead. [Responses to errors](errors.md#responses-to-errors) lists the status codes.
 
@@ -148,6 +150,7 @@ Creates an invite: your versions URL and a one-time token, which you send to the
 |---|---|
 | `missing_identity` | `identity` is missing, and you have more than one identity |
 | `unknown_identity` | `identity` is not one of yours |
+| `invalid_param` | `identity` has no `country_code` or `party_id` |
 | `invalid_identities` | Your `identities` function returned an invalid list |
 
 ### acceptInvite
@@ -171,12 +174,13 @@ Registers with a partner, with the invite that the partner created. It reads the
 |---|---|
 | `missing_identity` | `identity` is missing, and you have more than one identity |
 | `unknown_identity` | `identity` is not one of yours |
+| `invalid_param` | `identity` has no `country_code` or `party_id` |
 | `invalid_identities` | Your `identities` function returned an invalid list |
 | `unsafe_url` | The URL of the invite, or a URL that the partner lists, is not allowed under `httpsOnly` |
 | `PlatformError` | The partner returned an error or did not respond, or its versions, version details or credentials are not usable. `issues` describes the problems in the credentials |
 | `ocpi_error` | The partner does not support your `ocpiVersion`. The error is an `OcpiError` with `ocpiStatus` 3002 |
 | `no_endpoint` | The partner's version details have no Credentials endpoint |
-| `invalid_param` | The invite has no `versionsUrl` or no `token` |
+| `invalid_param` | The invite has no `versionsUrl` or no `token`, or its `versionsUrl` is not a URL |
 | `party_taken` | One of the partner's parties is already connected to the same identity through another platform. ocpikit asks the partner to delete the connection, so that it can invite you again |
 
 ### updateCredentials
@@ -291,15 +295,7 @@ The options of `createInvite` and `acceptInvite`.
 
 ## Conventions
 
-**Operation names.** Handler methods have the names of their operations, which follow one pattern. The calls of the client, and the `operation` of a request and an event, have the same names. [Modules and methods](methods.md) lists them all.
-
-| Kind of operation | Name | Example |
-|---|---|---|
-| A GET, PUT, PATCH, POST or DELETE of an object | The HTTP method and the object | `putLocation`, `getCdr` |
-| A paginated GET | `list` and the objects | `listLocations` |
-| A command, for the Commands receiver | `send` and the command | `sendStartSession` |
-| A POST that acts | The action and the object | `activateTerminal`, `authorizeToken` |
-| A result posted to a `response_url` | `post` and the result | `postCommandResult`, `postChargingProfileResult` |
+**Operation names.** Handler methods have the names of their operations, which follow one [naming convention](methods.md#naming-convention). The calls of the client, and the `operation` of a request and an event, have the same names. [Modules and methods](methods.md) lists them all.
 
 **Names that ocpikit adds** use camelCase, with three more rules:
 

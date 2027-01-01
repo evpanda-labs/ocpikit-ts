@@ -1,6 +1,6 @@
 # Create and validate objects
 
-OCPI objects are the data that you exchange with your partners, such as locations, sessions and CDRs. ocpikit has a TypeScript type for each of them, and validates every object that you send or receive.
+OCPI objects are the data that you exchange with your partners, such as locations, sessions and CDRs. You write them as plain TypeScript objects of OCPI's own types, and ocpikit validates every object that you send or receive against the OCPI schemas and rules, and keeps its numbers exact.
 
 ## Where you use objects
 
@@ -44,12 +44,14 @@ Most fields take a plain value. Four OCPI types have a helper:
 
 OCPI numbers represent energy and money, so ocpikit keeps them exact: `18.000` stays `18.000`. For calculations, pass `toString()` to a decimal library.
 
+OCPI compares ids without regard to case. `CiString.equals` does this in your own code, and ocpikit reads the `country_code` and `party_id` of a URL in either case.
+
 [Types](../reference/types.md) lists every type.
 
 ## What ocpikit does
 
-- Validates every object that you send or receive: first each field, and then the rules that involve several fields.
-- Stops an invalid object before it reaches your handler or your partner.
+- Validates every object that you send or receive: first each field, and then the rules that involve several fields. You receive what is wrong as a list of issues.
+- Stops a partner's invalid object before it reaches your handler, and tells the partner which fields are wrong. Stops your own invalid object before it reaches your partner.
 - Keeps all numbers exact, from the request to your code and back.
 - Keeps fields that OCPI does not define, so that no data is lost.
 
@@ -60,7 +62,6 @@ OCPI numbers represent energy and money, so ocpikit keeps them exact: `18.000` s
 | Create the objects from your own data | Your database usually has another structure than OCPI |
 | Set `last_updated` whenever an object changes | Partners use it to find what has changed since they last read a list |
 | Validate your objects before you go live | One invalid object stops the complete page of a list. See [Check all your objects](#check-all-your-objects) |
-| Check what you read from a partner | A call can return an invalid object: its outcome is then `invalid`, and `issues` lists what is wrong. See [Invalid objects](#invalid-objects) |
 | Check references to your own data | For example, whether you know a token. Use a [hook](middleware.md#hooks) |
 
 ## Validate objects
@@ -76,7 +77,7 @@ ocpikit validates objects in four places. Three of them have a setting, which yo
 | In a request you send | The call throws, and nothing is sent | [`blockInvalidRequests`](../reference/configuration.md#blockinvalidrequests-client) on the client |
 | In a response you receive | The call returns the object as the partner sent it, with the outcome `invalid` and its issues | None |
 
-An invalid response is returned, not refused, because the partner has already processed your request. Required fields can be missing from it, so read the result's `issues` before you depend on the object. See [Read an invalid result](send-requests.md#read-an-invalid-result).
+See [Read an invalid result](send-requests.md#read-an-invalid-result).
 
 To record every invalid object in one place, listen to the [`object.flagged`](../reference/events.md#objectflagged) event.
 
@@ -91,13 +92,14 @@ const issues = ocpi.validate("Location", stored);
 if (issues.length > 0) log.warn("the location is invalid", { issues });
 ```
 
-Each [`Issue`](../reference/validation.md#issue) states where the problem is, which rule it breaks, and what is wrong:
+Each [`Issue`](../reference/validation.md#issue) states where the problem is, which rule it breaks, what is wrong and, for most fields, the value that was there:
 
 ```json
 {
   "path": "evses[0].connectors[1].id",
   "rule": "max_length",
-  "message": "must have at most 36 characters"
+  "message": "must have at most 36 characters",
+  "value": "CONNECTOR-0001-WITH-A-VERY-LONG-ID-XYZ"
 }
 ```
 
@@ -128,19 +130,20 @@ const config: OcpiConfig<"2.2.1"> = {
 };
 ```
 
-A rule receives the complete object. It returns an issue, a list of issues, or `undefined` if the object is valid. It runs only if the object has no other issues, and it cannot be `async`.
+A rule receives the complete object. It returns an issue, a list of issues, or `undefined` if the object is valid. It runs only if the fields of the object, and of the objects inside it, have no issues, and it cannot be `async`.
 
 > **Note:** `ocpi.validate` uses only the built-in rules, and not your own.
 
 ## Update objects
 
-These functions apply a change, and return a new object:
+OCPI updates an object in place with `PATCH`, and an EVSE or a connector lives inside its location. These functions apply a change for you, and return a new object:
 
 | Function | Result |
 |---|---|
-| [`ocpi.patch("EVSE", evse, fields)`](../reference/types.md#patch) | The object with the changed fields. It also works for a location, a connector, a session and a token |
+| [`ocpi.patch("EVSE", evse, fields)`](../reference/types.md#patch) | The object with the changed fields. It also works for a location, a connector, a session and a token, and in OCPI 2.3.0 for a booking, a booking location, a calendar and a terminal |
 | [`ocpi.withEvse(location, evse)`](../reference/types.md#withevse) | The location, with the EVSE added or replaced |
 | [`ocpi.withConnector(evse, connector)`](../reference/types.md#withconnector) | The EVSE, with the connector added or replaced |
+| [`ocpi.withCalendar(location, calendar)`](../reference/types.md#withcalendar) | OCPI 2.3.0 only: the booking location, with the calendar added or replaced |
 
 This example changes the status of an EVSE inside its location:
 

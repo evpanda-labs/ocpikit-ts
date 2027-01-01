@@ -1,6 +1,6 @@
 # Platforms, parties and identities
 
-ocpikit describes every connection with three terms: your **identity**, the **platform** that you are connected to, and the **parties** on that platform. This page defines each one, and explains how they are connected.
+ocpikit describes every connection with three terms: your **identity**, the **platform** that you are connected to, and the **parties** on that platform. You define your identities, ocpikit records the platforms and their parties during registration, and your code names only the party that it wants to reach.
 
 ```text
         YOUR SIDE                                    PARTNER SIDE
@@ -88,7 +88,7 @@ const volt = client.party({ country_code: "IN", party_id: "VLT" });
 await volt.sessions.putSession(session);
 ```
 
-Your data already contains these values. For example, the token of a session contains the codes of the eMSP, and a location contains the codes of its CPO. The role is optional: ocpikit looks for the party in the roles that the operation goes to, and asks for the role only if the codes alone are ambiguous. See [Select the partner](../guides/send-requests.md#select-the-partner).
+Your data already contains these values. For example, the token of a session contains the codes of the eMSP, and a location contains the codes of its CPO. ocpikit compares the codes without regard to case, as OCPI does. See [Data types](../guides/objects.md#data-types). The role is optional: ocpikit looks for the party in the roles that the operation goes to, and asks for the role only if the codes alone are ambiguous. See [Select the partner](../guides/send-requests.md#select-the-partner).
 
 ### Party status
 
@@ -122,7 +122,7 @@ Two platforms register with each other once. OCPI calls this the credentials han
 
 Token A is valid only for registration. Afterwards, each side has its own token for its requests to the other. ocpikit stores them as the `incomingToken`, which the partner sends to you, and the `outgoingToken`, which you send to the partner.
 
-You can send the invite or accept one from the partner. [Register with a partner](../guides/registration.md) shows both.
+You can send the invite or accept one from the partner. ocpikit runs every step after that, on both sides: it reads the versions and endpoints, exchanges the credentials, and saves the new tokens in your platform registry. [Register with a partner](../guides/registration.md) shows both ways to start.
 
 ## Hubs
 

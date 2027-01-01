@@ -1,6 +1,8 @@
 # Platform registry interface
 
-This page describes the `PlatformRegistry` interface, and every field of a platform and a party. For an introduction and an example, see [Implement the platform registry](../guides/platform-registry.md).
+This page lists the six methods of the `PlatformRegistry` interface, and every field of a platform and a party. ocpikit calls the methods itself, during registration and for each request and call, and decides what to save: your implementation stores and finds the records.
+
+For an introduction and an example, see [Implement the platform registry](../guides/platform-registry.md).
 
 ## PlatformRegistry
 
@@ -74,7 +76,7 @@ declare function getPlatformByParty(
 Returns the platform of a party, among the platforms of one of your identities. The party is a `{ country_code, party_id, role }`, and the identity a `{ country_code, party_id }`, all in upper case.
 
 - **Ignore `SUSPENDED` records:** both a suspended party and a suspended platform. There is then at most one match.
-- Called for every call, to find its destination. Also called before a new party of a platform is saved: from its credentials, or from the Hub Client Info of a hub.
+- Called for every call, to find its destination. Also called before a new party of a platform is saved: from its credentials, or from the Hub Client Info of a hub, the module in which a hub reports the parties behind it.
 - If it returns another platform for a new party, the party is already taken, and is refused or skipped. See [A party is on one platform](#a-party-is-on-one-platform).
 
 ### savePlatform

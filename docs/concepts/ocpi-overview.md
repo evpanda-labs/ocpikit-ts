@@ -1,6 +1,6 @@
 # OCPI overview
 
-OCPI (Open Charge Point Interface) is the protocol that EV charging companies use to exchange data. This page covers the parts of the specification that you need before you build with ocpikit. If you already know OCPI, continue with [Architecture and scope](architecture.md).
+OCPI (Open Charge Point Interface) is the protocol that EV charging companies use to exchange data. This page explains the parts of the specification that you need to build with ocpikit, and which of them ocpikit handles for you. If you already know OCPI, continue with [Architecture and scope](architecture.md).
 
 ## Roles
 
@@ -42,7 +42,7 @@ OCPI has two kinds of modules:
 | Configuration modules | Versions, Credentials and Hub Client Info | Connect platforms to each other: versions and endpoints, registration and tokens, and the parties behind a hub | Built in |
 | Functional modules | Every other module, such as Locations, Sessions and CDRs | Exchange the data of charging | You implement them with [handlers](../guides/handlers.md) |
 
-ocpikit implements the configuration modules completely: it serves them, performs the registration in both directions, and saves the parties that a hub reports. You implement only the functional modules that you support. Requests to configuration modules are never forwarded by a hub, so they carry no routing headers.
+ocpikit implements the configuration modules completely, so they need no code of yours: it serves them, performs the registration in both directions, and saves the parties that a hub reports. You implement only the functional modules that you support. Requests to configuration modules are never forwarded by a hub, so they carry no routing headers.
 
 You can still extend or replace parts of the configuration modules:
 
@@ -100,6 +100,8 @@ Data moves in two ways:
 
 Most platforms use both: push for immediate updates, and a regular pull to find the updates that were lost.
 
+OCPI pages a list with the query parameters `offset` and `limit`, and the headers `Link` and `X-Total-Count`. ocpikit reads and writes them for you: a list handler returns one page and a total, and a list call returns one page with the link to the next.
+
 ## Response format
 
 Every OCPI response has the same format. The requested object or list is in `data`:
@@ -124,13 +126,13 @@ The result of a request is in `status_code`, which is separate from the HTTP sta
 
 If the server can read a request, the response has HTTP status 200, even if the result is an error. Other HTTP statuses are used only for specific cases, such as 400 for malformed JSON, 401 for an unknown credentials token and 404 for an object that does not exist.
 
-ocpikit checks `status_code` for you: the outcome of a call is `refused` if the request did not succeed, and `ocpiStatus` holds the code. See [Handle errors](../guides/send-requests.md#handle-errors), and [OCPI status codes](../reference/errors.md#ocpi-status-codes) for every code.
+ocpikit writes this envelope on your server: your handler returns the object, and an [`OcpiError`](../reference/errors.md#ocpierror) that it throws sets `status_code` and the HTTP status. ocpikit also checks `status_code` for you: the outcome of a call is `refused` if the request did not succeed, and `ocpiStatus` holds the code. See [Handle errors](../guides/send-requests.md#handle-errors), and [OCPI status codes](../reference/errors.md#ocpi-status-codes) for every code.
 
 ## Versions and endpoints
 
 Each platform has a **versions URL**, which returns the OCPI versions that it supports. Each version has a URL for its **version details**, which list the platform's **endpoints**: the URL of every module interface that it implements.
 
-Platforms read each other's endpoints during [registration](platforms-and-parties.md#registration).
+Platforms read each other's endpoints during [registration](platforms-and-parties.md#registration). ocpikit serves your versions URL and version details from the handlers that you configure, and saves the partner's endpoints in your platform registry.
 
 ## The specification
 

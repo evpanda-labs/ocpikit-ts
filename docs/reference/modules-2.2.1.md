@@ -1,6 +1,6 @@
 # OCPI 2.2.1 modules
 
-This page lists every module of OCPI 2.2.1, its two sides, and every operation of each side. The name of an operation is the name of the handler method that implements it, and of the call that sends it.
+This page lists every module of OCPI 2.2.1, its two sides, and every operation of each side. The name of an operation is the name of the handler method that implements it, and of the call that sends it: you write the method, and ocpikit serves its URL, checks the token and validates the body before the method runs.
 
 For OCPI 2.3.0, see [OCPI 2.3.0 modules](modules-2.3.0.md). The objects, such as `Location`, `Session` and `CDR`, are TypeScript types generated from the specification. [Types](types.md) shows how to import them.
 
@@ -219,6 +219,8 @@ The sender side, implemented by `EMSP`. Add it to the server as `handlers: { com
 |---|---|---|---|---|---|---|
 | `postCommandResult` | POST | `/` | `CommandResult` | nothing | required | Receive asynchronous command result. |
 
+The `ref` of [`responseUrl`](server.md#responseurl) follows the path of `postCommandResult`, in `req.params.ref`.
+
 ### CommandsReceiver
 
 The receiver side, implemented by `CPO`. Add it to the server as `handlers: { commands: { receiver: yourHandler } }`. It depends on `locations` and `sessions`.
@@ -243,6 +245,8 @@ The sender side, implemented by `EMSP`, `SCSP`. Add it to the server as `handler
 |---|---|---|---|---|---|---|
 | `postChargingProfileResult` | POST | `/response` | one of `ActiveChargingProfileResult`, `ChargingProfileResult`, `ClearProfileResult` | nothing | required | Receive asynchronous charging profile result. |
 | `putActiveChargingProfile` | PUT | `/{session_id}` | `ActiveChargingProfile` | nothing | required | Receive updated ActiveChargingProfile. |
+
+The `ref` of [`responseUrl`](server.md#responseurl) follows the path of `postChargingProfileResult`, in `req.params.ref`.
 
 ### ChargingProfilesReceiver
 

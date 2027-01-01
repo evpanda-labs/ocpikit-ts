@@ -8,11 +8,15 @@
 
 The open-source TypeScript framework for OCPI.
 
+You write handlers that take and return typed OCPI objects, and ocpikit does the protocol work around them: the endpoints, the credentials handshake that connects two platforms, tokens, validation, pagination and routing.
+
 OCPI (Open Charge Point Interface) is the protocol that connects EV charging networks. With it, a driver of one company can charge at another company's chargers, and the companies exchange charging locations, prices, sessions and billing records.
 
 **Who it is for:** developers who build the OCPI side of an EV charging business: a charge point operator (CPO) that runs chargers, an eMobility service provider (eMSP) that runs a driver app or charging card, or a charging management system that serves several CPOs.
 
-**What it does:** the endpoints, registration, authentication, validation and routing that OCPI requires. You write handlers for the OCPI modules that you support, and keep the data in your own database.
+**What you write:** one handler for each OCPI module that you support, and a platform registry of six methods that keeps your connections. Your data stays in your own database.
+
+**What ocpikit does for you:** it serves the Versions and Credentials endpoints, registers with partners in both directions, checks the token of every request, and validates every object that is sent or received against the OCPI 2.2.1 or 2.3.0 schemas and rules. It answers in OCPI's envelope, sets the routing and pagination headers, and finds the partner's platform from the party you name.
 
 **Where to start:** new to OCPI? Read the [OCPI overview](docs/concepts/ocpi-overview.md), then the [Quickstart](docs/quickstart.md), which runs a CPO and an eMSP on your machine.
 
@@ -26,10 +30,26 @@ Supports OCPI 2.2.1 and 2.3.0. Requires Node.js 22 or later.
 | 2.3.0 | The modules of 2.2.1, Bookings (the Booking 1.1 extension) and Payments. Not Invoice Reconciliation |
 
 - **Roles:** you act as a CPO, an eMSP, an NAP, an NSP, an SCSP or `OTHER`, and one company can have several roles. ocpikit connects to hubs, but does not act as one.
-- **Built in:** the versions and credentials endpoints, registration in both directions, routing headers, pagination, and validation of every object that is sent or received.
+- **Closed enums:** ocpikit accepts only the values that OCPI lists, also in the 13 enums that OCPI 2.3.0 leaves open to new values, so that both platforms exchange only values that they both know. See [Closed enums](docs/reference/validation.md#closed-enums).
 - **One version for each server:** to offer 2.2.1 and 2.3.0, run a server and a client for each. OCPI 2.1.1 and earlier are not supported.
 
 [OCPI 2.2.1 modules](docs/reference/modules-2.2.1.md) and [OCPI 2.3.0 modules](docs/reference/modules-2.3.0.md) list every operation.
+
+## Features
+
+- **Server:** one handler for each module that you support. ocpikit routes each URL to its operation, checks the token, validates the body, pages lists with the `Link`, `X-Total-Count` and `X-Limit` headers, and answers in OCPI's envelope. It runs on Node.js, Express, Hono, Bun and Deno. See [Implement handlers](docs/guides/handlers.md).
+- **Client:** one typed method for each OCPI operation. You name a partner by its codes, and each call returns an outcome (`valid`, `invalid`, `unreadable`, `refused` or `unreachable`) with the data and its issues. Lists come one page at a time, a `GET` is retried, and every call has a timeout. See [Send requests](docs/guides/send-requests.md).
+- **Registration:** the credentials handshake in both directions, from an invite that you create or accept, and the renewal and end of a connection. Behind a hub, the parties that it lists are kept up to date. See [Register with a partner](docs/guides/registration.md).
+- **Typed objects and validation:** a TypeScript type for every object of both versions. Every object that you send or receive is checked against the OCPI 2.2.1 or 2.3.0 schemas and the rules that OCPI states across fields, and you can add rules of your own. Each issue has a path, a rule and a message. See [Create and validate objects](docs/guides/objects.md) and [Validation rules](docs/reference/validation.md).
+- **Updates by OCPI's rules:** `patch` applies a `PATCH` to the object you have, and `withEvse`, `withConnector` and `withCalendar` change one part of it. See [Update objects](docs/guides/objects.md#update-objects).
+- **Cost calculation:** `calculateCost` prices a charging session from its charging periods and tariffs, in both versions, and returns the totals of the CDR. See [Calculate CDR costs](docs/guides/costs.md).
+- **Checks:** `checkTariff` finds the problems in a tariff that its schema cannot see, and `checkChargingPeriods` those in a list of charging periods. See [Check a tariff](docs/guides/check-tariffs.md) and [Check charging periods](docs/guides/check-charging-periods.md).
+- **Ids:** `evseId` and `contractId` make EVSE ids and contract ids in the E-mobility ID format, with the check digit. See [Generate EVSE and contract ids](docs/guides/ids.md).
+- **Commands:** send a command with one call and receive its result in a handler. ocpikit creates the `response_url` and brings the result to you. See [Send and receive commands](docs/guides/commands.md).
+- **Middleware and hooks:** your own code around every request that you receive or send, such as a rate limit, tracing or an audit log, written once for all handlers. See [Add middleware and hooks](docs/guides/middleware.md).
+- **Logging and events:** one log line for every request, without your credentials tokens, or each line passed to your own logger. An event for each refused request, invalid object, retried `GET` and change of a registration. See [`logging`](docs/reference/configuration.md#logging) and [Events](docs/reference/events.md).
+- **Secure defaults:** requests go only to HTTPS URLs on public addresses, bodies have limits on size and depth, every wait has a timeout, and every loop has an end. See the [Production checklist](docs/guides/production.md).
+- **Your database:** your connections live in a platform registry of six methods that you write for your own database, and your OCPI data stays in your own tables. `memoryPlatformRegistry` is for development and tests. See [Implement the platform registry](docs/guides/platform-registry.md).
 
 ## Install
 
@@ -58,7 +78,11 @@ const config: OcpiConfig<"2.2.1"> = {
 // The server receives requests from partners, and passes them to your handlers.
 const cdrs: ocpi.CDRsReceiver = {
   postCdr: (_req, cdr) => db.cdrs.save(cdr),
-  getCdr: (req) => db.cdrs.find(req.fromParty, req.params.cdr_id),
+  // The URL can name the CDR's owner before its id. Without it, the owner is the party that asks.
+  getCdr: (req) => {
+    const { country_code, party_id, cdr_id } = req.params;
+    return db.cdrs.find(country_code && party_id ? { country_code, party_id } : req.fromParty, cdr_id);
+  },
 };
 const server = createOcpiServer({ ...config, baseUrl: "https://emsp.example.com/ocpi", handlers: { cdrs: { receiver: cdrs } } });
 createServer(toNodeHandler(server)).listen(8080);
@@ -70,6 +94,8 @@ const result = await client.party({ country_code: "IN", party_id: "ACM" }).locat
 // The outcome says whether the CPO answered and the answer was read: valid, invalid, unreadable, refused or unreachable.
 if (result.outcome === "valid") for (const location of result.data) console.log(location.id);
 ```
+
+The handlers hold only your own logic. ocpikit serves `/ocpi/versions` and the credentials endpoint, checks the CPO's token, validates each CDR before `postCdr` receives it, and answers with OCPI's envelope and the CDR's `Location` header. The client finds the CPO's platform from its codes, sends the token, and validates the locations it reads.
 
 ## Documentation
 

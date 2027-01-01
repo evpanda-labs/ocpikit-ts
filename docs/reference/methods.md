@@ -1,8 +1,8 @@
 # Modules and methods
 
-Every OCPI operation has one method name in ocpikit. You use it to implement the operation in a [handler](../guides/handlers.md), and to call the same operation on a partner. This page explains how the names are formed, and lists the method for every operation.
+This page lists the method of every OCPI operation, and how its name is formed. Each operation has one name, which you implement in a [handler](../guides/handlers.md) and call on a partner, and ocpikit turns it into the HTTP method and the URL on both sides.
 
-Handlers implement the functional modules. The [configuration modules](../concepts/ocpi-overview.md#two-kinds-of-modules), Versions, Credentials and Hub Client Info, are built in: see [Hub Client Info](#hub-client-info) and [Versions and Credentials](#versions-and-credentials).
+Handlers implement the functional modules, which carry your data, such as Locations and CDRs. The [configuration modules](../concepts/ocpi-overview.md#two-kinds-of-modules), Versions, Credentials and Hub Client Info, are built in: see [Hub Client Info](#hub-client-info) and [Versions and Credentials](#versions-and-credentials).
 
 ## One name for both directions
 
@@ -125,7 +125,7 @@ An eMSP calls `sendStartSession`, and the CPO implements it. When the charger re
 | Read the status of a party | `GET` | | `getClientInfo` |
 | Report the status of a party | `PUT` | | `putClientInfo` |
 
-Hub Client Info is a configuration module. ocpikit implements the receiver interface for you, and reads the list with [`server.syncParties()`](server.md#syncparties). A receiver handler is optional: ocpikit calls it after it has saved the parties.
+Hub Client Info is a configuration module: a hub, a platform that connects many companies, uses it to report the parties behind it. ocpikit implements the receiver interface for you, and reads the list with [`server.syncParties()`](server.md#syncparties). A receiver handler is optional: ocpikit calls it after it has saved the parties.
 
 ## Bookings
 
@@ -148,7 +148,7 @@ OCPI 2.3.0 only.
 
 ## Payments
 
-OCPI 2.3.0 only.
+OCPI 2.3.0 only. The sender is a PTP, a payment terminal provider.
 
 | Operation | HTTP | Sender (PTP) | Receiver (CPO) |
 |---|---|---|---|
@@ -165,7 +165,7 @@ OCPI 2.3.0 only.
 
 ## Versions and Credentials
 
-These two configuration modules are built in. You do not write handlers for them, and use methods of the server instead:
+These two configuration modules are built in. You write no handlers for them, and use these methods of the server:
 
 | Operation | HTTP | ocpikit |
 |---|---|---|

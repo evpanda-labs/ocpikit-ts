@@ -1,17 +1,22 @@
 # Client API
 
-This page describes every call that you can send to a party, with its arguments, options, result and errors. For an introduction, see [Send requests](../guides/send-requests.md).
+This page lists every call that you can send to a party, with its arguments, options, result and errors. You name the party by its codes, and ocpikit finds its platform, builds the URL, sets the token and the routing headers, validates the object that you send and the response, and returns how the call went as a result.
+
+For an introduction, see [Send requests](../guides/send-requests.md).
 
 ## OcpiClient
 
 ```ts
-import type { ClientSettings, On, Party } from "@evpanda/ocpikit";
+import type { ClientSettings, On, Party, Role } from "@evpanda/ocpikit";
 import type * as ocpi from "@evpanda/ocpikit/v221";
 
 // ocpi is the client's OCPI version.
 interface OcpiClient {
   readonly config: ClientSettings;
-  party(party: Party, options?: { identity?: Pick<Party, "country_code" | "party_id"> }): ocpi.Calls;
+  party(
+    party: Pick<Party, "country_code" | "party_id"> & { role?: Role | undefined },
+    options?: { identity?: Pick<Party, "country_code" | "party_id"> | undefined },
+  ): ocpi.Calls;
   on: On;
 }
 ```
@@ -36,7 +41,7 @@ declare function party(
 ): ocpi.Calls;
 ```
 
-Returns the calls to one party, by module and operation. You identify the party by its country code and party id, and by its role if needed. Nothing is read or sent before you make a call, so an unknown party causes an `unknown_party` error only in the first call. See [Send requests](../guides/send-requests.md).
+Returns the calls to one party, by module and operation. You identify the party by its country code and party id, and by its role if needed. Nothing is read or sent before you make a call, so an unknown party throws `unknown_party` from the call, not from `party`. See [Send requests](../guides/send-requests.md).
 
 ```ts
 await client.party({ country_code: "IN", party_id: "VLT" }).cdrs.postCdr(cdr);
@@ -51,6 +56,7 @@ await client.party({ country_code: "IN", party_id: "VLT" }).cdrs.postCdr(cdr);
 |---|---|
 | `missing_identity` | `identity` is missing, and you have more than one identity |
 | `invalid_param` | The first argument has no `country_code` or `party_id`, or the role does not exist in OCPI |
+| `invalid_param` | `options.identity` has no `country_code` or `party_id` |
 
 ### The role of a party
 
@@ -93,7 +99,7 @@ const profile = await party(acme).chargingprofiles.getActiveChargingProfile({
 - **Your own** `country_code` and `party_id` are never needed. ocpikit uses those of [your identity](#the-sender-of-a-call). Other values throw `foreign_party`.
 - **A list call** takes optional filters and a page. See [List calls](#list-calls).
 - **`cdrs.getCdr(url)`** takes the URL of the CDR at the partner. **`cdrs.postCdr(cdr)`** returns this URL in `data`, from the partner's `Location` header, or `undefined` if the header is missing.
-- **`commands.postCommandResult(responseUrl, result)`** and **`chargingprofiles.postChargingProfileResult(responseUrl, result)`** send the result to the `response_url` of the original request.
+- **`commands.postCommandResult(responseUrl, result)`** and **`chargingprofiles.postChargingProfileResult(responseUrl, result)`** send the result to the `response_url` of the original request: the URL that the request gave for its result.
 
 **URLs from the partner.** ocpikit uses a URL that the partner sent, such as the URL of a CDR or a `response_url`, if its host is the host of the partner's versions URL or of one of its endpoints. Otherwise, it sends the request to the host of the partner's endpoint for the module, or of its versions URL, and writes a warning. This prevents your token from being sent to another host.
 
@@ -122,7 +128,7 @@ Every call returns a [`ClientResult`](types.md#clientresult). Its `outcome` says
 |---|---|---|---|
 | `valid` | HTTP 2xx and an OCPI status of 1xxx, and the response passed every check | The object. A list also has its page | Empty |
 | `invalid` | The same, but some checks failed | The object, unchanged. A list also has its page | The checks that failed |
-| `unreadable` | HTTP 2xx, but the response is not an OCPI response, is larger than [`maxBodyBytes`](configuration.md#maxbodybytes), lacks the object that OCPI requires, or is one object of [another company](#ownership-of-objects-in-a-response) | `undefined` | What is wrong, with one of the [rules of a response](validation.md#rules-of-a-response) |
+| `unreadable` | HTTP 2xx, but the response is not an OCPI response, is larger than [`maxBodyBytes`](configuration.md#maxbodybytes), lacks the object that OCPI requires, has a `Link` header that cannot be followed, or is one object of [another company](#ownership-of-objects-in-a-response) | `undefined` | What is wrong, with one of the [rules of a response](validation.md#rules-of-a-response) |
 | `refused` | The HTTP status is not 2xx, or the OCPI status is not 1xxx | `undefined` | Empty |
 | `unreachable` | No response after every attempt: a network or TLS error, or a timeout | `undefined` | Empty |
 
@@ -243,7 +249,8 @@ do {
 ```
 
 - **Issues of a page** each have `item`, the index in `data` of the object that the issue is in, and a `path` in that object. The outcome is `invalid` if any object in `data` has issues.
-- **If `X-Total-Count` decreases** between two pages, objects were removed from the list while you read it, and the following objects moved forward. ocpikit then requests the page again, starting that many objects earlier. An object can appear twice, but none is skipped.
+- **Every list ends.** A loop over `page.next` stops at the last page, or when the list is `unreadable`: a `Link` header that leads back to a page already read (`link_loop`), 100 empty pages in a row (`empty_pages`), or more than 100,000 pages (`too_many_pages`).
+- **If `X-Total-Count` decreases** between two pages, objects were removed from the list while you read it, and the following objects moved forward. ocpikit then requests the page again, starting that many objects earlier, up to three times for one page. An object can appear twice, but none is skipped.
 - **Sessions** are the only list for which OCPI requires `date_from`. If you do not set it, ocpikit sends `1970-01-01T00:00:00Z`, which requests every session.
 - **Each page is a separate call**, with its own retries, log line and correlation id. Set `correlationId` to use one id for all pages.
 
@@ -288,7 +295,7 @@ A call does not name the side of the module: the operation determines it. A few 
 | 2.2.1 and 2.3.0 | `getLocation`, `getEvse`, `getConnector` |
 | 2.3.0 only | `getBookingLocation`, `getCalendar`, `getTerminal`, `getFinancialAdviceConfirmation` |
 
-For these, the role of the party determines the side. With the role `CPO`, you read the CPO's own location. With the role `EMSP`, you read the eMSP's copy of your location. Without a role, ocpikit uses the role that it finds the party in; if the party has both, the call throws `missing_party`. For another role, such as `HUB`, the call goes to the side that the partner lists. If it lists both, the call goes to the side that you do not implement. If the side is still unclear, the call throws `missing_party`.
+For these, the role of the party determines the side. With the role `CPO`, you read the CPO's own location. With the role `EMSP`, you read the eMSP's copy of your location. Without a role, ocpikit uses the role that it finds the party in. If the party has both, the call throws `missing_party`. For another role, such as `HUB`, the call goes to the side that the partner lists. If it lists both, the call goes to the side that you do not implement. If the side is still unclear, the call throws `missing_party`.
 
 > **Note:** A call checks only that the partner lists the endpoint. It does not check whether OCPI expects the call from your role.
 
@@ -311,11 +318,11 @@ Any other object receives an issue with the rule `owner`, and so does an object 
 
 ## The sender of a call
 
-A call is sent by the identity that the platform is connected to. The `OCPI-from` headers contain this identity, and it is the owner in the URL. If your object names another owner, the call throws `foreign_party`, and nothing is sent.
+A call is sent by the identity that the platform is connected to. The `OCPI-from` headers, which name the party that sends a request, contain this identity, and it is the owner in the URL. If your object names another owner, the call throws `foreign_party`, and nothing is sent.
 
 ## The recipient of a call
 
-The `OCPI-to` headers of a call contain the party that you passed to `party(...)`. For a hub, there are several cases:
+The `OCPI-to` headers of a call, which name the party that receives it, contain the party that you passed to `party(...)`. For a hub, there are several cases:
 
 | Call | `OCPI-to` contains |
 |---|---|
@@ -332,7 +339,7 @@ Calls to Hub Client Info have no routing headers.
 
 ## Errors of a call
 
-What the partner does is the [outcome](#the-result-of-a-call) of a call. A call throws only if nothing was sent, or if your own code failed. If nothing was sent, it throws an [`OcpikitError`](errors.md#ocpikiterror) with one of these codes:
+What the partner does is the [outcome](#the-result-of-a-call) of a call. A call throws only if nothing was sent, or if your own code failed. It then throws an [`OcpikitError`](errors.md#ocpikiterror) with one of these codes:
 
 | Code | Cause |
 |---|---|
@@ -347,10 +354,13 @@ What the partner does is the [outcome](#the-result-of-a-call) of a call. A call 
 | `foreign_party` | `toParty` is not one of the platform's parties, and the platform is not a hub |
 | `missing_param` | A path parameter is missing or `""` |
 | `invalid_param` | A path parameter is `"."` or `".."`, which a URL cannot contain |
-| `invalid_param` | An option is unknown or has an invalid value |
+| `invalid_param` | An option is unknown or has an invalid value, such as a `signal` that is not an `AbortSignal`, or a `toParty` without a `country_code` or `party_id` |
+| `invalid_param` | The parameters are not one object, or a call that sends an object received none |
+| `invalid_param` | An id in the parameters differs from the same id in the object, such as a `location_id` of `"A"` with an object whose `id` is `"B"` |
 | `invalid_param` | The first argument of `getCdr`, `postCommandResult` or `postChargingProfileResult` is not a complete URL |
 | `invalid_object` | Your object is invalid, and nothing was sent |
 | `unsafe_url` | The URL is not allowed under [`httpsOnly`](configuration.md#httpsonly) |
 | `invalid_middleware` | Your middleware returned no response, or called `next` twice |
+| `validator_failed` | One of your validators threw, or returned something other than issues, for your object or for the response. See [When a validator fails](validation.md#when-a-validator-fails) |
 
-`invalid_object` always concerns your own object, and depends on the client's [`blockInvalidRequests`](configuration.md#blockinvalidrequests-client). Errors that your hooks, middleware or registry throw reach you unchanged, and so does the reason of your `signal`. A call never throws a [`PlatformError`](errors.md#platformerror): only the server's own requests do, such as a registration. [Errors and error codes](errors.md) lists every code and class.
+`invalid_object` always concerns your own object, and depends on the client's [`blockInvalidRequests`](configuration.md#blockinvalidrequests-client). Errors that your hooks, middleware or registry throw reach you unchanged, and so does the reason of your `signal`. A call whose `signal` is already aborted throws at once, before any hook or middleware runs. A call never throws a [`PlatformError`](errors.md#platformerror): only the server's own requests do, such as a registration. [Errors and error codes](errors.md) lists every code and class.

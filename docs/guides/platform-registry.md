@@ -1,6 +1,6 @@
 # Implement the platform registry
 
-The platform registry stores your connections to partners: who they are, where to reach them, and the tokens that both sides use. ocpikit has no database of its own, so you implement the registry for yours. This guide explains what the registry is for, how it is used, and how to implement it.
+The platform registry stores your connections to partners: who they are, where to reach them, and the tokens that both sides use. You write six short methods that read and save these records in your own database, and ocpikit calls them: it creates the records during registration, looks up the token of every request, and finds the partner of every call.
 
 ```text
     request from a partner              request to a partner
@@ -82,13 +82,9 @@ You can also query the tables yourself. This example sends a location to every c
 for (const platform of await db.platforms.findMany({ status: "REGISTERED" })) {
   for (const emsp of await registry.listParties(platform.id)) {
     if (emsp.role !== "EMSP" || emsp.status !== "CONNECTED") continue;
-    const partner = client.party(emsp, { identity: platform.identity });
-    try {
-      await partner.locations.putLocation(location);
-    } catch (err) {
-      // Continue with the next eMSP.
-      log.warn("the location was not delivered", { platform: platform.id, err });
-    }
+    const result = await client.party(emsp, { identity: platform.identity }).locations.putLocation(location);
+    // A refusal or no response is an outcome, not an error: continue with the next eMSP.
+    if (result.outcome !== "valid") log.warn("the location was not delivered", { platform: platform.id, outcome: result.outcome });
   }
 }
 ```

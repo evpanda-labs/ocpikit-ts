@@ -27,20 +27,22 @@ npm run check
 | `npm run fix` | Fixes the formatting and the lint findings that can be fixed automatically |
 | `npm test` | Runs the tests, including the test of the documentation |
 | `npm run generate` | Generates `src/gen/` again after a change in `openapi/` |
+| `npm run spec:audit -- <version> <checkout>` | Compares `openapi/` with the specification's tables, after a change to the definitions |
 | `npm run costs:compare -- <checkout>` | Compares `calculateCost` with ocpi-tariffs, after a change to `src/pricing/` |
 | `npm run examples` | Runs the two example apps against each other. The eMSP needs MongoDB: see [the examples](examples/README.md#run-them-together) |
 
 ## Send a change
 
-1. Open an issue first for a larger change, such as a new feature or a change to the public API, so that we can agree on the approach.
+1. Open an issue first for a larger change, such as a new feature or a change to the public API, so that the approach is agreed first.
 2. Make one change per pull request, with a test for each change in behavior.
 3. Update the documentation in the same pull request when you change the public API: the reference page that lists it, the guide that shows it, and [`llms.txt`](llms.txt).
-4. Run `npm run check`, and fill in the pull request template.
+4. Write each commit message as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification) describes: `type(scope): description`, such as `fix(client): keep the query of an endpoint`.
+5. Run `npm run check`, and fill in the pull request template.
 
 [`AGENTS.md`](AGENTS.md) describes how the repository works, and the rules for code and documentation. Coding agents read it too. In short:
 
 - `openapi/` describes OCPI's objects and their limits. Never edit `src/gen/`: it is generated.
-- The only runtime dependencies are `ajv` and `ajv-formats`. Propose a new dependency in an issue before you add it.
+- The only runtime dependencies are `ajv`, `ajv-formats` and `undici`. Propose a new dependency in an issue before you add it.
 - Every `ts` block in the documentation compiles, and every link leads to a page and a heading that exist. The documentation test checks both.
 - Write documentation in plain words, in the present tense, with "you" and without em dashes.
 

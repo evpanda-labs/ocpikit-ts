@@ -1,8 +1,8 @@
 # Register with a partner
 
-Before two companies can exchange data over OCPI, their platforms register with each other. During registration, they exchange URLs, tokens and company details. OCPI calls this the credentials handshake. You do it once for each partner.
+Before two companies can exchange data over OCPI, their platforms register with each other: they exchange URLs, tokens and company details, in what OCPI calls the credentials handshake. You create an invite or accept one with a single call, and ocpikit performs the whole exchange and saves the connection in your platform registry.
 
-ocpikit performs the whole exchange. You only create an invite, or accept one from the partner.
+You do this once for each partner. The partner's platform does not need to use ocpikit.
 
 ## How registration works
 
@@ -14,7 +14,7 @@ An invite contains two values: a versions URL and a one-time token. One company 
 | 2 | The accepting company | Accepts the invite. Its platform reads the partner's endpoints, and sends its own credentials |
 | 3 | Both platforms | Save the connection, with a new token for each direction |
 
-It does not matter who creates the invite. Agree on it with your partner. An invite works with every OCPI platform, also if the partner does not use ocpikit.
+It does not matter who creates the invite. Agree on it with your partner. An invite works with every OCPI platform.
 
 [Platforms, parties and identities](../concepts/platforms-and-parties.md#registration) shows the messages in a diagram.
 
@@ -161,7 +161,7 @@ Send requests to a party behind the hub as if it were connected directly:
 ```ts
 const zap = { country_code: "IN", party_id: "ZAP" };
 
-const location = await client.party(zap).locations.getLocation({ location_id: "LOC1" });
+const result = await client.party(zap).locations.getLocation({ location_id: "LOC1" });
 ```
 
 To reach all parties at once, send the request to the hub itself, by its own codes:

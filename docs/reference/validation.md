@@ -1,6 +1,6 @@
 # Validation rules
 
-This page describes the format of an issue, every built-in validation rule, and how your own validators run. For an introduction, see [Validate objects](../guides/objects.md#validate-objects).
+This page describes the format of an issue, every built-in validation rule, and how your own validators run. ocpikit runs these rules on every object that a partner sends you and on every object that you send, and reports what is wrong as a list of issues, each with its field and the rule that it breaks. For an introduction, see [Validate objects](../guides/objects.md#validate-objects).
 
 ## Issue
 
@@ -16,7 +16,7 @@ interface Issue {
 }
 ```
 
-Every problem in an object is an `Issue`, whether a built-in rule or your own validator found it. There are no warnings: an object with an issue is invalid.
+Every problem in an object is an `Issue`, found by a built-in rule or by your own validator. There are no warnings: an object with an issue is invalid.
 
 | Field | Type | Description |
 |---|---|---|
@@ -57,7 +57,9 @@ A call's result has these rules for a response that cannot be used. The outcome 
 | `no_envelope` | The body is JSON, but not an OCPI response: it has no `status_code` |
 | `no_data` | The response to a call for one object contains no object |
 | `not_a_list` | The `data` of the response to a list call is not a list |
+| `too_many_issues` | The objects of one page of a list have more than 10,000 issues together. ocpikit stops reading the page there |
 | `bad_link` | The next page in the `Link` header is not a URL |
+| `too_many_pages` | The list has more than 100,000 pages: page 100,000 links one more |
 | `link_loop` | The next page in the `Link` header is a page that was already read |
 | `empty_pages` | 100 pages in a row are empty, and each links one more |
 | `owner` | The object belongs to [another company](client.md#ownership-of-objects-in-a-response). Its path is `party_id`. In a list, the object is in `page.rejected`, and the outcome does not change |
@@ -120,8 +122,18 @@ The rules for single fields, from OCPI's definitions.
 | `multiple_of` | The `limit` or `min_charging_rate` of a charging profile has more than one decimal place, such as 8.25 |
 | `unknown_code` | A country, currency, language or time zone is not in its ISO or IANA list |
 
-- **Every enum is closed,** also those that OCPI 2.3.0 leaves open to new values, so that a misspelled value is found.
+- **Every enum is closed,** also those that OCPI 2.3.0 leaves open to new values. See [Closed enums](#closed-enums).
 - **Codes ignore case,** except time zones: a country, a currency and a language can be in upper or lower case.
+
+### Closed enums
+
+OCPI 2.3.0 calls 13 enums open (`OpenEnum`): a platform may send values that they do not list. They are `Capability`, `CommandType`, `ConnectorCapability`, `ConnectorType`, `EnvironmentalImpactCategory`, `Facility`, `ImageCategory`, `ModuleID`, `ParkingRestriction`, `ParkingType`, `TokenType`, `VehicleType` and `VersionNumber`. ocpikit keeps them closed, and accepts only the values that OCPI lists.
+
+This is a deliberate difference from the specification, for the sanity of the data on both sides. A value that is not listed is often a misspelling, and a value that only one platform knows gives the other platform data that it cannot use. With closed enums, both platforms exchange only values that they both know, and a mistake is found when the object is sent, not later in your data.
+
+- A server refuses an object with a value that is not listed, with OCPI 2001 and the rule `enum`. On a client, the outcome of the call is `invalid`.
+- Registration is not affected. ocpikit reads a partner's versions and version details without this check, so a partner that also offers another version, or a module of its own, can still register.
+- To accept other values in one object, turn off its `enum` rule: `validators: { Connector: { enum: false } }`. This turns off every enum check of that object and of the objects inside it, closed enums included.
 
 ## Logic rules
 
@@ -141,9 +153,9 @@ The rules that involve several fields. They are the same in both versions, unles
 | `Hours` | `hours_not_needed` | Open `twentyfourseven`, and also `regular_hours` |
 | `RegularHours` | `end_before_start` | `period_end` is not later than `period_begin` |
 | `ExceptionalPeriod`, `StatusSchedule` | `end_before_start` | `period_end` is before `period_begin` |
-| `Session`, `CDR`, `Tariff`, `Period`, `Timeslot` | `end_before_start` | `end_date_time` is before `start_date_time` |
+| `Session`, `CDR`, `Tariff`, `Period` (2.3.0), `Timeslot` (2.3.0) | `end_before_start` | `end_date_time` is before `start_date_time` |
 | `TariffRestrictions` | `end_before_start` | `end_date` is before `start_date` |
-| `Calendar` | `end_before_start` | `end_before` is before `begin_from` |
+| `Calendar` (2.3.0) | `end_before_start` | `end_before` is before `begin_from` |
 | `TariffElement` | `dimension_not_allowed` | The cost of a reservation or a booking has a price other than `FLAT` or `TIME` |
 | `CDR` | `credit_reference_missing` | A credit CDR does not name the CDR that it credits |
 | `CDR` | `credits_itself` | A credit CDR has the `id` of the CDR that it credits |
@@ -190,7 +202,7 @@ A validator function: it receives a complete object, and returns its issues.
 - **It returns issues and does not throw,** so that every problem of an object is found, not only the first.
 - **It is synchronous.** A rule that needs to wait for something belongs in a `beforeHandle` [hook](../guides/middleware.md#hooks).
 
-When an object is refused, the partner that sent it receives your message, unless ten other issues come first: the response contains only the first ten.
+When an object is refused, the response to the partner contains its first ten issues. Your message is among them unless ten other issues come first.
 
 ### ChecksOf
 

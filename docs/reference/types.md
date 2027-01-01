@@ -1,6 +1,6 @@
 # Types
 
-This page lists the TypeScript types of OCPI, the functions that read and update OCPI objects, and everything that you can import from ocpikit. For an introduction, see [Create and validate objects](../guides/objects.md).
+This page lists the TypeScript types of OCPI, the functions that read and update OCPI objects, and everything that you can import from ocpikit. Every object of both OCPI versions is an interface with OCPI's field names, so your editor knows each field, and every OCPI `number` is a [`Decimal`](#decimal), so a price keeps its decimals. For an introduction, see [Create and validate objects](../guides/objects.md).
 
 ## Import paths
 
@@ -178,10 +178,10 @@ const price: ocpi.Price = { excl_vat: Decimal.of("18.000"), incl_vat: Decimal.of
 | Every object, enum and simple type | By OCPI's name: `ocpi.Location`, `ocpi.ConnectorType`, `ocpi.CountryCode` |
 | `ocpi.Objects` | All of them by name, as one type: `ocpi.Objects["Location"]` is `ocpi.Location` |
 | [`ocpi.validate`](#validate), [`ocpi.decode`](#decode) | Validate an object, and read JSON as an object |
+| [`ocpi.patch`](#patch), [`ocpi.withEvse`](#withevse), [`ocpi.withConnector`](#withconnector), [`ocpi.withCalendar`](#withcalendar) (2.3.0) | Apply partial updates, by OCPI's rules |
 | [`ocpi.calculateCost`](pricing.md#calculatecost) | Calculate the cost of a session from its charging periods and tariffs |
 | [`ocpi.checkTariff`](tariff-checks.md#checktariff) | Find the problems in a tariff that validation cannot see |
 | [`ocpi.checkChargingPeriods`](charging-period-checks.md#checkchargingperiods) | Find the problems in a list of charging periods |
-| [`ocpi.patch`](#patch), [`ocpi.withEvse`](#withevse), [`ocpi.withConnector`](#withconnector) | Apply partial updates, by OCPI's rules |
 | The handler interfaces | One for each module side, such as `ocpi.LocationsSender`. See [OCPI 2.2.1 modules](modules-2.2.1.md) and [OCPI 2.3.0 modules](modules-2.3.0.md) |
 | `ocpi.Modules` | The handler interfaces by ModuleID and side: `ocpi.Modules["locations"]["sender"]` |
 | `ocpi.Handlers` | The type of the server's `handlers` setting |
@@ -412,8 +412,6 @@ type ClientResult<T, P = undefined> =
 | Authorize a token, send a command | The partner's decision, such as `ocpi.AuthorizationInfo` | `undefined` |
 
 Check `outcome` before you read `data` or `page`. TypeScript knows their types only after that check, so `result.page.next` does not compile on its own. [The result of a call](client.md#the-result-of-a-call) describes each outcome and property.
-
-> **Note:** `data` keeps the full OCPI type when the outcome is `invalid`, but the fields that its issues name may be missing or wrong. Read `issues` before you rely on them.
 
 ## Small types
 

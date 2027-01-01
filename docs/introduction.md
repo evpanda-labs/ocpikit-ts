@@ -1,12 +1,12 @@
 # Introduction
 
-ocpikit is a TypeScript framework for building OCPI platforms. It implements the OCPI protocol, so that you can focus on your own data and business logic.
+ocpikit is a TypeScript framework for building the OCPI side of a CPO or an eMSP. You write handlers that take and return typed OCPI objects, and ocpikit does the rest of the protocol: the endpoints, registration, tokens, validation, pagination and routing.
 
 ## What is OCPI?
 
 OCPI (Open Charge Point Interface) is the protocol that EV charging companies use to exchange data. A CPO (charge point operator) shares its locations, tariffs, charging sessions and billing records. An eMSP (eMobility service provider) shares its drivers' tokens, and starts charging sessions for them. [OCPI overview](concepts/ocpi-overview.md) introduces the protocol.
 
-Much of an OCPI implementation is the same for every company: endpoints, registration, authentication, validation, pagination and routing. ocpikit provides these parts. OCPI's configuration modules, Versions, Credentials and Hub Client Info, are built in. You implement only its functional modules, such as Locations, Sessions and CDRs. See [Configuration and functional modules](concepts/ocpi-overview.md#two-kinds-of-modules).
+Much of an OCPI implementation is the same for every company: endpoints, registration, authentication, validation, pagination and routing. ocpikit provides these parts. OCPI's configuration modules, Versions, Credentials and Hub Client Info, which connect two platforms, are built in. You implement only the functional modules that carry your data, such as Locations, Sessions and CDRs. See [Configuration and functional modules](concepts/ocpi-overview.md#two-kinds-of-modules).
 
 ## How it works
 
@@ -31,7 +31,24 @@ You provide four parts:
 | [Platform registry](guides/platform-registry.md) | Six methods that store your connections to partners in your database |
 | [Calls](guides/send-requests.md) | Requests to partners, such as `client.party(cpo).locations.listLocations()`, from anywhere in your application |
 
-You can also add your own code around every request, with [middleware and hooks](guides/middleware.md). ocpikit handles everything else. [Architecture and scope](concepts/architecture.md) contains the complete list.
+A handler method receives an object that ocpikit has already checked. This one stores each CDR that a CPO sends:
+
+```ts
+const cdrs: ocpi.CDRsReceiver = {
+  postCdr: (_req, cdr) => db.cdrs.save(cdr),
+  // ...
+};
+```
+
+You can also add your own code around every request, with [middleware and hooks](guides/middleware.md). ocpikit handles everything else:
+
+- **Registration:** it runs the credentials handshake in both directions, and saves each partner's tokens and endpoints in your platform registry.
+- **Tokens:** it checks the token of every request that you receive, and sends the right token with every request that you send.
+- **Validation:** it checks every object that arrives or leaves against the OCPI 2.2.1 or 2.3.0 schemas and rules. What is wrong comes back as a list of issues, each with the field and the rule.
+- **Lists:** your list handler returns one page and a total, and ocpikit sets `X-Total-Count`, `X-Limit` and the `Link` to the next page. When you read a partner's list, each call returns one page and the link to the next.
+- **Failures:** every request that you send has a timeout, and a `GET` is retried after a network error, HTTP 429 or HTTP 5xx. A call returns how it went as a result, and does not throw when the partner refuses or does not respond.
+
+It also calculates the cost of a session, checks tariffs and charging periods, and makes EVSE and contract ids. [Architecture and scope](concepts/architecture.md) contains the complete list.
 
 ## What ocpikit does not do
 
@@ -57,4 +74,4 @@ ocpikit is for teams that build the OCPI interface of a CPO, an eMSP, or a charg
 
 ocpikit supports OCPI 2.2.1 and 2.3.0. Each client and server uses one of them.
 
-ocpikit follows semantic versioning. Only a major release changes the API in a way that breaks your code. A minor release adds features, and a patch release contains only fixes.
+From 1.1.0, ocpikit follows semantic versioning: only a major release changes the API in a way that breaks your code. A minor release adds features, and a patch release contains only fixes.

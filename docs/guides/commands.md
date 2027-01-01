@@ -1,6 +1,8 @@
 # Send and receive commands
 
-With a command, an eMSP asks a CPO to do something at a charger. For example, a driver taps "Start" in the app, and the eMSP asks the CPO to start the session. The eMSP sends commands, and the CPO receives them.
+With a command, an eMSP asks a CPO to do something at a charger, such as start a session when a driver taps "Start" in the app. You send the command with one call and receive its result in a handler, and ocpikit creates the `response_url` and brings the result to your handler with your own id for the command.
+
+The eMSP sends commands, and the CPO receives them:
 
 | Command | Method | What it does |
 |---|---|---|
@@ -63,10 +65,13 @@ const sent = await client.party(acme).commands.sendStartSession({
   authorization_reference: CiString.of("cmd-1"),
 });
 
-if (sent.outcome === "valid") {
+// A response with issues can still be used, unless they are in result or timeout.
+const read = sent.outcome === "valid" || sent.outcome === "invalid";
+if (read && !sent.issues.some((issue) => issue.path === "result" || issue.path === "timeout")) {
   await db.commands.update("cmd-1", { response: sent.data.result, timeout: sent.data.timeout });
 } else {
-  // The CPO refused the command, did not respond, or sent a response that cannot be read. No result follows.
+  // The CPO refused the command, sent a response that cannot be used, or did not respond.
+  // After invalid or unreachable the CPO may have received the command, so a result can still arrive.
   await db.commands.update("cmd-1", { failed: sent.outcome });
 }
 ```
@@ -100,7 +105,7 @@ const commands: ocpi.CommandsSender = {
 
 `ACCEPTED` means that the charger performed the command. Every other value, such as `FAILED`, `TIMEOUT` or `EVSE_OCCUPIED`, means that it did not.
 
-> **Note:** If no result arrives within `response.timeout` seconds, treat the command as failed.
+> **Note:** If no result arrives within `sent.data.timeout` seconds, treat the command as failed.
 
 ## Receive commands as a CPO
 

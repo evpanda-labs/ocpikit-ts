@@ -1,10 +1,10 @@
 # Errors and error codes
 
-This page lists the error classes, every error code with its cause, and the status codes that ocpikit returns to partners. To resolve a specific error, see [Troubleshooting](../troubleshooting.md).
+This page lists the error classes, every error code with its cause, and the status codes that ocpikit returns to partners. An error that your handler throws reaches the partner as an OCPI response with a status code, and a call returns a refusal or a failure of the partner in its result instead of throwing. To resolve a specific error, see [Troubleshooting](../troubleshooting.md).
 
 ## Error classes
 
-Every error that ocpikit throws is an `OcpikitError` with a `code`, except the four [JavaScript errors](#javascript-errors) below. Two kinds of errors have their own class, because they have more fields. You identify every other error by its code.
+Every error that ocpikit throws is an `OcpikitError` with a `code`, except the [JavaScript errors](#javascript-errors) below. Two kinds of errors have their own class, because they have more fields. You identify every other error by its code.
 
 | Class | `code` | Description |
 |---|---|---|
@@ -14,7 +14,7 @@ Every error that ocpikit throws is an `OcpikitError` with a `code`, except the f
 
 `OcpiError` and `PlatformError` extend `OcpikitError`, which extends `Error`, so you can tell them apart with `instanceof`. Import all three from `@evpanda/ocpikit`.
 
-A call to a party does not throw for what the partner does: it returns a [`ClientResult`](types.md#clientresult), whose `outcome` says whether the partner refused the request or did not respond. A call throws an `OcpikitError` only if nothing was sent. To decide whether to send a request again, see [Decide whether to retry](../guides/send-requests.md#decide-whether-to-retry).
+A call to a party does not throw for what the partner does: it returns a [`ClientResult`](types.md#clientresult), whose `outcome` says whether the partner refused the request or did not respond. A call throws only if nothing was sent, or if your own code failed, such as a validator, a hook or a middleware. See [Errors of a call](client.md#errors-of-a-call). To decide whether to send a request again, see [Decide whether to retry](../guides/send-requests.md#decide-whether-to-retry).
 
 ```ts
 try {
@@ -88,10 +88,17 @@ Three helpers create the common errors, each with an optional message:
 ### PlatformError
 
 ```ts
+import type { Issue } from "@evpanda/ocpikit";
 import { OcpikitError } from "@evpanda/ocpikit";
 
 declare class PlatformError extends OcpikitError {
-  constructor(called: { platformId: string; url: string }, httpStatus: number | undefined, ocpiStatus: number | undefined, message: string, options?: { cause?: unknown });
+  constructor(
+    called: { platformId: string; url: string },
+    httpStatus: number | undefined,
+    ocpiStatus: number | undefined,
+    message: string,
+    options?: { cause?: unknown; issues?: Issue[] | undefined },
+  );
   readonly platformId: string;
   readonly answered: boolean;
   readonly httpStatus: number | undefined;
@@ -116,7 +123,7 @@ try {
 | `answered` | `boolean` | Whether the partner responded. `false` if it could not be reached or was too slow |
 | `httpStatus` | `number` or `undefined` | The HTTP status of the response. `undefined` if there was no response |
 | `ocpiStatus` | `number` or `undefined` | The OCPI status code, if the response was in OCPI's format |
-| `cause` | `unknown` | The network error or the timeout, if there was no response |
+| `cause` | `unknown` | The network error or the timeout, if there was no response. A token in it is replaced by `[token]` |
 
 > **Note:** If `answered` is `false`, you cannot know whether the partner processed the request.
 
@@ -127,12 +134,13 @@ The message starts with the host of the URL, with its port if the URL has one. I
 | The partner returned an OCPI error | `true` | Its status code | `cpo.example.com answered 2003: Unknown location`, with its status message |
 | The partner returned an HTTP error without an OCPI response | `true` | `undefined` | `cpo.example.com answered HTTP 502: the response is not an OCPI envelope` |
 | The partner returned a success that is not an OCPI response, such as an HTML page | `true` | `undefined` | `cpo.example.com answered HTTP 200: the response is not an OCPI envelope` |
+| The partner answered with a redirect, which is followed only for a `GET` when `httpsOnly` is `false` | `true` | `undefined` | `cpo.example.com answered HTTP 302: a redirect is not followed` |
 | The partner returned invalid credentials | `true` | 1000 | `cpo.example.com answered 1000: Credentials is not valid: token: is required`, and `issues` contains the issues |
 | The response to the list of a hub's parties contains no list | `true` | 1000 | `cpo.example.com answered 1000: a list response must carry a list, not object` |
 | The `Link` header of a list contains no URL | `true` | 1000 | `cpo.example.com answered 1000: the next page in the Link header is not a URL` |
-| The `Link` header leads to a page that was already read | `true` | 1000 | `cpo.example.com answered 1000: the Link header's next page is one already read` |
-| The response is larger than `maxBodyBytes` | `true` | `undefined` | `cpo.example.com answered HTTP 200: the answer is larger than 10485760 bytes` |
-| The response has more than one million values, or more than 100 levels of nesting | `true` | `undefined` | `cpo.example.com answered HTTP 200: the answer holds more than 1000000 values` |
+| The `Link` header leads to a page that was already read | `true` | 1000 | `cpo.example.com answered 1000: the next page in the Link header was already read` |
+| The response is larger than `maxBodyBytes` | `true` | `undefined` | `cpo.example.com answered HTTP 200: the response is larger than 10485760 bytes` |
+| The response has more than one million values, or more than 100 levels of nesting | `true` | `undefined` | `cpo.example.com answered HTTP 200: the response holds more than 1000000 values` |
 | The partner's versions or version details are not usable, during a registration | `true` | 1000 | `cpo.example.com answered 1000: the versions answer carries no list` |
 | The partner could not be reached | `false` | `undefined` | `cpo.example.com did not answer: GET https://cpo.example.com/ocpi/2.2.1/locations/LOC1: fetch failed: getaddrinfo ENOTFOUND cpo.example.com` |
 | The partner did not respond within `timeoutMs` | `false` | `undefined` | `cpo.example.com did not answer: GET https://cpo.example.com/ocpi/2.2.1/locations/LOC1: no answer within 30000 ms` |
@@ -163,7 +171,7 @@ Every value of `ErrorCode`, the type of the `code` of an error.
 | `no_endpoint` | The platform has no endpoint for the call, or you have no handler that could receive a result | A call, `acceptInvite`, `updateCredentials`, `syncParties`, `responseUrl` |
 | `missing_party` | The role of the party is needed: it was found in several roles, on different platforms, or the side of a `GET` that exists on both sides is unclear | A call |
 | `missing_param` | A path parameter is missing or empty | A call, `responseUrl` |
-| `invalid_param` | An argument is invalid. See [invalid_param](#invalid_param) | `party`, `on`, a call, `acceptInvite`, `responseUrl`, `syncParties` |
+| `invalid_param` | An argument is invalid. See [invalid_param](#invalid_param) | `party`, `on`, a call, `createInvite`, `acceptInvite`, `responseUrl`, `syncParties` |
 | `foreign_party` | An owner is not your identity, or `toParty` is not one of the platform's parties | A call |
 | `party_taken` | A party of the partner is already connected to the same identity through another platform | `acceptInvite` |
 | `unsafe_url` | A URL is not allowed under `httpsOnly` | A call, `acceptInvite`, `updateCredentials`, `unregister`, `syncParties` |
@@ -183,15 +191,20 @@ An argument of a method is invalid. The message names it.
 | The role of a party does not exist in OCPI | `a party's role is one of CPO, EMSP, HUB, NAP, NSP, OTHER, SCSP, and not MSP` |
 | An invite has no URL or no token | `an invite is { versionsUrl, token }: the platform's versions URL, and the token it gave you` |
 | The event passed to `on` does not exist | `there is no event platform.register` |
-| An id in the path is `.` or `..` | `the path parameter location_id cannot be ..: a URL cannot carry it` |
+| An id in the path is `.` or `..` | `getLocation: the path parameter location_id cannot be ..: a URL cannot carry it` |
 | `next` is not a page of the list | `listLocations: next is not a page of this list; give page.next as the same call on the same party returned it` |
+| The counts in `next` were changed | `listLocations: next was changed; give page.next as the same call on the same party returned it` |
 | The last argument is not a `CallOptions` object | `putToken: its last argument is its options (correlationId, toParty, signal, timeoutMs), and this is something else` |
+| The parameters of a call are not one object | `getLocation: its parameters are one object, such as { location_id }` |
+| A call that sends an object received none | `putLocation: it sends Location, and none was given` |
 | `getCdr` received something other than a complete URL, such as the id of the CDR | `getCdr takes the URL the platform gave for the CDR: what postCdr answered` |
 | A result call received something other than a complete URL | `postCommandResult takes the response_url the platform gave with its request` |
 | An id of the object differs from the parameters | `patchToken: the object's uid is not the token_uid given` |
 | A correlation id is not 1 to 255 printable ASCII characters | `postCdr: correlationId must be 1 to 255 printable ASCII characters` |
 | `timeoutMs` is outside its limits | `postCdr: timeoutMs must be a whole number of milliseconds, 1 to 2147483647` |
 | `syncParties` received a platform that is not a hub | `platform <id> is not a hub: its parties are those of its credentials` |
+
+These arguments are also refused with `invalid_param`, and the message names the argument: an invite whose `versionsUrl` is not a URL, an `identity` option of `party`, `createInvite` or `acceptInvite` without a `country_code` or `party_id`, a `toParty` option without them, and a `signal` option that is not an `AbortSignal`.
 
 ### invalid_result
 
@@ -202,9 +215,12 @@ Thrown while the server handles a request, if the result of your handler cannot 
 | A list handler does not return `{ items, total }` | `listLocations must return { items, total }, a list and a number` |
 | The handler returns nothing, `undefined` or `null`, where OCPI requires an object | `getLocation returned nothing; for an object you do not have, throw OcpiError.notFound()` |
 | The handler returns an object of another identity than `req.toParty` | `listSessions returned an object of NL-XYZ, and this platform is connected to NL-EXA: answer with req.toParty's` |
+| A receiver's `GET` handler returns an object of another party than the one in the URL or, where the URL names none, than the partner's parties | `getCdr returned an object of NL-BBB, which did not ask for it: look it up by its owner too` |
 | The handler returns an invalid object, and `blockInvalidResponses` is `true` | `getLocation returned an invalid object: ...`, with the first ten issues |
 
-The last two checks run after your `afterHandle` hooks, so they also apply to data that a hook has replaced. A hook that breaks the response is also refused:
+A list handler that returns more items than `req.query.limit`, or a `total` that is not a whole number of 0 or more, is refused in the same way.
+
+The last three checks run after your `afterHandle` hooks, so they also apply to data that a hook has replaced. A hook that breaks the response is also refused:
 
 | Cause | Message |
 |---|---|
@@ -216,7 +232,7 @@ Your code does not receive this error. The server sends OCPI status 3000 to the 
 
 ## JavaScript errors
 
-Four mistakes in your code throw a standard JavaScript error immediately, not an `OcpikitError`.
+These mistakes in your code throw a standard JavaScript error immediately, not an `OcpikitError`.
 
 | Error | Thrown by | Cause |
 |---|---|---|
@@ -224,6 +240,7 @@ Four mistakes in your code throw a standard JavaScript error immediately, not an
 | `RangeError` | `new OcpiError` | The HTTP status is not 200, and not 400 to 599 |
 | `Error` | `ocpi.validate`, `ocpi.decode` | The version has no object of that name: `OCPI 2.2.1 has no object Nope` |
 | `SyntaxError` | `ocpi.decode` | The text is not JSON |
+| `TypeError` | `evseId`, `contractId` | An option does not match its format. The message names the option. See [Errors](ids.md#errors) |
 | `TypeError` | `ocpi.calculateCost` | The input is not an object, `timeZone` or `decimals` is invalid, or `tariffs` or `periods` is not a list. See [Errors](pricing.md#errors) |
 
 ## Responses to errors
@@ -236,13 +253,16 @@ In OCPI, the response to a readable request has HTTP status 200, and its `status
 | 2000 | 404 | The method and path are not an operation of the server, or not one that this platform may use |
 | 2000 | 404 | A hub requests the Hub Client Info of a party that is not in the registry, and you have no `hubclientinfo` handler |
 | 2000 | 401 | The token is unknown or missing, is valid only for registration, or belongs to a platform that is registered with the other OCPI version |
+| 2000 | 401 | The platform is connected to an identity that is no longer in your `identities`. It can still delete its credentials |
 | 2000 | 405 | Credentials: a `POST` from a registered platform, or a `PUT` or `DELETE` from a platform that is not registered |
 | 2000 | 501 | A method that you set to `notImplemented`, other than a command or `putChargingPreferences` |
 | 2000 | 200 | Credentials: a later request replaced this one |
 | 2000 | 200 | Credentials or Hub Client Info: a party is already connected to the same identity through another platform |
 | 2001 | 200 | The body is invalid, or its `id` or owner differs from the URL |
+| 2001 | 200 | Tokens: the `type` of a `PUT` or `PATCH` body differs from the `type` query, which is `RFID` if the URL has none |
 | 2001 | 200 | A query parameter is missing or invalid |
 | 2001 | 200 | The routing headers name a party that is not the platform's, or an identity that the platform is not connected to |
+| 2001 | 200 | A hub's `OCPI-from` headers are not a valid country code and party id |
 | 2001 | 200 | The owner in the body is not a party of the platform |
 | 2001 | 400 | The body is missing, is not JSON, or is incomplete. Or a part of the URL cannot be decoded |
 | 2001 | 404 | The owner in the URL is not a party of the platform |

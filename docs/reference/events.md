@@ -1,6 +1,6 @@
 # Events
 
-This page lists every event that the server and the client emit, with its fields. Add a listener with [`on`](#on), on the object that emits the event. For an introduction, see [Monitor events](../guides/production.md#monitor-events).
+This page lists every event that the server and the client emit, with its fields. ocpikit emits an event when a request is refused before your handler, when a handler fails, when an object is invalid, when a `GET` is retried, and when a registration changes or fails. A listener on the server and one on the client follow every partner, with no code in your handlers. Add a listener with [`on`](#on), on the object that emits the event. For an introduction, see [Monitor events](../guides/production.md#monitor-events).
 
 ## Every event
 
@@ -80,7 +80,7 @@ Events contain ids and results, never tokens or bodies.
 
 - **When:** as soon as the event happens. The listeners of the event's type run first, in the order in which you added them, and then those of `"*"`.
 - **Not awaited:** ocpikit does not wait for a listener, so slow work does not delay a request or a call.
-- **One copy:** an event is copied once, and every listener receives the same object. A change by one listener is visible to the next, but never reaches the request, the call or your handler.
+- **A copy each:** every listener receives its own copy of the event. A change by one listener reaches no other listener, and never the request, the call or your handler.
 - **Errors:** if a listener throws, or its promise rejects, the request or the call is not affected. ocpikit writes the error to the console as `ocpikit: an event listener failed`, with the event's type.
 - **No listener:** if no listener exists for an event, the event is not created.
 
@@ -137,15 +137,19 @@ It also has `version`, `module`, `side` and `operation` if the URL is a known op
 | `unknown_endpoint` | The identity of the platform has no role on that side of the module | 404 |
 | `unknown_endpoint` | Hub Client Info from a platform that is not a hub, and you have no handler for it | 404 |
 | `unknown_token` | The token is missing, or does not belong to a `PENDING` or `REGISTERED` platform | 401 |
+| `unknown_token` | Your [`authentication`](configuration.md#authentication) threw an `OcpiError` | The error's HTTP status |
 | `not_registered` | A token that is valid only for registration was used for something other than the versions and sending credentials | 401, or 405 for a `PUT` or `DELETE` of credentials |
 | `not_registered` | The platform is registered with the other OCPI version | 401 |
+| `not_registered` | The platform is connected to an identity that is no longer in your `identities`, and the request does not delete its credentials | 401 |
 | `not_owner` | The object belongs to a party that the platform does not have, or not in that role | 404 if the URL names the party, 200 if the body does |
 | `not_owner` | A hub acts for a party that another of your platforms has | 404 if the URL names the party, 200 otherwise |
+| `invalid_request` | A registered platform sends its credentials with `POST` again | 405 |
 | `invalid_request` | The body is missing, is not JSON, is too large or is invalid | 400, 413 or 200 |
 | `invalid_request` | The partner did not send the complete body | 400 |
 | `invalid_request` | A query parameter is missing or invalid | 200 |
 | `invalid_request` | The routing headers name a party that is not the platform's, or an identity that the platform is not connected to | 200 |
-| `invalid_request` | The `id` or the owner in the body differs from the URL | 200 |
+| `invalid_request` | A hub's `OCPI-from` headers are not a valid country code and party id | 200 |
+| `invalid_request` | The `id` or the owner in the body differs from the URL, or the `type` of a token differs from the `type` query | 200 |
 | `invalid_request` | A part of the URL cannot be decoded | 400 |
 | `invalid_request` | Your middleware or a `beforeHandle` hook threw an `OcpiError` before the handler ran | The error's HTTP status |
 

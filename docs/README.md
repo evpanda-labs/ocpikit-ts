@@ -1,6 +1,6 @@
 # Documentation
 
-The documentation of ocpikit for TypeScript. If you are new to ocpikit, start with the Introduction and the Quickstart. The code on these pages imports OCPI 2.2.1 as `ocpi`, as [Import paths](installation.md#import-paths) shows.
+The documentation of ocpikit for TypeScript, in reading order: how to build a CPO or an eMSP with it, and every method, setting and type. If you are new to ocpikit, start with the Introduction and the Quickstart, which runs a CPO and an eMSP on your machine. The code on these pages imports OCPI 2.2.1 as `ocpi`, as [Import paths](installation.md#import-paths) shows.
 
 ## Getting started
 
@@ -26,15 +26,15 @@ The documentation of ocpikit for TypeScript. If you are new to ocpikit, start wi
 | [Configure the client and server](guides/configure.md) | What each one does, and how to create, start and use them |
 | [Implement the platform registry](guides/platform-registry.md) | Store your connections, and authenticate partners |
 | [Implement handlers](guides/handlers.md) | Serve your data, and store what partners send |
-| [Send requests](guides/send-requests.md) | Send objects, read lists and handle errors |
 | [Register with a partner](guides/registration.md) | Create or accept an invite, renew credentials, end a connection, and use a hub |
+| [Send requests](guides/send-requests.md) | Send objects, read lists and handle errors |
+| [Send and receive commands](guides/commands.md) | Start and stop sessions remotely, and handle the result that arrives later |
 | [Create and validate objects](guides/objects.md) | Create, validate, update and store OCPI objects, and add your own rules |
+| [Add middleware and hooks](guides/middleware.md) | Run your own code around requests and calls, and use your own logger or authentication |
 | [Generate EVSE and contract ids](guides/ids.md) | Make the `evse_id` of an EVSE and the `contract_id` of a token in OCPI's format, with a chosen or random instance |
 | [Check a tariff](guides/check-tariffs.md) | Find the problems in a tariff that validation cannot see, before you publish it |
 | [Check charging periods](guides/check-charging-periods.md) | Find the problems in the charging periods of a session or a CDR, before you send or price it |
 | [Calculate CDR costs](guides/costs.md) | Every step of the calculation, rounding, assumptions, options, examples and use in production |
-| [Send and receive commands](guides/commands.md) | Start and stop sessions remotely, and handle the result that arrives later |
-| [Add middleware and hooks](guides/middleware.md) | Run your own code around requests and calls, and use your own logger or authentication |
 | [Production checklist](guides/production.md) | What to check before you go live, how to monitor events, and how to test your handlers |
 
 ## API reference

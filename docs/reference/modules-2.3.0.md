@@ -1,6 +1,8 @@
 # OCPI 2.3.0 modules
 
-This page lists every module of OCPI 2.3.0 that ocpikit supports, its two sides, and every operation of each side. ocpikit does not support Invoice Reconciliation, which the second edition of 2.3.0 added. A client and a server use one version: set `ocpiVersion: "2.3.0"`, and import the types from `@evpanda/ocpikit/v230`.
+This page lists every module of OCPI 2.3.0 that ocpikit supports, its two sides, and every operation of each side. As in 2.2.1, you write one handler method for each operation, and ocpikit serves its URL, checks the token and validates the body before the method runs.
+
+ocpikit does not support Invoice Reconciliation, which the second edition of 2.3.0 added. A client and a server use one version: set `ocpiVersion: "2.3.0"`, and import the types from `@evpanda/ocpikit/v230`.
 
 The tables have the same format as on the page for 2.2.1. [How to read this page](modules-2.2.1.md#how-to-read-this-page) explains the columns, the lists and the calls.
 
@@ -24,6 +26,7 @@ The eight modules of 2.2.1 keep every operation, with the same paths. OCPI 2.3.0
 | `ConnectorType` | Adds `MCS` and `SAE_J3400` |
 | `ParkingRestriction` | Adds `EMPLOYEES`, `TAXIS` and `TENANTS` |
 | `CdrDimensionType` | Adds `RESERVATION_EXPIRES` and `RESERVATION_OVERTIME` |
+| Open enums | 13 enums, such as `ConnectorType` and `Facility`, are open to values that OCPI does not list. ocpikit keeps them closed on purpose: see [Closed enums](validation.md#closed-enums) |
 
 The two versions have separate types. A `v221.Tariff` is not a `v230.Tariff`, and a client or a server validates only against its own version.
 
@@ -223,6 +226,8 @@ The sender side, implemented by `EMSP`. Add it to the server as `handlers: { com
 |---|---|---|---|---|---|---|
 | `postCommandResult` | POST | `/` | `CommandResult` | nothing | required | Receive asynchronous command result. |
 
+The `ref` of [`responseUrl`](server.md#responseurl) follows the path of `postCommandResult`, in `req.params.ref`.
+
 ### CommandsReceiver
 
 The receiver side, implemented by `CPO`. Add it to the server as `handlers: { commands: { receiver: yourHandler } }`. It depends on `locations` and `sessions`.
@@ -247,6 +252,8 @@ The sender side, implemented by `EMSP`, `SCSP`. Add it to the server as `handler
 |---|---|---|---|---|---|---|
 | `postChargingProfileResult` | POST | `/response` | one of `ActiveChargingProfileResult`, `ChargingProfileResult`, `ClearProfileResult` | nothing | required | Receive asynchronous charging profile result. |
 | `putActiveChargingProfile` | PUT | `/{session_id}` | `ActiveChargingProfile` | nothing | required | Receive updated ActiveChargingProfile. |
+
+The `ref` of [`responseUrl`](server.md#responseurl) follows the path of `postChargingProfileResult`, in `req.params.ref`.
 
 ### ChargingProfilesReceiver
 

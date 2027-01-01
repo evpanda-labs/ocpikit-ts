@@ -1,6 +1,6 @@
 # Configure the client and server
 
-An OCPI integration built with ocpikit has two objects. The **server** receives requests from your partners, and the **client** sends requests to them. This guide explains the role of each one, and how to create and use them.
+An OCPI integration built with ocpikit has two objects, each created from one configuration object: the **server** receives requests from your partners, and the **client** sends requests to them. You give both your identities and your platform registry, and they take care of OCPI's URLs, tokens and headers, so that your code names only a partner and an operation.
 
 ```text
         Your application                                       Your partner
@@ -63,7 +63,7 @@ const server = createOcpiServer({
 | [`baseUrl`](../reference/configuration.md#baseurl) | Required. The public URL where partners reach your server. ocpikit adds the OCPI paths, such as `/versions` and `/2.2.1/locations` |
 | [`identities`](../reference/configuration.md#identities) | Required. The companies you represent. See [Define your identities](#define-your-identities) |
 | [`registry`](../reference/configuration.md#registry) | Required. Your platform registry, which keeps the connections to your partners in your database. See [Implement the platform registry](platform-registry.md) |
-| [`handlers`](../reference/configuration.md#handlers) | Your implementation of each module that you support. See [Implement handlers](handlers.md) |
+| [`handlers`](../reference/configuration.md#handlers) | Your implementation of each functional module that you support. Versions and Credentials are built in. See [Implement handlers](handlers.md) |
 
 These settings are optional:
 
@@ -198,16 +198,7 @@ There is no setting for the responses that you receive: the client returns an in
 
 ### Send requests with the client
 
-Select a partner with [`client.party`](../reference/client.md#party), and call the method for the operation:
-
-```ts
-const volt = client.party({ country_code: "IN", party_id: "VLT" });
-
-await volt.locations.putLocation(location);
-await volt.sessions.putSession(session);
-```
-
-The client finds the partner's URL and token in your platform registry, validates the object, sets the OCPI headers and returns the result. [Send requests](send-requests.md) covers lists, errors and retries.
+Select a partner with [`client.party`](../reference/client.md#party), and call the method of the operation. Each call returns a result whose `outcome` says how it went: a refusal or no response does not throw. The client finds the partner's URL and token in your platform registry, validates the object and sets the OCPI headers. [Send requests](send-requests.md) covers results, lists and retries.
 
 The partner must be registered first. Registration is a task of the server, because the partner sends requests to it during the process. See [Register with a partner](registration.md).
 
@@ -226,8 +217,9 @@ The server and the client both accept these settings:
 | [`logging`](../reference/configuration.md#logging) | One log line for each request. See [Use your own logger](middleware.md#use-your-own-logger) |
 | [`timeoutMs`](../reference/configuration.md#timeoutms) | How long a request that you send waits for a response. The default is 30 seconds |
 | [`retry`](../reference/configuration.md#retry) | How many times a `GET` request is tried, and the delay between attempts. The default is 3 attempts. Other requests are sent once |
+| [`maxBodyBytes`](../reference/configuration.md#maxbodybytes) | The largest body read from a partner, in a request or a response. The default is 10 MB |
 
-A setting applies only to the object that you set it on. [Define the common settings once](#define-the-common-settings-once) shows how to give the same settings to both. The server uses `timeoutMs`, `retry` and `httpsOnly` too, because it sends requests during registration.
+A setting applies only to the object that you set it on. [Define the common settings once](#define-the-common-settings-once) shows how to give the same settings to both. The server uses `timeoutMs`, `retry`, `httpsOnly` and `maxBodyBytes` too, for the requests that it sends during registration.
 
 [Configuration options](../reference/configuration.md) describes every setting, with its default value and limits.
 

@@ -1,6 +1,6 @@
 # Add middleware and hooks
 
-Middleware and hooks run your own code around the requests that you receive and the requests that you send. You write a task once, such as a limit on the number of requests, and do not repeat it in every [handler](handlers.md).
+Middleware and hooks run your own code around the requests that you receive and the requests that you send. You write a task once, such as a limit on the number of requests, and do not repeat it in every [handler](handlers.md). Each is a function in a list of the server or the client. ocpikit calls them in order, after its own checks: a server middleware runs once the partner is authenticated, and a hook once the object is validated.
 
 ## When to use which
 
@@ -8,7 +8,7 @@ Middleware and hooks run your own code around the requests that you receive and 
 |---|---|---|
 | Use it for | Tasks that are the same for every operation | Tasks for the object of a specific operation |
 | Examples | Limit requests, measure response times, add a header | Check a token in your database, create an invoice for a CDR |
-| Runs for | Every request from a known partner that passes the sender and recipient checks, also if it fails later | Only requests with a valid object |
+| Runs for | Every request from a known partner that passes the sender and recipient checks, and every call, also if it fails later | A request or call whose object is valid, or any object if `blockInvalidRequests` is `false`. `afterCall` runs only for the outcomes `valid` and `invalid` |
 
 The server and the client have separate middleware and hooks. [Request lifecycle](../concepts/request-lifecycle.md#requests-you-receive) shows the order of all steps in a diagram.
 
@@ -96,7 +96,7 @@ const client = createOcpiClient({
 });
 ```
 
-On the client, `next()` returns every response of the partner, also an error. It throws only if the partner does not respond. The call then turns the response into its [result](../reference/client.md#the-result-of-a-call), with the outcome `unreachable` if `next()` threw. A middleware that returns its own response, without calling `next()`, gets the outcome that the partner's response would.
+On the client, `next()` returns every response of the partner, also an error. It throws a `PlatformError` if no response came, or if the response is larger than [`maxBodyBytes`](../reference/configuration.md#maxbodybytes). The call then turns the response into its [result](../reference/client.md#the-result-of-a-call). If your middleware lets the error through, the outcome is `unreachable` if no response came. A response that is too large is `unreadable`, with the rule `too_large`, or `refused` if its HTTP status is not 2xx. A middleware that returns its own response, without calling `next()`, gets the outcome that the partner's response would.
 
 [`ClientMiddleware`](../reference/request.md#clientmiddleware) describes the type.
 

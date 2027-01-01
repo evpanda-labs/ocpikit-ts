@@ -1,13 +1,13 @@
 # Production checklist
 
-Review these lists before you connect to a real partner. The links lead to the guides with the details.
+Review these lists before you connect to a real partner. ocpikit already handles the tokens, validation, timeouts and retries, so the lists cover what stays with you: your network, your security, your data and your operations. The links lead to the guides with the details.
 
 ## Server and network
 
 | Check | Details |
 |---|---|
 | [`baseUrl`](../reference/configuration.md#baseurl) is your public `https` address | Partners call it, and every URL that you send them starts with it. [Test it](configure.md#mount-and-start-the-server) from outside your network |
-| Your proxy forwards complete requests | The full path, the `Authorization`, `X-` and `OCPI-` headers, and bodies of up to 10 MB |
+| Your proxy forwards complete requests | The full path, the `Authorization`, `X-` and `OCPI-` headers, and bodies of up to [`maxBodyBytes`](../reference/configuration.md#maxbodybytes), 10 MB by default |
 | The server is mounted before any body parser | A parser changes exact numbers. See [Mount and start the server](configure.md#mount-and-start-the-server) |
 | All instances share one platform registry | You can then run several instances behind one `baseUrl` |
 
@@ -17,7 +17,7 @@ Review these lists before you connect to a real partner. The links lead to the g
 |---|---|
 | The platform registry uses your database, and the tokens are protected | See [Implement the platform registry](platform-registry.md) |
 | [`httpsOnly`](../reference/configuration.md#httpsonly) is on | It is on by default. Turn it off only during development |
-| Your firewall blocks calls to your private network | `httpsOnly` refuses private addresses, but it cannot detect a host name that points to one |
+| Your firewall blocks calls to your private network | `httpsOnly` refuses private addresses and host names that resolve to one, also when a name changes its address after the check. A firewall rule also covers your own code's requests |
 | Partners read only their own data | Filter sessions and CDRs by partner. See [Return a list](handlers.md#return-a-list) |
 | Invites are sent through a secure channel | Anyone who has an invite can register. See [Create an invite](registration.md#create-an-invite) |
 | The number of requests is limited | See [Server middleware](middleware.md#server-middleware) |
@@ -27,6 +27,7 @@ Review these lists before you connect to a real partner. The links lead to the g
 | Check | Details |
 |---|---|
 | All your objects are valid | One invalid object stops a complete page of a list. See [Check all your objects](objects.md#check-all-your-objects) |
+| Every call's outcome is checked | A refusal or no response is the call's `outcome`, not an error. See [Use the result](send-requests.md#use-the-result) |
 | CDRs always arrive | Store a CDR before you send it, and try again if sending fails. See [Decide whether to retry](send-requests.md#decide-whether-to-retry) |
 | Duplicate CDRs are ignored | A partner sends a CDR again if your response was lost |
 | Lists are read regularly | Run a job that reads the changes of each partner, because an update can be lost. See [Read a list](send-requests.md#read-a-list) |
@@ -67,6 +68,8 @@ These events indicate a problem:
 | [`object.flagged`](../reference/events.md#objectflagged) | Both | An object is invalid |
 | [`handshake.failed`](../reference/events.md#handshakefailed) | Server | A registration or a renewal failed |
 | [`party.refused`](../reference/events.md#partyrefused) | Server | A party was skipped, because another platform has it |
+
+A call that the partner refuses, or that gets no response, is not an event: it is the call's `outcome`.
 
 > **Note:** Do not rely on the HTTP status alone. OCPI returns most errors with HTTP 200, and the actual result is in the OCPI status. To measure it, [read the response in a middleware](middleware.md#read-the-response).
 

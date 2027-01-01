@@ -1,6 +1,6 @@
 # Request and handler types
 
-This page describes the types of handlers, middleware, hooks, custom authentication and logging, and the request and call objects that they receive.
+This page lists the types of handlers, middleware, hooks, custom authentication and logging, and the request and call objects that they receive. A handler receives a request that ocpikit has already authenticated, routed and validated, with typed parameters and OCPI's default values, and returns plain data, which ocpikit sends in OCPI's response format.
 
 ## Exchange
 
@@ -72,7 +72,7 @@ Your party that the request is for: the company that the platform is connected t
 
 The party that sent the request. ocpikit uses the first of these that exists:
 
-1. The party in the `OCPI-from` headers. If it is not one of the platform's parties, the request is refused with OCPI status 2001 before your handler.
+1. The party in the `OCPI-from` headers, the routing headers that name the sender. If it is not one of the platform's parties, the request is refused with OCPI status 2001 before your handler. From a hub, the headers must hold a valid country code and party id, or the request is refused in the same way.
 2. The only party of the platform. A CPO and an eMSP with the same codes count as one party.
 3. For a hub, the party of the hub itself.
 
@@ -90,7 +90,7 @@ import type { Next, OcpiResponse, ServerRequest } from "@evpanda/ocpikit";
 type ServerMiddleware = (req: ServerRequest, next: Next) => Promise<OcpiResponse>;
 ```
 
-A function in the server's [`middleware`](configuration.md#middleware-server). It runs around every request from a known platform to one of the server's [endpoints](server.md#endpoints), including Versions and Credentials, before the body is read.
+A function in the server's [`middleware`](configuration.md#middleware-server). It runs around every request from a known platform to one of the server's [endpoints](server.md#endpoints), including Versions and Credentials, before the body is read. One case reads the body earlier: see [Requests you receive](../concepts/request-lifecycle.md#requests-you-receive).
 
 - **`next()` never rejects.** It resolves with the response that the partner receives, also if the request is refused or your handler fails.
 - **To refuse a request,** throw an [`OcpiError`](errors.md#ocpierror), or return your own response without calling `next`.
@@ -122,7 +122,7 @@ type ClientMiddleware = (call: ClientCall, next: Next) => Promise<OcpiResponse>;
 A function in the client's [`middleware`](configuration.md#middleware-client). It runs around every call that you make, after your object has been validated and your [`beforeCall` hooks](#hooks) have run.
 
 - **`next()` resolves with the partner's response,** also with an error. The call turns it into its [result](client.md#the-result-of-a-call) after your middleware, with the outcome `refused` for an error.
-- **`next()` throws** only if there was no readable response: the partner did not respond, or the response is larger than `maxBodyBytes`. If your middleware lets the error through, the outcome is `unreachable` or `unreadable`.
+- **`next()` throws** only if there was no readable response: the partner did not respond, or the response is larger than [`maxBodyBytes`](configuration.md#maxbodybytes). If your middleware lets the error through, the outcome is `unreachable` if there was no response. A response that is too large is `unreadable`, or `refused` if its HTTP status is not 2xx.
 - **A response that your middleware returns itself,** without `next()`, gets the outcome that the partner's response would. Its result has no `timestamp`.
 - **A `GET` request and its retries** are one call: they all happen inside one `next()`.
 - **An error that the middleware throws** is thrown by the call.
@@ -150,7 +150,7 @@ A call, as client middleware receives it.
 | `fromParty` | Your identity that sends the call, in the role of this operation |
 | `toParty` | The party that receives the call. `undefined` if a hub finds the party |
 | `body` | The object that is sent, or `undefined`. It is already converted to JSON, so changing it has no effect |
-| `headers` | The headers that are sent. You can add headers, except `X-Request-ID` and `X-Correlation-ID`, which ocpikit sets. The token is added after your middleware |
+| `headers` | The headers that are sent. You can add headers, except `X-Request-ID` and `X-Correlation-ID`, which ocpikit sets. The token is added after your middleware, unless your middleware sets an `Authorization` header of its own |
 
 ### OcpiResponse
 
@@ -169,7 +169,7 @@ A response: the result of `next()`, and the return value of a middleware.
 | Field | Description |
 |---|---|
 | `httpStatus` | The HTTP status |
-| `ocpiStatus` | OCPI's `status_code`, where 1000 is success. `undefined` for a response that is not OCPI, such as the error page of a proxy. If your own response on the server leaves it `undefined`, ocpikit sends 1000 for an HTTP status below 300, and 2000 for any other |
+| `ocpiStatus` | OCPI's `status_code`, where 1000 is success. `undefined` for a response that is not OCPI, such as the error page of a proxy. If your own response on the server leaves it `undefined`, ocpikit sends 1000 for an HTTP status below 300, 3000 for an HTTP status of 500 or more, and 2000 for any other |
 | `message` | OCPI's `status_message`, if there is one |
 | `headers` | The headers of the response. Headers that server middleware sets are sent, except the two ids, which always come from the request. The routing headers are set unless you set them |
 | `data` | The object or the list, with exact numbers. In the response to a call, data that a middleware replaced is validated again |
@@ -287,8 +287,8 @@ The response of a handler or a call that has succeeded.
 | Field | In `afterHandle` | In `afterCall` |
 |---|---|---|
 | `httpStatus`, `ocpiStatus`, `message` | 200, 1000 and `Success`. They cannot be changed | As the partner sent them |
-| `headers` | The headers of the response, including the pagination headers of a list and the `Location` of a CDR. Headers that you set are sent, except the content type and the two ids | A copy of the partner's headers, unchanged. The `Location` of a CDR can be a relative URL |
-| `data` | The object, or the items of the page, before validation. Do not change it. A value that you assign instead is validated and sent | The object, or the items of the page without the rejected ones |
+| `headers` | The headers of the response, including the pagination headers of a list and the `Location` of a CDR. Headers that you set are sent, except the content type and the two ids | A copy of the partner's headers. A change to it does not change the result. The `Location` of a CDR can be a relative URL |
+| `data` | The object, or the items of the page, before validation. Do not change it. A value that you assign instead is validated and sent | The object, or the items of the page without the rejected ones. These are the objects of the call's result, so a change to one changes the result |
 
 `data` is `undefined` if the operation returns nothing, and a value that a hook sets there is not sent. It never contains a token: if a response repeats a token, it has `[token]` instead.
 
@@ -331,7 +331,7 @@ One request that you received or sent, after it has finished.
 | `url` | `string` | The path of a request that you received, or the complete URL of a request that you sent, without the query |
 | `httpStatus` | `number` or `undefined` | The HTTP status. `undefined` if the partner did not respond |
 | `durationMs` | `number` | The duration in whole milliseconds, including retries |
-| `platformId` | `string`, optional | The id of the platform. Missing if the token is unknown |
+| `platformId` | `string`, optional | The id of the platform. Missing if the URL or the token is unknown |
 | `operation` | `string`, optional | The name of the operation. Missing if the URL is unknown, and for the requests of a registration |
 | `requestId` | `string` | The `X-Request-ID` |
 | `correlationId` | `string` | The `X-Correlation-ID` |
@@ -409,7 +409,7 @@ A method that OCPI requires cannot be `notImplemented`.
 ### None
 
 ```ts
-type None = Record<string, never>;
+type None = Record<never, never>;
 ```
 
 No parameters: the `Params` or `Query` of an operation without parameters.
@@ -428,7 +428,7 @@ The return value of a list handler: one page of objects, and the total number.
 | Field | Type | Description |
 |---|---|---|
 | `items` | `T[]` | The objects of this page: at most `req.query.limit`, starting at `req.query.offset` |
-| `total` | `number` | The total number of objects that match the filters, on all pages |
+| `total` | `number` | The total number of objects that match the filters, on all pages: a whole number of 0 or more |
 
 ### PageQuery
 
@@ -464,13 +464,15 @@ A method returns the result that its interface defines, directly or as a promise
 
 For a list, the server sets the pagination headers: `X-Total-Count` is `total`, `X-Limit` is `maxPageSize`, and a `Link` to the next page is set if more objects follow.
 
-Four results are refused, and the partner receives OCPI status 3000:
+Six results are refused, and the partner receives OCPI status 3000:
 
 | The method returns | Result |
 |---|---|
 | Nothing, `undefined` or `null`, where OCPI requires an object | Refused with `invalid_result` |
 | Something other than `{ items, total }` for a list | Refused with `invalid_result` |
+| More items than `req.query.limit`, or a `total` that is not a whole number of 0 or more | Refused with `invalid_result` |
 | An object whose `country_code` and `party_id` are not those of `req.toParty` | Refused with `invalid_result`. The object of another company is never sent |
+| For a receiver's `GET`, an object of another party than the one in the URL or, where the URL names none, than the partner's parties | Refused with `invalid_result`. Look the object up by its owner too |
 | An invalid object | Refused with `invalid_result` if `blockInvalidResponses` is `true`. Sent if it is `false` |
 
 A value that an `afterHandle` hook sets instead is refused for the same reasons. An invalid object also causes an [`object.flagged`](events.md#objectflagged) event and a warning on the console, in both cases. If an object does not exist, throw `OcpiError.notFound()`.

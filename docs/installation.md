@@ -1,6 +1,6 @@
 # Installation
 
-This page lists the requirements of ocpikit, and shows how to install and verify it. Install the package from npm:
+This page installs ocpikit and checks that it runs, with one command and one short file. It also lists the import paths, and shows how to point your coding agent at the documentation that ships with the package. Install the package from npm:
 
 ```bash
 npm install @evpanda/ocpikit
@@ -15,7 +15,7 @@ npm install @evpanda/ocpikit
 | TypeScript | Optional. Version 5.6 or later, with `"moduleResolution"` set to `"NodeNext"` or `"Bundler"` |
 | Node.js types | For TypeScript projects, `@types/node`. TypeScript 6 and later also require `"types": ["node"]` in your `tsconfig.json` |
 
-ocpikit has two dependencies, which are installed automatically: `ajv` and `ajv-formats`.
+ocpikit has three dependencies, which are installed automatically: `ajv` and `ajv-formats`, which validate objects, and `undici`, whose connection pool lets ocpikit check every address that it connects to.
 
 > **Note:** Bun and Deno work through [`server.fetch`](reference/server.md#fetch), but are not part of the test suite. Cloudflare Workers and other edge runtimes are not supported.
 

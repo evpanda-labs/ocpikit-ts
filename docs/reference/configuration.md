@@ -1,6 +1,8 @@
 # Configuration options
 
-This page describes every setting of `createOcpiServer` and `createOcpiClient`, with its type, default value and limits. For an introduction, see [Configure the client and server](../guides/configure.md).
+This page lists every setting of `createOcpiServer` and `createOcpiClient`, with its type, default value and limits. Only `ocpiVersion`, `identities`, `registry` and the server's `baseUrl` are required, and ocpikit checks every setting when it creates the object: a wrong setting throws there, at startup, and not later during a request.
+
+For an introduction, see [Configure the client and server](../guides/configure.md).
 
 ## createOcpiServer
 
@@ -124,7 +126,7 @@ If a platform was registered with the other version, its requests are refused, a
 - **Default:** none. Required.
 - **Limits:** at least one party. Each party has a role other than `HUB`, and `business_details` with a name. A party with the same codes and role occurs once.
 
-Your own parties: for each company that you represent, one party for each of its roles. A company that is both a CPO and an eMSP is two entries, with the same codes and different roles. Each can have its own business details, as in OCPI's credentials.
+Your own parties: for each company that you represent, one party for each of its roles. A company that is both a CPO and an eMSP is two entries, with the same codes and different roles. Each can have its own business details, as in OCPI's credentials, the object that two platforms exchange when they register.
 
 ```ts
 const identities: Party[] = [
@@ -136,6 +138,8 @@ const identities: Party[] = [
 Parties with the same codes are one company. Every platform is connected to one company, which is named by its codes, `{ country_code, party_id }`. If all entries have the same codes, you never name the company. Otherwise, pass `identity` to `createInvite`, `acceptInvite` and `client.party`.
 
 ocpikit reads the identities from this setting for every request, call and registration, and never stores them. If you use a function, ocpikit calls it each time, so it must be fast.
+
+If you remove a company, the requests of the platforms that are connected to it are refused with HTTP 401, as for a platform that is not registered. Such a platform can still delete its credentials, to end the connection.
 
 ocpikit checks a list when it creates the server or the client, and throws `invalid_config` if the list is invalid. It checks the result of a function each time, and throws `invalid_identities` if the result is invalid. Country codes and party ids are converted to upper case.
 
@@ -195,11 +199,13 @@ How long a call waits for a response, in milliseconds. Each attempt of a `GET` r
 
 > **Note:** A server also sends requests: during a registration, a renewal and the end of a connection, and to read the parties behind a hub. The `timeoutMs`, `retry` and `httpsOnly` of the server apply to these requests. They are logged, but your hooks and middleware do not run for them.
 
+A server also waits `timeoutMs` for the body of a request that it receives. A body that does not arrive in time is refused with HTTP 408 and OCPI 2001.
+
 ### retry
 
 - **Type:** `{ attempts?: number; delayMs?: number }`
 - **Default:** `{ attempts: 3, delayMs: 1000 }`. If you set only one of the two values, the other keeps its default.
-- **Limits:** whole numbers. `attempts` is 1 or more, and `delayMs` is 0 to 2147483647.
+- **Limits:** whole numbers. `attempts` is 1 to 10, and `delayMs` is 0 to 2147483647.
 
 How a `GET` request is retried after a network error, a timeout, HTTP 429 or HTTP 5xx.
 
@@ -223,11 +229,14 @@ If it is `true`, the client and the server send requests only to HTTPS URLs on p
 - it does not use HTTPS;
 - it contains a user name or a password;
 - its host is `localhost` or ends in `.localhost`;
-- its host is a private, loopback, link-local or reserved IPv4 or IPv6 address.
+- its host is a private, loopback, link-local or reserved IPv4 or IPv6 address;
+- its host name resolves to such an address. ocpikit looks the name up before the request, and keeps the answer for a minute.
 
-Set it to `false` for local development. ocpikit then allows HTTP, `localhost` and private addresses, and follows redirects.
+ocpikit also checks the address when it connects: fetch connects through ocpikit's own connection pool, whose lookup refuses a private or reserved address. So a host name that points somewhere else after the first check (DNS rebinding) still reaches no private address. The call is then `unreachable`, with a message that names the address.
 
-> **Note:** ocpikit does not detect a host name that resolves to a private address. Block these requests in your network.
+Set it to `false` for local development. ocpikit then allows HTTP, `localhost` and private addresses, looks up no host names, uses fetch's own connection pool, and follows the redirects of `GET` requests.
+
+> **Note:** with `httpsOnly`, a global dispatcher that you set with undici's `setGlobalDispatcher`, such as a proxy, is not used for ocpikit's requests. If your requests must go through a proxy, set `httpsOnly` to `false` and block private addresses at the proxy.
 
 ### maxBodyBytes
 
@@ -262,7 +271,7 @@ These settings exist only on the server. `baseUrl` is required.
 
 - **Type:** `string`
 - **Default:** none. Required.
-- **Limits:** an `http` or `https` URL.
+- **Limits:** an `http` or `https` URL, without a query, a fragment, a user name or a space.
 
 The public URL of your server, for example `https://emsp.example.com/ocpi`. Every URL that the server creates starts with it: the endpoints, the links to the next page of a list, the `Location` header of a CDR that you receive, and the result of [`responseUrl`](server.md#responseurl). Slashes at its end are removed. [Endpoints](server.md#endpoints) lists the URLs below it.
 
@@ -381,7 +390,7 @@ Functions of the form `(call, next) => response`. They run around every call tha
 - **Type:** `ocpi.AfterCall[]`, of the OCPI version
 - **Default:** none
 
-[Hooks](request.md#hooks) of the form `(call) => void`. They run after each call whose outcome is `valid` or `invalid`, in the order of the list, before your code receives the result. `call.response` is the response. For the outcomes `unreadable`, `refused` and `unreachable`, these hooks do not run.
+[Hooks](request.md#hooks) of the form `(call) => void`. They run after each call whose outcome is `valid` or `invalid`, in the order of the list, before your code receives the result. `call.response` is the response: copies of its headers, and the objects of the call's result, so a change to an object changes the result. For the outcomes `unreadable`, `refused` and `unreachable`, these hooks do not run.
 
 ### blockInvalidRequests (client)
 
@@ -401,7 +410,7 @@ There is no setting for the responses that you receive. See [Invalid objects in 
 
 ## ClientSettings
 
-The type of `client.config`. It contains the settings of the client, with the default values applied:
+The type of `client.config`. It contains the settings of the client, with the default values applied. The object is frozen: the settings are fixed once the client is made, and an assignment throws a `TypeError`.
 
 ```ts
 import type { VersionNumber } from "@evpanda/ocpikit";
@@ -418,7 +427,7 @@ interface ClientSettings {
 
 ## ServerSettings
 
-The type of `server.config`. It contains the settings of the server, with the default values applied:
+The type of `server.config`. It contains the settings of the server, with the default values applied. The object is frozen: the settings are fixed once the server is made, and an assignment throws a `TypeError`.
 
 ```ts
 import type { VersionNumber } from "@evpanda/ocpikit";
@@ -450,7 +459,7 @@ If a setting is missing, unknown or invalid, `createOcpiClient` and `createOcpiS
 | `config.registry is required`, `config.identities, config.registry are required` | Required settings are missing. The message lists all of them |
 | `config.registry must be a platform registry: it has no ...` | The registry has no such method. This also happens if you pass a promise instead of a registry |
 | `config.timeoutMs must be integer` | The value has the wrong type |
-| `config.retry.attempts must be >= 1` | The number is outside its limits |
+| `config.retry.attempts must be >= 1`, `config.retry.attempts must be <= 10` | The number is outside its limits |
 | `config.ocpiVersion must be one of 2.2.1, 2.3.0` | ocpikit does not support this version |
 | `config.baseUrl must match format "http or https URL"` | `baseUrl` is not an HTTP or HTTPS URL |
 | `config.identities...` | `identities` is not a list, is empty, or contains an invalid party. The message contains the reason |

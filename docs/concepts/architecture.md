@@ -1,6 +1,6 @@
 # Architecture and scope
 
-ocpikit is the OCPI layer of your application. It implements the protocol, and leaves your data and business logic to you. This page describes where it sits in your stack, what it handles, what you provide, and what is out of scope.
+ocpikit is the OCPI layer of your application: you write the handlers and calls that carry your data, and ocpikit does the protocol work between them and your partners. This page describes where it sits in your stack, what it handles, what you provide, and what is out of scope.
 
 ## Where ocpikit fits
 
@@ -39,13 +39,15 @@ Each one has its own configuration. They work together through the platform regi
 
 ## What ocpikit handles
 
+None of these needs code of yours. Each link leads to the page that explains it.
+
 | Area | Responsibility |
 |---|---|
 | [Configuration modules](ocpi-overview.md#two-kinds-of-modules) | Versions, Credentials and Hub Client Info: registration in both directions, and the parties behind a hub |
 | [Authentication](request-lifecycle.md#authentication) | Checking the token of every request that you receive, and sending the correct token with every request that you send |
 | [Routing](request-lifecycle.md#sender-and-recipient) | URLs, OCPI's routing headers, and finding the platform of a party |
 | [Ownership](request-lifecycle.md#authentication) | Refusing objects that do not belong to the partner that sent them |
-| [Validation](request-lifecycle.md#validation) | Checking every object against the specification |
+| [Validation](request-lifecycle.md#validation) | Checking every object that you send or receive against the OCPI schemas and rules |
 | Responses | The [response format](ocpi-overview.md#response-format), status codes and HTTP headers |
 | Pagination | The headers `Link`, `X-Total-Count` and `X-Limit`, for the lists that you serve and the lists that you [read](../guides/send-requests.md#read-a-list) |
 | Failures | [Timeouts](../reference/configuration.md#timeoutms), and [retries](../reference/configuration.md#retry) of `GET` requests |
