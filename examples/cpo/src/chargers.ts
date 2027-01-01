@@ -13,10 +13,10 @@
 // timeout we promised.
 
 import type { Party } from "@evpanda/ocpikit";
-import { CiString, DateTime, Decimal, PlatformError, v221 } from "@evpanda/ocpikit";
+import { CiString, DateTime, Decimal, v221 } from "@evpanda/ocpikit";
 import { US } from "./config.ts";
 import { db, find, fromJson, save, transaction } from "./db.ts";
-import { party } from "./ocpi.ts";
+import { failed, party } from "./ocpi.ts";
 import { pushCdr } from "./push/cdrs.ts";
 import { type Kept, pushCommandResult } from "./push/commands.ts";
 import { pushEvseStatus } from "./push/locations.ts";
@@ -123,14 +123,16 @@ export async function cardTapped(uid: string, locationId: string): Promise<{ all
     by: "WHITELIST",
   };
   if (token.whitelist !== "ALWAYS") {
-    try {
-      const info = await party(emsp).tokens.authorizeToken({ token_uid: token.uid }, { location_id: CiString.of(locationId) });
-      decision = { allowed: info.allowed, by: "AUTH_REQUEST", reference: info.authorization_reference };
-    } catch (err) {
+    const asked = await party(emsp).tokens.authorizeToken({ token_uid: token.uid }, { location_id: CiString.of(locationId) });
+    // An answer with issues decides too, unless allowed is one of them: then what it says is not known.
+    if ((asked.outcome === "valid" || asked.outcome === "invalid") && !asked.issues.some((issue) => issue.path === "allowed")) {
+      decision = { allowed: asked.data.allowed, by: "AUTH_REQUEST", reference: asked.data.authorization_reference };
+    } else {
       // Our copy decides when the eMSP cannot: it does not answer, or it or the proxy before it says that it is down.
-      // Any other error is an answer: the eMSP has spoken.
-      const down = err instanceof PlatformError && (!err.answered || (err.httpStatus ?? 0) >= 500 || (err.ocpiStatus ?? 0) >= 3000);
-      if (!down || token.whitelist === "NEVER") throw err;
+      // Any other answer is the eMSP's: it has spoken, and the driver does not charge.
+      const down = asked.outcome === "unreachable" || asked.httpStatus >= 500 || (asked.ocpiStatus ?? 0) >= 3000;
+      if (!down || token.whitelist === "NEVER")
+        throw new Error(`the eMSP did not authorise ${token.uid}: ${failed(asked) ?? "its answer says nothing of allowed"}`);
     }
   }
   if (decision.allowed !== "ALLOWED") return { allowed: decision.allowed };

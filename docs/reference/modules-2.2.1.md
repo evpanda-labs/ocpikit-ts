@@ -34,13 +34,14 @@ The calls of `client.party(...)` have the same names. A call does not name the s
 ```ts
 await party(volt).locations.putLocation(location);
 const one = await party(acme).locations.getLocation({ location_id: "BLR-01" });
-const { items, page } = await party(acme).sessions.listSessions({ date_from: lastRun });
+const changed = await party(acme).sessions.listSessions({ date_from: lastRun });
 ```
 
 - The arguments are the parameters of the path and the query in one object, then the body. Leave out the arguments that an operation does not have.
 - A `put` call reads the ids of its path from the object.
 - `country_code` and `party_id` in a path are those of the owner, your identity, so you never pass them.
-- A list call returns one page.
+- Every call returns a [`ClientResult`](client.md#the-result-of-a-call). Its `data` is the object, when the `outcome` is `valid` or `invalid`.
+- A list call returns one page: the objects in `data`, and the page in `page`.
 - `getCdr` takes the URL that `postCdr` returned. `postCommandResult` and `postChargingProfileResult` take the `response_url` of the original request, then the result.
 
 [Arguments of a call](client.md#arguments-of-a-call) describes the parameters of each call.

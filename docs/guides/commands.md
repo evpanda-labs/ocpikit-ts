@@ -56,19 +56,24 @@ Each command contains a `response_url`, to which the CPO sends the result.
 // Store the command first, because the result can arrive quickly.
 await db.commands.insert({ id: "cmd-1", cpo: acme });
 
-const response = await client.party(acme).commands.sendStartSession({
+const sent = await client.party(acme).commands.sendStartSession({
   response_url: server.responseUrl("commands", "cmd-1"),
   token,
   location_id: CiString.of("LOC1"),
   authorization_reference: CiString.of("cmd-1"),
 });
 
-await db.commands.update("cmd-1", { response: response.result, timeout: response.timeout });
+if (sent.outcome === "valid") {
+  await db.commands.update("cmd-1", { response: sent.data.result, timeout: sent.data.timeout });
+} else {
+  // The CPO refused the command, did not respond, or sent a response that cannot be read. No result follows.
+  await db.commands.update("cmd-1", { failed: sent.outcome });
+}
 ```
 
 The CPO copies `authorization_reference` to the session that it starts, so you can find the session that belongs to the command.
 
-`response.result` is one of these values:
+`sent.data.result` is one of these values:
 
 | Response | Meaning |
 |---|---|

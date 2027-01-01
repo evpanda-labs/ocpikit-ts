@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import type { Endpoint, OcpiEvent, Party, Platform, PlatformRegistry, Role, v221 } from "../src/index.ts";
 import type { Ocpi, Setup } from "./stand-ins.ts";
-import { connected, hasCode, network, ocpi, onEvery, rows, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
+import { connected, hasCode, network, ocpi, onEvery, readOf, rows, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -161,7 +161,7 @@ describe("a party is on one platform for an identity", () => {
       return reached(req);
     });
     assert.throws(() => server.party(acme), hasCode("missing_identity"));
-    for (const ours of [one, two]) await server.party(acme, { identity: ours }).locations.listLocations();
+    for (const ours of [one, two]) await readOf(server.party(acme, { identity: ours }).locations.listLocations());
     assert.deepEqual(from, ["ONE", "TWO"]);
   });
 
@@ -853,6 +853,7 @@ describe("a hub's parties", () => {
     const { server } = serverAt("emsp.test", [emspEms], registry, { blockInvalidRequests: false });
     const token = { country_code: "NL", party_id: "EMS", uid: "T1" } as v221.Token;
     const behind = server.party(acme);
+    // What the hub answers is not the point here, only where each call goes.
     await behind.locations.getLocation({ location_id: "LOC1" });
     await behind.locations.listLocations();
     await behind.commands.sendStartSession({ token } as v221.StartSession);

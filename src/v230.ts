@@ -348,7 +348,7 @@ export type AfterHandle = AfterHandleOf<Modules>;
 /** A hook for the client's beforeCall: it gets each call you make, once it has been validated, and what it throws stops the call. */
 export type BeforeCall = BeforeCallOf<Modules>;
 
-/** A hook for the client's afterCall: it gets each call that succeeded, with the validated answer in call.response, before your code has it. */
+/** A hook for the client's afterCall: it gets each call whose outcome is valid or invalid, with the validated answer in call.response, before your code has it. */
 export type AfterCall = AfterCallOf<Modules>;
 
 const filters: HookFilters<Modules> = hookFilters("2.3.0");

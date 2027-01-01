@@ -11,7 +11,7 @@ import { describe, test } from "node:test";
 import type { DateTime } from "../src/core/types.ts";
 import { TABLES } from "../src/core/versions.ts";
 import type { CommandResult, Connector, Location } from "../src/gen/v221/types.ts";
-import type { About, CallOptions, Exchange, List, OcpiClient, OcpiRequest, Party, ServerRequest, v221, v230 } from "../src/index.ts";
+import type { About, CallOptions, ClientResult, Exchange, ListPage, OcpiClient, OcpiRequest, Party, ServerRequest, v221, v230 } from "../src/index.ts";
 import { createOcpiClient, createOcpiServer, memoryPlatformRegistry, notImplemented } from "../src/index.ts";
 import { PUT_IDS } from "../src/shared/types.ts";
 import type { Calls, CommandsSender } from "../src/v221.ts";
@@ -163,17 +163,18 @@ test("the calls are derived from the handler interfaces: the operations of both 
   // A PUT takes its object, which says its own id and whose it is, and then the call's options.
   type Put = Parameters<Locations["putLocation"]>;
   assertType<Equal<Put, [body: Location, options?: CallOptions]>>();
-  assertType<Equal<ReturnType<Locations["putLocation"]>, Promise<void>>>();
+  // Each returns how it went; a push has no data.
+  assertType<Equal<ReturnType<Locations["putLocation"]>, Promise<ClientResult<undefined>>>>();
   // What the object does not say comes first, as plain strings.
   assertType<Same<Parameters<Locations["putEvse"]>[0], { location_id: string; country_code?: string; party_id?: string }>>();
   assertType<Same<Parameters<Locations["putConnector"]>[0], { location_id: string; evse_uid: string; country_code?: string; party_id?: string }>>();
   assertType<Same<Parameters<Locations["patchLocation"]>[0], { location_id: string; country_code?: string; party_id?: string }>>();
   // A list is read one page at a time, with the filters or the next page.
-  assertType<Equal<ReturnType<Locations["listLocations"]>, Promise<List<Location>>>>();
+  assertType<Equal<ReturnType<Locations["listLocations"]>, Promise<ClientResult<Location[], ListPage<Location>>>>>();
   type ListOf = Parameters<Locations["listLocations"]>;
   assertType<Equal<ListOf["length"], 0 | 1 | 2>>();
   assertType<Same<NonNullable<ListOf[0]>, { date_from?: DateTime; date_to?: DateTime; offset?: number; limit?: number; next?: string }>>();
-  assertType<Equal<ReturnType<Locations["getConnector"]>, Promise<Connector>>>();
+  assertType<Equal<ReturnType<Locations["getConnector"]>, Promise<ClientResult<Connector>>>>();
   // Every call takes its options last.
   const read = undefined as unknown as Locations;
   void (() => read.getLocation({ location_id: "LOC1" }));
@@ -230,18 +231,20 @@ test("a method OCPI makes optional is implemented or notImplemented, and a requi
   }
   pairs.push(new Commands());
   // The client has the call either way: it is the platform that decides whether to support it.
-  assertType<Equal<ReturnType<Calls["commands"]["sendStopSession"]>, Promise<v221.CommandResponse>>>();
+  assertType<Equal<ReturnType<Calls["commands"]["sendStopSession"]>, Promise<ClientResult<v221.CommandResponse>>>>();
 });
 
 test("a list is typed by its module", () => {
   // Never called: the compiler checks these calls.
   const calls = async (c221: OcpiClient<"2.2.1">, c230: OcpiClient<"2.3.0">) => {
     const them: Party = { country_code: "IN", party_id: "CPO", role: "CPO" };
-    const { items } = await c221.party(them).locations.listLocations();
-    const location: v221.Location | undefined = items[0];
+    const result = await c221.party(them).locations.listLocations();
+    if (result.outcome !== "valid") return;
+    const location: v221.Location | undefined = result.data[0];
     // @ts-expect-error a Location is not a CDR
-    const cdr: v221.CDR | undefined = items[0];
-    const booking: v230.Booking | undefined = (await c230.party(them).bookings.listBookings()).items[0];
+    const cdr: v221.CDR | undefined = result.data[0];
+    const bookings = await c230.party(them).bookings.listBookings();
+    const booking: v230.Booking | undefined = bookings.outcome === "invalid" ? bookings.data[0] : undefined;
     // @ts-expect-error commands has no list
     void c221.party(them).commands.listCommands;
     void [location, cdr, booking];

@@ -96,7 +96,7 @@ const client = createOcpiClient({
 });
 ```
 
-On the client, `next()` returns every response of the partner, also an error. It throws only if the partner does not respond.
+On the client, `next()` returns every response of the partner, also an error. It throws only if the partner does not respond. The call then turns the response into its [result](../reference/client.md#the-result-of-a-call), with the outcome `unreachable` if `next()` threw. A middleware that returns its own response, without calling `next()`, gets the outcome that the partner's response would.
 
 [`ClientMiddleware`](../reference/request.md#clientmiddleware) describes the type.
 
@@ -109,7 +109,7 @@ There are four lists of hooks:
 | [`beforeHandle`](../reference/configuration.md#beforehandle) | Server | After validation, before your handler | The request is refused |
 | [`afterHandle`](../reference/configuration.md#afterhandle) | Server | After your handler has succeeded | The partner receives an error |
 | [`beforeCall`](../reference/configuration.md#beforecall) | Client | After validation, before the request is sent | Nothing is sent, and the call throws |
-| [`afterCall`](../reference/configuration.md#aftercall) | Client | After a call has succeeded | The call throws, although the partner has processed it |
+| [`afterCall`](../reference/configuration.md#aftercall) | Client | After a call whose outcome is `valid` or `invalid` | The call throws, although the partner has processed it |
 
 A hook runs for every operation. To limit it to some of them, use [`ocpi.only`](../reference/types.md#only-and-onlycalls) on the server and `ocpi.onlyCalls` on the client. They take the name of an operation, such as `"postCdr"`, the name of a module, such as `"cdrs"`, or a list of names.
 

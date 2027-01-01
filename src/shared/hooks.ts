@@ -82,7 +82,7 @@ export type BeforeHandleOf<M> = Hook<Subjects<"beforeHandle", M>>;
 export type AfterHandleOf<M> = Hook<Subjects<"afterHandle", M>>;
 /** A hook that runs before a call. */
 export type BeforeCallOf<M> = Hook<Subjects<"beforeCall", M>>;
-/** A hook that runs after a call, when it succeeded. */
+/** A hook that runs after a call, when its outcome is valid or invalid. */
 export type AfterCallOf<M> = Hook<Subjects<"afterCall", M>>;
 
 /** What a hook can be limited to: modules and operations, by name. */

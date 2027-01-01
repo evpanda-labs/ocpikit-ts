@@ -11,6 +11,7 @@ interface Issue {
   path: string;
   rule: Rule;
   message: string;
+  item?: number | undefined;
 }
 ```
 
@@ -21,12 +22,15 @@ Every problem in an object is an `Issue`, whether a built-in rule or your own va
 | `path` | `string` | The location: `evses[0].connectors[1].id`, or `""` for the object itself |
 | `rule` | `Rule` | The name of the rule, from the tables below or your own |
 | `message` | `string` | The problem, as text that follows the path: `must have at most 36 characters` |
+| `item` | `number` | Only on a page of a list: the index in `data` of the object that the issue is in. `path` is then a field of that object |
 
 > **Note:** The message is intended for people, and its wording can change. Use `rule` in your code.
 
 A message from ocpikit never contains the value.
 
 The issues of an object are sorted by `path`, and then by `rule`.
+
+A call's result has two more rules for a response that cannot be used, whose outcome is `unreadable`: `answer`, with the path `""`, for a response that is not an OCPI response, is too large or lacks its object, and `owner`, for an object of [another company](client.md#ownership-of-objects-in-a-response).
 
 ### Issue.of
 

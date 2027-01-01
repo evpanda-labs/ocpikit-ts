@@ -3,7 +3,7 @@
 // chargers.ts stores the result before it calls this.
 
 import type { Party, v221 } from "@evpanda/ocpikit";
-import { party } from "../ocpi.ts";
+import { failed, party } from "../ocpi.ts";
 
 /** A command kept by handlers/commands.ts, waiting for the charger. */
 export interface Kept {
@@ -16,5 +16,6 @@ export interface Kept {
 
 export async function pushCommandResult({ emsp, correlationId, command }: Kept, result: v221.CommandResult): Promise<void> {
   // The correlation id the command came with is on this call too: both sides can find the whole flow by it.
-  await party(emsp).commands.postCommandResult(command.response_url, result, { correlationId });
+  const why = failed(await party(emsp).commands.postCommandResult(command.response_url, result, { correlationId }));
+  if (why) throw new Error(why);
 }

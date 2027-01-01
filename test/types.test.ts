@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import type { ClientResult, Issue, ListPage, UrlString } from "../src/index.ts";
 import { CiString, DateTime, Decimal, v221, v230 } from "../src/index.ts";
 
 describe("Decimal", () => {
@@ -283,5 +284,47 @@ describe("an object changed in part", () => {
     assert.equal(v230.withCalendar({ ...bookable, calendars: [] }, read("Calendar", calendar("C3", "30"))).calendars?.length, 1);
     assert.equal(v230.withCalendar(changed, read("Calendar", calendar("C2", "10"))).last_updated, at("20"));
     assert.equal(bookable.calendars?.[0], first);
+  });
+});
+
+describe("ClientResult", () => {
+  type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+  const assertType = <T extends true>(): T | undefined => undefined;
+
+  test("data and page are there only once the outcome says the answer was read", () => {
+    // Never called: the compiler checks these.
+    const read = (list: ClientResult<v221.Location[], ListPage<v221.Location>>, one: ClientResult<v221.Location>) => {
+      // @ts-expect-error page is undefined until the outcome is valid or invalid
+      void list.page.next;
+      // @ts-expect-error so is data
+      void list.data.length;
+      if (list.outcome === "valid" || list.outcome === "invalid") {
+        assertType<Equal<typeof list.page.next, string | undefined>>();
+        assertType<Equal<typeof list.data, v221.Location[]>>();
+        assertType<Equal<typeof list.page.rejected, { item: v221.Location; issues: Issue[] }[]>>();
+      } else {
+        assertType<Equal<typeof list.data, undefined>>();
+      }
+      // A call that is not a list has no page, whatever its outcome.
+      assertType<Equal<typeof one.page, undefined>>();
+      if (one.outcome === "invalid") assertType<Equal<typeof one.data, v221.Location>>();
+      // Only an answer has statuses and headers; no answer has a cause.
+      if (one.outcome === "unreachable") {
+        assertType<Equal<[typeof one.httpStatus, typeof one.headers, typeof one.message], [undefined, undefined, string]>>();
+        void one.cause;
+      } else {
+        assertType<Equal<[typeof one.httpStatus, typeof one.headers], [number, Headers]>>();
+        // @ts-expect-error a platform that answered gave no cause
+        void one.cause;
+      }
+    };
+    void read;
+  });
+
+  test("a push has no data, and postCdr the URL the CDR is kept at", () => {
+    type Calls = v221.Calls;
+    assertType<Equal<Awaited<ReturnType<Calls["tokens"]["putToken"]>>, ClientResult<undefined>>>();
+    assertType<Equal<Awaited<ReturnType<Calls["cdrs"]["postCdr"]>>, ClientResult<UrlString | undefined>>>();
+    assertType<Equal<Awaited<ReturnType<Calls["cdrs"]["getCdr"]>>, ClientResult<v221.CDR>>>();
   });
 });

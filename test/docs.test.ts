@@ -197,7 +197,7 @@ test("a path a coding agent is sent to, in node_modules/@evpanda/ocpikit, is a f
 /** What a fragment may use from the package without importing it. */
 const FRAGMENT_IMPORTS =
   'import { CiString, createOcpiClient, createOcpiServer, DateTime, Decimal, Issue, memoryPlatformRegistry, notImplemented, OcpiError, OcpikitError, PlatformError, UrlString, v221, v230 } from "@evpanda/ocpikit"; ' +
-  'import type { ClientCall, ClientMiddleware, Invite, LogLine, OcpiConfig, OcpiRequest, Party, Platform, PlatformRegistry, ServerMiddleware, ServerRequest } from "@evpanda/ocpikit"; ' +
+  'import type { ClientCall, ClientMiddleware, ClientResult, Invite, ListPage, LogLine, OcpiConfig, OcpiRequest, Party, Platform, PlatformRegistry, ServerMiddleware, ServerRequest } from "@evpanda/ocpikit"; ' +
   'import { toNodeHandler } from "@evpanda/ocpikit/node"; ' +
   'import * as ocpi from "@evpanda/ocpikit/v221"; ';
 
@@ -237,7 +237,7 @@ declare const tokens: import("@evpanda/ocpikit").v221.TokensReceiver;
 declare const acme: import("@evpanda/ocpikit").Party;
 declare const volt: import("@evpanda/ocpikit").Party;
 /** Written in docs/guides/send-requests.md, and used by the pages that link to it. */
-declare const worthSendingAgain: (err: unknown) => boolean;
+declare const worthSendingAgain: (result: import("@evpanda/ocpikit").ClientResult<unknown>) => boolean;
 /** One of each object, as your database would give it. */
 declare const location: import("@evpanda/ocpikit").v221.Location;
 declare const evse: import("@evpanda/ocpikit").v221.EVSE;

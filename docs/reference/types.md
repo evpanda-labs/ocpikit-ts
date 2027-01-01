@@ -363,6 +363,54 @@ const invoice: ocpi.AfterHandle = ocpi.only("postCdr", async (req) => {
 | `only: name at least one module or operation` | The list is empty |
 | `only: its second argument, the hook, must be a function` | The hook is missing, or is not a function |
 
+## The result of a call
+
+### ClientResult
+
+What every call returns. `T` is the type of `data`, and `P` the type of `page`, which only a list has:
+
+```ts
+import type { Issue } from "@evpanda/ocpikit";
+
+/** What a result has when the partner responded. */
+interface ResponseFields {
+  issues: Issue[];
+  httpStatus: number;
+  ocpiStatus: number | undefined;
+  message: string | undefined;
+  timestamp: string | undefined;
+  headers: Headers;
+}
+
+type ClientResult<T, P = undefined> =
+  | (ResponseFields & { outcome: "valid" | "invalid"; data: T; page: P })
+  | (ResponseFields & { outcome: "unreadable" | "refused"; data: undefined; page: undefined })
+  | {
+      outcome: "unreachable";
+      data: undefined;
+      page: undefined;
+      issues: Issue[];
+      httpStatus: undefined;
+      ocpiStatus: undefined;
+      message: string;
+      timestamp: undefined;
+      headers: undefined;
+      cause: unknown;
+    };
+```
+
+| Call | `T` | `P` |
+|---|---|---|
+| Read an object | The object, such as `ocpi.Location` | `undefined` |
+| Read a list | The objects of a page, such as `ocpi.Location[]` | [`ListPage`](client.md#listpage) of the object |
+| Send, update or delete an object | `undefined` | `undefined` |
+| `postCdr` | `UrlString` or `undefined` | `undefined` |
+| Authorize a token, send a command | The partner's decision, such as `ocpi.AuthorizationInfo` | `undefined` |
+
+Check `outcome` before you read `data` or `page`. TypeScript knows their types only after that check, so `result.page.next` does not compile on its own. [The result of a call](client.md#the-result-of-a-call) describes each outcome and property.
+
+> **Note:** `data` keeps the full OCPI type when the outcome is `invalid`, but the fields that its issues name may be missing or wrong. Read `issues` before you rely on them.
+
 ## Small types
 
 ### VersionNumber
@@ -415,8 +463,8 @@ Import every type below from `@evpanda/ocpikit` by name, with `import type`. The
 | Type | Description | Described in |
 |---|---|---|
 | `CallOptions` | The last argument of a call | [Client API](client.md#calloptions) |
-| `List` | One page of a list | [Client API](client.md#list) |
-| `ListPage` | The position of a page in the list | [Client API](client.md#listpage) |
+| `ClientResult` | What a call returns: its outcome, data and issues | [ClientResult](#clientresult) |
+| `ListPage` | The page of a list's result: its position in the list, and the objects of another company | [Client API](client.md#listpage) |
 
 ### Middleware types
 

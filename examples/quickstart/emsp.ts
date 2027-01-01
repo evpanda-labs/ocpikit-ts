@@ -61,13 +61,16 @@ console.log(`${platform.name} is ${platform.status}, on OCPI ${platform.version}
 // The client sends requests to partners.
 const client = createOcpiClient(config);
 
-// Read a list one page at a time. page.next is undefined on the last page.
+// Read a list one page at a time. A call returns a result: its outcome says
+// whether the answer was read. Then data holds the page's locations, and
+// page.next is the next page, undefined on the last one.
 const cpo = client.party({ country_code: "IN", party_id: "ACM" });
 let next: string | undefined;
 do {
-  const { items, page } = await cpo.locations.listLocations({ next });
-  for (const location of items) console.log(`${location.id}: ${location.name}, ${location.city}`);
-  next = page.next;
+  const result = await cpo.locations.listLocations({ next });
+  if (result.outcome !== "valid" && result.outcome !== "invalid") throw new Error(`the list was not read: ${result.outcome}`);
+  for (const location of result.data) console.log(`${location.id}: ${location.name}, ${location.city}`);
+  next = result.page.next;
 } while (next);
 
 http.close();

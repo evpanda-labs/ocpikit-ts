@@ -170,7 +170,7 @@ To reach all parties at once, send the request to the hub itself, by its own cod
 const hub = { country_code: "NL", party_id: "HBX" };
 
 // Read the locations of every CPO behind the hub.
-const { items } = await client.party(hub).locations.listLocations();
+const result = await client.party(hub).locations.listLocations();
 
 // Send a token to every CPO behind the hub.
 await client.party(hub).tokens.putToken(card);

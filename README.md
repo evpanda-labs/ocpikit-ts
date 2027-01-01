@@ -66,7 +66,9 @@ createServer(toNodeHandler(server)).listen(8080);
 // Register with a CPO from its invite. The client then sends requests to it.
 await server.acceptInvite({ versionsUrl: "https://cpo.example.com/ocpi/versions", token: "token-from-the-cpo" });
 const client = createOcpiClient(config);
-const { items } = await client.party({ country_code: "IN", party_id: "ACM" }).locations.listLocations();
+const result = await client.party({ country_code: "IN", party_id: "ACM" }).locations.listLocations();
+// The outcome says whether the CPO answered and the answer was read: valid, invalid, unreadable, refused or unreachable.
+if (result.outcome === "valid") for (const location of result.data) console.log(location.id);
 ```
 
 ## Documentation
@@ -77,7 +79,7 @@ const { items } = await client.party({ country_code: "IN", party_id: "ACM" }).lo
 - [Examples](examples/README.md): a complete CPO on SQLite and a complete eMSP on MongoDB
 - [`llms.txt`](llms.txt): the essentials for coding agents. See [Set up your coding agent](docs/installation.md#set-up-your-coding-agent)
 
-ocpikit follows semantic versioning: only a major release changes the API in a way that breaks your code. Report a bug in the [issues](https://github.com/evpanda-labs/ocpikit-ts/issues), and a security problem as [`SECURITY.md`](SECURITY.md) says. To send a change, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+From 1.1.0, ocpikit follows semantic versioning: only a major release changes the API in a way that breaks your code. Report a bug in the [issues](https://github.com/evpanda-labs/ocpikit-ts/issues), and a security problem as [`SECURITY.md`](SECURITY.md) says. To send a change, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 

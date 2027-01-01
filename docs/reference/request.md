@@ -121,8 +121,9 @@ type ClientMiddleware = (call: ClientCall, next: Next) => Promise<OcpiResponse>;
 
 A function in the client's [`middleware`](configuration.md#middleware-client). It runs around every call that you make, after your object has been validated and your [`beforeCall` hooks](#hooks) have run.
 
-- **`next()` resolves with the partner's response,** also with an error. The `PlatformError` is thrown after your middleware.
-- **`next()` throws** only if there was no readable response.
+- **`next()` resolves with the partner's response,** also with an error. The call turns it into its [result](client.md#the-result-of-a-call) after your middleware, with the outcome `refused` for an error.
+- **`next()` throws** only if there was no readable response: the partner did not respond, or the response is larger than `maxBodyBytes`. If your middleware lets the error through, the outcome is `unreachable` or `unreadable`.
+- **A response that your middleware returns itself,** without `next()`, gets the outcome that the partner's response would. Its result has no `timestamp`.
 - **A `GET` request and its retries** are one call: they all happen inside one `next()`.
 - **An error that the middleware throws** is thrown by the call.
 
@@ -194,7 +195,7 @@ Functions that run directly before and after your code, after validation: before
 | [`beforeHandle`](configuration.md#beforehandle) | `ocpi.BeforeHandle` | Before the handler, after the request has been validated |
 | [`afterHandle`](configuration.md#afterhandle) | `ocpi.AfterHandle` | After the handler has succeeded, before the response is validated |
 | [`beforeCall`](configuration.md#beforecall) | `ocpi.BeforeCall` | Before a call, after your object has been validated |
-| [`afterCall`](configuration.md#aftercall) | `ocpi.AfterCall` | After a call has succeeded, after the response has been validated |
+| [`afterCall`](configuration.md#aftercall) | `ocpi.AfterCall` | After a call whose outcome is `valid` or `invalid`, after the response has been validated |
 
 Both versions have these four types. Each type covers every operation of the version, so `req.operation` or `call.operation` determines the type of `body`. [`only` and `onlyCalls`](types.md#only-and-onlycalls) limit a hook to some operations.
 

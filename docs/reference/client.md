@@ -73,7 +73,7 @@ A call has the name of its operation. It takes the parameters, then the body, th
 
 ```ts
 await party(volt).cdrs.postCdr(cdr);
-const one: ocpi.Location = await party(acme).locations.getLocation({ location_id: "BLR-01" });
+const one: ClientResult<ocpi.Location> = await party(acme).locations.getLocation({ location_id: "BLR-01" });
 await party(volt).locations.putLocation(location);
 await party(volt).locations.putEvse({ location_id: "BLR-01" }, evse);
 const profile = await party(acme).chargingprofiles.getActiveChargingProfile({
@@ -92,7 +92,7 @@ const profile = await party(acme).chargingprofiles.getActiveChargingProfile({
 - **A `put` call** reads the ids for its URL from the object. Pass only the ids that the object does not contain: `putEvse` needs the id of the location, `putConnector` the ids of the location and the EVSE, and `putCalendar` the id of the booking location.
 - **Your own** `country_code` and `party_id` are never needed. ocpikit uses those of [your identity](#the-sender-of-a-call). Other values throw `foreign_party`.
 - **A list call** takes optional filters and a page. See [List calls](#list-calls).
-- **`cdrs.getCdr(url)`** takes the URL of the CDR at the partner. **`cdrs.postCdr(cdr)`** returns this URL from the partner's `Location` header, or `undefined` if the header is missing.
+- **`cdrs.getCdr(url)`** takes the URL of the CDR at the partner. **`cdrs.postCdr(cdr)`** returns this URL in `data`, from the partner's `Location` header, or `undefined` if the header is missing.
 - **`commands.postCommandResult(responseUrl, result)`** and **`chargingprofiles.postChargingProfileResult(responseUrl, result)`** send the result to the `response_url` of the original request.
 
 **URLs from the partner.** ocpikit uses a URL that the partner sent, such as the URL of a CDR or a `response_url`, if its host is the host of the partner's versions URL or of one of its endpoints. Otherwise, it sends the request to the host of the partner's endpoint for the module, or of its versions URL, and writes a warning. This prevents your token from being sent to another host.
@@ -114,84 +114,115 @@ The last argument of every call. All options are optional. An unknown option thr
 await party(volt).cdrs.postCdr(cdr, { correlationId: job.id, timeoutMs: 60000 });
 ```
 
+## The result of a call
+
+Every call returns a [`ClientResult`](types.md#clientresult). Its `outcome` says what the partner did:
+
+| Outcome | When | `data` and `page` | `issues` |
+|---|---|---|---|
+| `valid` | HTTP 2xx and an OCPI status of 1xxx, and the response passed every check | The object. A list also has its page | Empty |
+| `invalid` | The same, but some checks failed | The object, unchanged. A list also has its page | The checks that failed |
+| `unreadable` | HTTP 2xx, but the response is not an OCPI response, is larger than [`maxBodyBytes`](configuration.md#maxbodybytes), lacks the object that OCPI requires, or is one object of [another company](#ownership-of-objects-in-a-response) | `undefined` | What is wrong, with the rule `answer` or `owner` |
+| `refused` | The HTTP status is not 2xx, or the OCPI status is not 1xxx | `undefined` | Empty |
+| `unreachable` | No response after every attempt: a network or TLS error, or a timeout | `undefined` | Empty |
+
+A result from a partner that responded also has these properties:
+
+| Property | Description |
+|---|---|
+| `httpStatus` | The HTTP status of the response |
+| `ocpiStatus` | The `status_code` of the response, or `undefined` if it has none |
+| `message` | The `status_message` of the response, or `undefined` if it has none |
+| `timestamp` | The `timestamp` of the response, or `undefined` if it has none or if your middleware responded itself |
+| `headers` | The headers of the response |
+
+An `unreachable` result has `message`, which says why there is no response, and `cause`, the error of the network or of the timeout. Its other properties are `undefined`. Your tokens are hidden in `message`, `headers`, `timestamp` and `cause`, if the partner repeats them. `data` and `page.next` are unchanged, because they are the partner's own.
+
+```ts
+const result = await party(acme).locations.getLocation({ location_id: "BLR-01" });
+if (result.outcome === "refused") log.warn("refused", { http: result.httpStatus, ocpi: result.ocpiStatus, message: result.message });
+```
+
+The [`afterCall`](configuration.md#aftercall) hooks run only when the outcome is `valid` or `invalid`. A middleware that returns its own response, without `next`, gets the same outcome as the partner's response would.
+
 ## Calls by module and operation
 
-A parameter with a question mark is optional. The last column is the result of the call: the OCPI object from the `data` of the response.
+A parameter with a question mark is optional. The last column is the `data` of a `valid` or `invalid` result: the OCPI object from the `data` of the response. A list has the objects of one page in `data`, and the page in `page`.
 
 | Call | Parameters | Body | Result |
 |---|---|---|---|
-| `cdrs.listCdrs` | [A list's](#list-calls) | | `List` of `CDR` |
+| `cdrs.listCdrs` | [A list's](#list-calls) | | `CDR[]`, one page |
 | `cdrs.postCdr` | | `CDR` | The CDR's URL, or `undefined` |
 | `cdrs.getCdr` | The CDR's URL | | `CDR` |
-| `chargingprofiles.postChargingProfileResult` | The `response_url` | `ActiveChargingProfileResult`, `ChargingProfileResult` or `ClearProfileResult` | Nothing |
-| `chargingprofiles.putActiveChargingProfile` | `session_id` | `ActiveChargingProfile` | Nothing |
+| `chargingprofiles.postChargingProfileResult` | The `response_url` | `ActiveChargingProfileResult`, `ChargingProfileResult` or `ClearProfileResult` | `undefined` |
+| `chargingprofiles.putActiveChargingProfile` | `session_id` | `ActiveChargingProfile` | `undefined` |
 | `chargingprofiles.getActiveChargingProfile` | `session_id`, `duration`, `response_url` | | `ChargingProfileResponse` |
 | `chargingprofiles.putChargingProfile` | `session_id` | `SetChargingProfile` | `ChargingProfileResponse` |
 | `chargingprofiles.deleteChargingProfile` | `session_id`, `response_url` | | `ChargingProfileResponse` |
-| `commands.postCommandResult` | The `response_url` | `CommandResult` | Nothing |
+| `commands.postCommandResult` | The `response_url` | `CommandResult` | `undefined` |
 | `commands.sendCancelReservation` | | `CancelReservation` | `CommandResponse` |
 | `commands.sendReserveNow` | | `ReserveNow` | `CommandResponse` |
 | `commands.sendStartSession` | | `StartSession` | `CommandResponse` |
 | `commands.sendStopSession` | | `StopSession` | `CommandResponse` |
 | `commands.sendUnlockConnector` | | `UnlockConnector` | `CommandResponse` |
-| `hubclientinfo.listClientInfos` | A list's | | `List` of `ClientInfo` |
-| `locations.listLocations` | A list's | | `List` of `Location` |
+| `hubclientinfo.listClientInfos` | A list's | | `ClientInfo[]`, one page |
+| `locations.listLocations` | A list's | | `Location[]`, one page |
 | `locations.getLocation` | `location_id` | | `Location` |
 | `locations.getEvse` | `location_id`, `evse_uid` | | `EVSE` |
 | `locations.getConnector` | `location_id`, `evse_uid`, `connector_id` | | `Connector` |
-| `locations.putLocation` | | `Location` | Nothing |
-| `locations.patchLocation` | `location_id` | `LocationPatch` | Nothing |
-| `locations.putEvse` | `location_id` | `EVSE` | Nothing |
-| `locations.patchEvse` | `location_id`, `evse_uid` | `EVSEPatch` | Nothing |
-| `locations.putConnector` | `location_id`, `evse_uid` | `Connector` | Nothing |
-| `locations.patchConnector` | `location_id`, `evse_uid`, `connector_id` | `ConnectorPatch` | Nothing |
-| `sessions.listSessions` | A list's | | `List` of `Session` |
+| `locations.putLocation` | | `Location` | `undefined` |
+| `locations.patchLocation` | `location_id` | `LocationPatch` | `undefined` |
+| `locations.putEvse` | `location_id` | `EVSE` | `undefined` |
+| `locations.patchEvse` | `location_id`, `evse_uid` | `EVSEPatch` | `undefined` |
+| `locations.putConnector` | `location_id`, `evse_uid` | `Connector` | `undefined` |
+| `locations.patchConnector` | `location_id`, `evse_uid`, `connector_id` | `ConnectorPatch` | `undefined` |
+| `sessions.listSessions` | A list's | | `Session[]`, one page |
 | `sessions.putChargingPreferences` | `session_id` | `ChargingPreferences` | `ChargingPreferencesResponse` |
 | `sessions.getSession` | `session_id` | | `Session` |
-| `sessions.putSession` | | `Session` | Nothing |
-| `sessions.patchSession` | `session_id` | `SessionPatch` | Nothing |
-| `tariffs.listTariffs` | A list's | | `List` of `Tariff` |
+| `sessions.putSession` | | `Session` | `undefined` |
+| `sessions.patchSession` | `session_id` | `SessionPatch` | `undefined` |
+| `tariffs.listTariffs` | A list's | | `Tariff[]`, one page |
 | `tariffs.getTariff` | `tariff_id` | | `Tariff` |
-| `tariffs.putTariff` | | `Tariff` | Nothing |
-| `tariffs.deleteTariff` | `tariff_id` | | Nothing |
-| `tokens.listTokens` | A list's | | `List` of `Token` |
+| `tariffs.putTariff` | | `Tariff` | `undefined` |
+| `tariffs.deleteTariff` | `tariff_id` | | `undefined` |
+| `tokens.listTokens` | A list's | | `Token[]`, one page |
 | `tokens.authorizeToken` | `token_uid`, `type?` | `LocationReferences`, optional | `AuthorizationInfo` |
 | `tokens.getToken` | `token_uid`, `type?` | | `Token` |
-| `tokens.putToken` | | `Token` | Nothing |
-| `tokens.patchToken` | `token_uid`, `type?` | `TokenPatch` | Nothing |
+| `tokens.putToken` | | `Token` | `undefined` |
+| `tokens.patchToken` | `token_uid`, `type?` | `TokenPatch` | `undefined` |
 
 OCPI 2.3.0 has all calls above, and these:
 
 | Call | Parameters | Body | Result |
 |---|---|---|---|
-| `bookings.listBookingLocations` | A list's, `timeslot_from?`, `timeslot_to?` | | `List` of `BookingLocation` |
+| `bookings.listBookingLocations` | A list's, `timeslot_from?`, `timeslot_to?` | | `BookingLocation[]`, one page |
 | `bookings.getBookingLocation` | `booking_location_id` | | `BookingLocation` |
 | `bookings.getCalendar` | `booking_location_id`, `calendar_id` | | `Calendar` |
-| `bookings.listBookings` | A list's | | `List` of `Booking` |
+| `bookings.listBookings` | A list's | | `Booking[]`, one page |
 | `bookings.postBooking` | | `BookingRequest` | `Booking` |
-| `bookings.putBookingLocation` | | `BookingLocation` | Nothing |
-| `bookings.patchBookingLocation` | `booking_location_id` | `BookingLocationPatch` | Nothing |
-| `bookings.putCalendar` | `booking_location_id` | `Calendar` | Nothing |
-| `bookings.patchCalendar` | `booking_location_id`, `calendar_id` | `CalendarPatch` | Nothing |
+| `bookings.putBookingLocation` | | `BookingLocation` | `undefined` |
+| `bookings.patchBookingLocation` | `booking_location_id` | `BookingLocationPatch` | `undefined` |
+| `bookings.putCalendar` | `booking_location_id` | `Calendar` | `undefined` |
+| `bookings.patchCalendar` | `booking_location_id`, `calendar_id` | `CalendarPatch` | `undefined` |
 | `bookings.getBooking` | `booking_id` | | `Booking` |
-| `bookings.putBooking` | | `Booking` | Nothing |
-| `bookings.patchBooking` | `booking_id` | `BookingPatch` | Nothing |
-| `payments.listTerminals` | A list's | | `List` of `Terminal` |
+| `bookings.putBooking` | | `Booking` | `undefined` |
+| `bookings.patchBooking` | `booking_id` | `BookingPatch` | `undefined` |
+| `payments.listTerminals` | A list's | | `Terminal[]`, one page |
 | `payments.getTerminal` | `terminal_id` | | `Terminal` |
-| `payments.putTerminal` | | `Terminal` | Nothing |
-| `payments.patchTerminal` | `terminal_id` | `TerminalPatch` | Nothing |
-| `payments.activateTerminal` | | `TerminalActivation` | Nothing |
-| `payments.deactivateTerminal` | `terminal_id` | | Nothing |
-| `payments.listFinancialAdviceConfirmations` | A list's | | `List` of `FinancialAdviceConfirmation` |
+| `payments.putTerminal` | | `Terminal` | `undefined` |
+| `payments.patchTerminal` | `terminal_id` | `TerminalPatch` | `undefined` |
+| `payments.activateTerminal` | | `TerminalActivation` | `undefined` |
+| `payments.deactivateTerminal` | `terminal_id` | | `undefined` |
+| `payments.listFinancialAdviceConfirmations` | A list's | | `FinancialAdviceConfirmation[]`, one page |
 | `payments.getFinancialAdviceConfirmation` | `financial_advice_confirmation_id` | | `FinancialAdviceConfirmation` |
-| `payments.postTerminal` | | `Terminal` | Nothing |
-| `payments.postFinancialAdviceConfirmation` | | `FinancialAdviceConfirmation` | Nothing |
+| `payments.postTerminal` | | `Terminal` | `undefined` |
+| `payments.postFinancialAdviceConfirmation` | | `FinancialAdviceConfirmation` | `undefined` |
 
 [OCPI 2.2.1 modules](modules-2.2.1.md) and [OCPI 2.3.0 modules](modules-2.3.0.md) describe each operation, with its HTTP method and path.
 
 ## List calls
 
-A list call reads one page. It takes these optional parameters, and returns a [`List`](#list).
+A list call reads one page. It takes these optional parameters. Its result has the objects of the page in `data`, and the page in `page`: a [`ListPage`](#listpage).
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -204,49 +235,38 @@ A list call reads one page. It takes these optional parameters, and returns a [`
 ```ts
 let next: string | undefined;
 do {
-  const { items, page } = await party(acme).sessions.listSessions({ date_from: lastRun, next });
-  for (const changed of items) await db.sessions.save(changed);
-  next = page.next;
+  const result = await party(acme).sessions.listSessions({ date_from: lastRun, next });
+  if (result.outcome !== "valid" && result.outcome !== "invalid") throw new Error(`no sessions: ${result.outcome}`);
+  for (const changed of result.data) await db.sessions.save(changed);
+  next = result.page.next;
 } while (next);
 ```
 
+- **Issues of a page** each have `item`, the index in `data` of the object that the issue is in, and a `path` in that object. The outcome is `invalid` if any object in `data` has issues.
 - **If `X-Total-Count` decreases** between two pages, objects were removed from the list while you read it, and the following objects moved forward. ocpikit then requests the page again, starting that many objects earlier. An object can appear twice, but none is skipped.
 - **Sessions** are the only list for which OCPI requires `date_from`. If you do not set it, ocpikit sends `1970-01-01T00:00:00Z`, which requests every session.
 - **Each page is a separate call**, with its own retries, log line and correlation id. Set `correlationId` to use one id for all pages.
 
-| Error | Cause |
+| Error or outcome | Cause |
 |---|---|
 | `invalid_param` | `next` is not a page of this list and this party. Nothing is sent |
-| `PlatformError` | The partner's `Link` header leads to a page that was already read, or is not a URL |
-| `PlatformError` | A hundred pages in a row contain no objects |
+| `unreadable` | The partner's `Link` header leads to a page that was already read, or is not a URL |
+| `unreadable` | A hundred pages in a row contain no objects |
 
 The [errors of every call](#errors-of-a-call) also apply. [Read a list](../guides/send-requests.md#read-a-list) shows how to keep a copy of a list up to date.
 
-### List
-
-```ts
-import type { Issue, ListPage } from "@evpanda/ocpikit";
-
-interface List<T> {
-  items: T[];
-  page: ListPage;
-  rejected: { item: T; issues: Issue[] }[];
-}
-```
-
-| Property | Description |
-|---|---|
-| `items` | The objects of this page, unchanged, [also if they are invalid](#invalid-objects-in-a-response) |
-| `page` | [The position of the page in the list](#listpage) |
-| `rejected` | The objects of [another company](#ownership-of-objects-in-a-response), which the partner may not send. Each one unchanged, with its `issues` |
-
 ### ListPage
 
+The `page` of a list's result, when the outcome is `valid` or `invalid`.
+
 ```ts
-interface ListPage {
+import type { Issue } from "@evpanda/ocpikit";
+
+interface ListPage<T> {
   next: string | undefined;
   total: number | undefined;
   limit: number | undefined;
+  rejected: { item: T; issues: Issue[] }[];
 }
 ```
 
@@ -255,8 +275,9 @@ interface ListPage {
 | `next` | The next page. Pass it to the same call, for the same party and identity. It is a string that you can store. `undefined` on the last page |
 | `total` | The number of objects in the list, from the partner's `X-Total-Count` header. `undefined` if the header is missing |
 | `limit` | The most objects that the partner returns on a page, from its `X-Limit` header. `undefined` if the header is missing |
+| `rejected` | The objects of [another company](#ownership-of-objects-in-a-response), which the partner may not send. Each one unchanged, with its `issues`. They are not in `data`, their issues are not in the result's `issues`, and they do not change the outcome |
 
-> **Note:** A page without `items` is not the end of a list. Only `next` being `undefined` marks the end.
+> **Note:** A page with no objects in `data` is not the end of a list. Only `next` being `undefined` marks the end.
 
 ## The side of a call
 
@@ -273,18 +294,20 @@ For these, the role of the party determines the side. With the role `CPO`, you r
 
 ## Invalid objects in a response
 
-Your code receives the partner's response unchanged. An invalid object is not refused and not changed, because the partner has already processed the request. A field that the type requires can therefore be missing.
+Your code receives the partner's response unchanged. An invalid object is not refused and not changed, because the partner has already processed the request. The outcome is `invalid`, and `issues` lists what is wrong. A field that the type requires can therefore be missing.
 
-- **[`ocpi.validate`](types.md#validate)** lists the issues of an object. `ocpi.validate("Location", location)` returns an empty list if the location is valid.
+> **Note:** `data` keeps the full OCPI type, but the fields that its issues name may be missing or wrong. Read `issues` before you rely on them.
+
 - **The [`object.flagged`](events.md#objectflagged) event** contains the issues of every invalid response.
+- **[`ocpi.validate`](types.md#validate)** lists the issues of an object that you have stored.
 
-Two kinds of responses are refused, and the call throws a [`PlatformError`](errors.md#platformerror): a response without the object that OCPI requires, and a response with an object of another company.
+Two kinds of responses cannot be used, and the outcome is `unreadable`: a response without the object that OCPI requires, and a response with one object of another company.
 
 ## Ownership of objects in a response
 
 A partner may send you only its own objects, in a response as in a request. When you read from the sender side, such as the locations of a CPO, each object must belong to one of the partner's parties, in a role that owns such objects. A hub may send the objects of any party, except your own and those of parties that you are connected to through another platform.
 
-Any other object receives an issue with the rule `owner`, and so does an object whose `country_code` or `party_id` is not text. A list returns these objects in `rejected`, and a call for one object throws a `PlatformError`. Otherwise, one partner could replace the locations or CDRs of another company in your database.
+Any other object receives an issue with the rule `owner`, and so does an object whose `country_code` or `party_id` is not text. A list returns these objects in `page.rejected`, and a call for one object has the outcome `unreadable`. Otherwise, one partner could replace the locations or CDRs of another company in your database.
 
 ## The sender of a call
 
@@ -309,7 +332,7 @@ Calls to Hub Client Info have no routing headers.
 
 ## Errors of a call
 
-A call throws a [`PlatformError`](errors.md#platformerror) if the partner returned an error, an object of another company or a response that is not OCPI, or did not respond. Every other error is an [`OcpikitError`](errors.md#ocpikiterror) with one of these codes:
+What the partner does is the [outcome](#the-result-of-a-call) of a call. A call throws only if nothing was sent, or if your own code failed. If nothing was sent, it throws an [`OcpikitError`](errors.md#ocpikiterror) with one of these codes:
 
 | Code | Cause |
 |---|---|
@@ -330,4 +353,4 @@ A call throws a [`PlatformError`](errors.md#platformerror) if the partner return
 | `unsafe_url` | The URL is not allowed under [`httpsOnly`](configuration.md#httpsonly) |
 | `invalid_middleware` | Your middleware returned no response, or called `next` twice |
 
-`invalid_object` always concerns your own object, and depends on the client's [`blockInvalidRequests`](configuration.md#blockinvalidrequests-client). A `PlatformError` with `issues` concerns an object in the partner's response that [belongs to another company](#ownership-of-objects-in-a-response). Errors that your hooks, middleware or registry throw reach you unchanged. [Errors and error codes](errors.md) lists every code and class.
+`invalid_object` always concerns your own object, and depends on the client's [`blockInvalidRequests`](configuration.md#blockinvalidrequests-client). Errors that your hooks, middleware or registry throw reach you unchanged, and so does the reason of your `signal`. A call never throws a [`PlatformError`](errors.md#platformerror): only the server's own requests do, such as a registration. [Errors and error codes](errors.md) lists every code and class.

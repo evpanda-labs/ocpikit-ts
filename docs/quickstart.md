@@ -245,13 +245,16 @@ console.log(`${platform.name} is ${platform.status}, on OCPI ${platform.version}
 // The client sends requests to partners.
 const client = createOcpiClient(config);
 
-// Read a list one page at a time. page.next is undefined on the last page.
+// Read a list one page at a time. A call returns a result: its outcome says
+// whether the answer was read. Then data holds the page's locations, and
+// page.next is the next page, undefined on the last one.
 const cpo = client.party({ country_code: "IN", party_id: "ACM" });
 let next: string | undefined;
 do {
-  const { items, page } = await cpo.locations.listLocations({ next });
-  for (const location of items) console.log(`${location.id}: ${location.name}, ${location.city}`);
-  next = page.next;
+  const result = await cpo.locations.listLocations({ next });
+  if (result.outcome !== "valid" && result.outcome !== "invalid") throw new Error(`the list was not read: ${result.outcome}`);
+  for (const location of result.data) console.log(`${location.id}: ${location.name}, ${location.city}`);
+  next = result.page.next;
 } while (next);
 
 http.close();
@@ -260,6 +263,8 @@ http.close();
 [`acceptInvite`](reference/server.md#acceptinvite) registers the two platforms with each other, and returns the CPO's platform.
 
 The client has the same platform registry as the server, so it finds the CPO that the server has registered. [`client.party`](reference/client.md#party) provides every OCPI operation as a method. You identify a partner by its country code and party id. Its role is optional, because the operation already says where the request goes.
+
+Every call returns a [`ClientResult`](reference/types.md#clientresult). Its `outcome` is `valid` or `invalid` when the CPO answered and the answer was read: then `data` holds what the call reads, here one page of locations. An `invalid` result has issues, which are in `issues`. The other outcomes, `unreadable`, `refused` and `unreachable`, have no data. See [Send requests](guides/send-requests.md).
 
 `listLocations` returns one page. To read the complete list, repeat the call with `page.next` until it is `undefined`. All lists in ocpikit work this way. See [Read a list](guides/send-requests.md#read-a-list).
 

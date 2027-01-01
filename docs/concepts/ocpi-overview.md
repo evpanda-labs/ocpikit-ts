@@ -124,7 +124,7 @@ The result of a request is in `status_code`, which is separate from the HTTP sta
 
 If the server can read a request, the response has HTTP status 200, even if the result is an error. Other HTTP statuses are used only for specific cases, such as 400 for malformed JSON, 401 for an unknown credentials token and 404 for an object that does not exist.
 
-ocpikit checks `status_code` for you: a call throws an error if the request did not succeed. See [Handle errors](../guides/send-requests.md#handle-errors), and [OCPI status codes](../reference/errors.md#ocpi-status-codes) for every code.
+ocpikit checks `status_code` for you: the outcome of a call is `refused` if the request did not succeed, and `ocpiStatus` holds the code. See [Handle errors](../guides/send-requests.md#handle-errors), and [OCPI status codes](../reference/errors.md#ocpi-status-codes) for every code.
 
 ## Versions and endpoints
 

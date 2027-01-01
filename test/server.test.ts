@@ -2,10 +2,11 @@
 // memory: the handshake, pushing, lists, commands, and the errors.
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
-import type { Endpoint, Party, Platform, PlatformRegistry, Role, ServerRequest, VersionNumber, v221, v230 } from "../src/index.ts";
+import { inspect } from "node:util";
+import type { ClientResult, Endpoint, ListPage, Party, Platform, PlatformRegistry, Role, ServerRequest, VersionNumber, v221, v230 } from "../src/index.ts";
 import { CiString, DateTime, memoryPlatformRegistry, notImplemented, OcpiError, OcpikitError, PlatformError } from "../src/index.ts";
 import type { Ocpi, Setup, TestRegistry } from "./stand-ins.ts";
-import { connected, hasCode, network, ocpi, onEvery, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
+import { connected, dataOf, hasCode, network, ocpi, onEvery, outcomeOf, readOf, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -239,7 +240,7 @@ describe("the OCPI version", () => {
       assert.equal(platform.version, version);
       assert.equal(platform.endpoints.find((e) => e.identifier === "locations")?.url, `https://a.test/ocpi/${version}/locations`);
       const calls: v221.Calls | v230.Calls = b.party(cpoThem);
-      assert.equal((await calls.locations.getLocation({ location_id: "LOC1" })).id, "LOC1");
+      assert.equal((await dataOf(await calls.locations.getLocation({ location_id: "LOC1" }))).id, "LOC1");
     }
   });
 
@@ -262,7 +263,7 @@ describe("the OCPI version", () => {
     await assert.rejects(b.party(cpoThem).locations.listLocations(), mismatch);
     assert.equal((await b.updateCredentials(id)).version, "2.3.0");
     assert.equal((await registries[0].getPlatformById(platformId))?.version, "2.3.0");
-    assert.equal((await b.party(cpoThem).locations.getLocation({ location_id: "LOC1" })).id, "LOC1");
+    assert.equal((await dataOf(b.party(cpoThem).locations.getLocation({ location_id: "LOC1" }))).id, "LOC1");
   });
 });
 
@@ -280,10 +281,8 @@ describe("sending", () => {
   });
 
   test("an OCPI error from a handler reaches the caller", async () => {
-    await assert.rejects(
-      emsp.party(cpoThem).locations.getLocation({ location_id: "NOPE" }),
-      (err: unknown) => err instanceof PlatformError && err.answered && err.ocpiStatus === 2003 && err.httpStatus === 404,
-    );
+    const refused = await outcomeOf(emsp.party(cpoThem).locations.getLocation({ location_id: "NOPE" }), "refused");
+    assert.deepEqual([refused.ocpiStatus, refused.httpStatus, refused.data], [2003, 404, undefined]);
   });
 
   test("an OcpiError has an HTTP status that can be answered", () => {
@@ -296,10 +295,9 @@ describe("sending", () => {
     cpo.on("handler.failed", (e) => void errors.push(e.error));
     for (const thrown of [Object.create(null), null, undefined, "no database", new Error("no database"), new TypeError()]) {
       whileServing = () => Promise.reject(thrown);
-      await assert.rejects(
-        emsp.party(cpoThem).locations.getLocation({ location_id: CiString.of("LOC1") }),
-        (err: unknown) => err instanceof PlatformError && err.ocpiStatus === 3000 && !err.message.includes("no database"),
-      );
+      const refused = await outcomeOf(emsp.party(cpoThem).locations.getLocation({ location_id: CiString.of("LOC1") }), "refused");
+      assert.equal(refused.ocpiStatus, 3000);
+      assert.ok(!refused.message?.includes("no database"), refused.message);
     }
     assert.deepEqual(errors, ["something was thrown that has no text", "null", "undefined", "no database", "no database", "TypeError"]);
   });
@@ -314,16 +312,18 @@ describe("sending", () => {
   });
 
   test("a command and its result, through responseUrl", async () => {
-    const response = await emsp.party(cpoThem).commands.sendStartSession({
-      response_url: emsp.responseUrl("commands", "cmd-1"),
-      token,
-      location_id: CiString.of("LOC1"),
-    });
+    const response = await dataOf(
+      emsp.party(cpoThem).commands.sendStartSession({
+        response_url: emsp.responseUrl("commands", "cmd-1"),
+        token,
+        location_id: CiString.of("LOC1"),
+      }),
+    );
     assert.deepEqual(response, { result: "ACCEPTED", timeout: 30 });
     // The CPO later posts the result to the response_url the command came with.
     const [command] = commanded;
     assert.equal(command?.response_url, "https://emsp.test/ocpi/2.2.1/commands/cmd-1");
-    await cpo.party(emspThem).commands.postCommandResult(command?.response_url ?? "", { result: "ACCEPTED" });
+    await readOf(cpo.party(emspThem).commands.postCommandResult(command?.response_url ?? "", { result: "ACCEPTED" }));
     assert.deepEqual([...commandResults], [["cmd-1", { result: "ACCEPTED" }]]);
   });
 
@@ -361,9 +361,9 @@ describe("sending", () => {
   });
 
   test("a command that is notImplemented is answered NOT_SUPPORTED, as OCPI has it", async () => {
-    const answer = await emsp
-      .party(cpoThem)
-      .commands.sendCancelReservation({ response_url: emsp.responseUrl("commands", "cmd-2"), reservation_id: CiString.of("R1") });
+    const answer = await dataOf(
+      emsp.party(cpoThem).commands.sendCancelReservation({ response_url: emsp.responseUrl("commands", "cmd-2"), reservation_id: CiString.of("R1") }),
+    );
     assert.deepEqual(answer, { result: "NOT_SUPPORTED", timeout: 0 });
   });
 
@@ -404,18 +404,18 @@ describe("sending", () => {
 describe("lists", () => {
   test("a list is read a page at a time, and page.next asks for the one after it", async () => {
     const { listLocations } = emsp.party(cpoThem).locations;
-    const first = await listLocations();
+    const first = await outcomeOf(listLocations(), "valid");
     assert.deepEqual(
-      first.items.map((l) => l.id),
+      first.data.map((l) => l.id),
       ["LOC1", "LOC2"],
     );
-    assert.deepEqual([first.page.total, first.page.limit, first.rejected], [5, 2, []]);
+    assert.deepEqual([first.page.total, first.page.limit, first.page.rejected, first.issues], [5, 2, [], []]);
     // A plain string: it can be stored, and the list read on later.
     const next: unknown = JSON.parse(JSON.stringify(first.page.next));
-    const second = await listLocations({ next: next as string });
-    const third = await listLocations({ next: second.page.next });
+    const second = await readOf(listLocations({ next: next as string }));
+    const third = await readOf(listLocations({ next: second.page.next }));
     assert.deepEqual(
-      [...second.items, ...third.items].map((l) => l.id),
+      [...second.data, ...third.data].map((l) => l.id),
       ["LOC3", "LOC4", "LOC5"],
     );
     assert.equal(third.page.next, undefined);
@@ -449,8 +449,8 @@ describe("lists", () => {
     });
     network((req) => server.fetch(req));
     const from = "2026-12-01T00:00:00Z";
-    const { page } = await emsp.party(cpoThem).locations.listLocations({ date_from: DateTime.of(from), limit: 10 });
-    await emsp.party(cpoThem).locations.listLocations({ next: page.next });
+    const { page } = await readOf(emsp.party(cpoThem).locations.listLocations({ date_from: DateTime.of(from), limit: 10 }));
+    await readOf(emsp.party(cpoThem).locations.listLocations({ next: page.next }));
     assert.deepEqual(asked, [`${from} 0 1`, `${from} 1 1`]);
   });
 
@@ -470,7 +470,7 @@ describe("lists", () => {
 
   test("a next that is not a page of this list is refused, and nothing is sent", async () => {
     const { locations, tariffs } = emsp.party(cpoThem);
-    const { page } = await locations.listLocations();
+    const { page } = await readOf(locations.listLocations());
     const url = new URL(page.next ?? "");
     const elsewhere = Object.assign(new URL(url), { host: "elsewhere.test" });
     const plain = Object.assign(new URL(url), { hash: "" });
@@ -491,9 +491,9 @@ describe("lists", () => {
     const answer = JSON.stringify({ status_code: 1000, data: [] });
     const link = { Link: '<https://platform.test/locations?offset=2>; rel="next"' };
     network((req) => new Response(answer, { headers: req.url.includes("offset") ? {} : link }));
-    const first = await party(cpoThem, { identity: ours }).locations.listLocations();
+    const first = await readOf(party(cpoThem, { identity: ours }).locations.listLocations());
     await assert.rejects(party(cpoThem, { identity: theirs }).locations.listLocations({ next: first.page.next }), refused);
-    await party(cpoThem, { identity: ours }).locations.listLocations({ next: first.page.next });
+    await readOf(party(cpoThem, { identity: ours }).locations.listLocations({ next: first.page.next }));
     globalThis.fetch = reached;
     // Locations' next page is none of Tariffs'. The CPO has no tariffs, which is told first.
     await assert.rejects(tariffs.listTariffs({ next: page.next }), hasCode("no_endpoint"));
@@ -518,19 +518,20 @@ describe("lists", () => {
     assert.deepEqual(await everyId(server.party(cpoThem).locations.listLocations), ["LOC1", "LOC2", "LOC3"]);
     assert.deepEqual(asked, ["0", "2", "4"]);
     // This platform says neither how many there are nor how many a page has.
-    const { page: last } = await server.party(cpoThem).locations.listLocations();
+    const { page: last } = await readOf(server.party(cpoThem).locations.listLocations());
     assert.deepEqual([last.total, last.limit], [undefined, undefined]);
   });
 });
 
 /** The ids of a whole list, read page after page. */
-async function everyId(list: (params: { next?: string }) => Promise<{ items: { id: string }[]; page: { next: string | undefined } }>): Promise<string[]> {
+async function everyId(list: (params: { next?: string }) => Promise<ClientResult<{ id: string }[], ListPage<{ id: string }>>>): Promise<string[]> {
   const ids: string[] = [];
   let next: string | undefined;
   do {
-    const { items, page } = await list({ next });
-    ids.push(...items.map((item) => item.id));
-    next = page.next;
+    const result = await list({ next });
+    if (result.outcome !== "valid" && result.outcome !== "invalid") throw new Error(`${result.outcome}: ${result.issues.map((i) => i.message).join("; ")}`);
+    ids.push(...result.data.map((item) => item.id));
+    next = result.page.next;
   } while (next);
   return ids;
 }
@@ -887,7 +888,7 @@ describe("correlation ids", () => {
   /** While the CPO serves getLocation, it pushes that location to the eMSP. */
   const pushWhileServing = (correlationId?: string) => {
     whileServing = async (id) => {
-      await cpo.party(emspThem).locations.putLocation(location(id), { correlationId });
+      await readOf(cpo.party(emspThem).locations.putLocation(location(id), { correlationId }));
     };
   };
   /** A raw getLocation to the CPO, as the eMSP would send it, with these headers added. */
@@ -920,8 +921,8 @@ describe("correlation ids", () => {
   test("separate calls have separate ids, and so have the pages of a list, unless you give them one", async () => {
     const { getLocation, listLocations } = emsp.party(cpoThem).locations;
     sent = [];
-    await getLocation({ location_id: "LOC1" });
-    await getLocation({ location_id: "LOC2" });
+    await readOf(getLocation({ location_id: "LOC1" }));
+    await readOf(getLocation({ location_id: "LOC2" }));
     assert.equal(idsOf(sent).length, 2);
 
     sent = [];
@@ -946,7 +947,7 @@ describe("correlation ids", () => {
     );
     // Once the request is answered, a call is a flow of its own again.
     sent = [];
-    await cpo.party(emspThem).locations.putLocation(location("LOC2"));
+    await readOf(cpo.party(emspThem).locations.putLocation(location("LOC2")));
     assert.match(sent[0]?.correlationId ?? "", uuid);
   });
 
@@ -975,7 +976,7 @@ describe("correlation ids", () => {
     const headers = { Authorization: await tokenHeaderOf(emsp, cpo), "X-Correlation-ID": "their-flow-2" };
     await later.fetch(new Request(`${endpoint?.url}/LOC1`, { headers }));
     sent = [];
-    await cpo.party(emspThem).locations.putLocation(location("LOC1"), { correlationId: kept });
+    await readOf(cpo.party(emspThem).locations.putLocation(location("LOC1"), { correlationId: kept }));
     assert.deepEqual(idsOf(sent), ["their-flow-2"]);
   });
 
@@ -1001,7 +1002,7 @@ describe("correlation ids", () => {
   test("requests served at the same time keep their own ids", async () => {
     whileServing = async (id) => {
       await new Promise((resolve) => setTimeout(resolve, id === "LOC1" ? 20 : 1));
-      await cpo.party(emspThem).locations.putLocation(location(id));
+      await readOf(cpo.party(emspThem).locations.putLocation(location(id)));
     };
     sent = [];
     await Promise.all([
@@ -1016,7 +1017,7 @@ describe("correlation ids", () => {
     pushWhileServing("mine");
     sent = [];
     const { getLocation } = emsp.party(cpoThem).locations;
-    await getLocation({ location_id: "LOC1" }, { correlationId: "theirs" });
+    await readOf(getLocation({ location_id: "LOC1" }, { correlationId: "theirs" }));
     assert.deepEqual(
       sent.map((c) => [c.method, c.correlationId]),
       [
@@ -1026,13 +1027,13 @@ describe("correlation ids", () => {
     );
     sent = [];
     whileServing = undefined;
-    await getLocation({ location_id: "LOC1" });
+    await readOf(getLocation({ location_id: "LOC1" }));
     assert.match(sent[0]?.correlationId ?? "", uuid);
 
     // A call that takes its URL from the platform, such as a command's result.
     sent = [];
     const responseUrl = emsp.responseUrl("commands", "cmd-9");
-    await cpo.party(emspThem).commands.postCommandResult(responseUrl, { result: "ACCEPTED" }, { correlationId: "command-9" });
+    await readOf(cpo.party(emspThem).commands.postCommandResult(responseUrl, { result: "ACCEPTED" }, { correlationId: "command-9" }));
     assert.deepEqual(idsOf(sent), ["command-9"]);
   });
 
@@ -1231,7 +1232,7 @@ describe("edges", () => {
     const request = new Request("https://cpo.test/ocpi/2.2.1/tokens/NL/EMS/0102AB", { method: "PUT", headers: auth, body: `\uFEFF${JSON.stringify(token)}` });
     assert.deepEqual([await statusesOf(server.fetch(request)), put], [[200, 1000], 1]);
     network(() => new Response(`\uFEFF${JSON.stringify({ data: [token], status_code: 1000, timestamp: token.last_updated })}`));
-    assert.equal((await server.party(emspThem).tokens.listTokens()).items.length, 1);
+    assert.equal((await dataOf(server.party(emspThem).tokens.listTokens())).length, 1);
   });
 
   test("a handler that fails is logged with where it failed, and for which request", async () => {
@@ -1401,8 +1402,8 @@ describe("edges", () => {
       { valid: false, last_updated: token.last_updated, group_id: null },
     ]);
     network(() => ok([{ ...token, ...nulls }], { "X-Total-Count": "1" }));
-    const { items, rejected } = await server.party(emspThem).tokens.listTokens();
-    assert.deepEqual([items.length, rejected.length, "group_id" in (items[0] as object)], [1, 0, false]);
+    const { data, page } = await readOf(server.party(emspThem).tokens.listTokens());
+    assert.deepEqual([data.length, page.rejected.length, "group_id" in (data[0] as object)], [1, 0, false]);
   });
 
   test("a handler's answer with issues is not sent and the request answered 3000, unless blockInvalidResponses is off", async () => {
@@ -1423,24 +1424,25 @@ describe("edges", () => {
     assert.deepEqual(await answered(false), [200, 1000]);
   });
 
-  test("a 200 answer that is not an OCPI envelope, or a list that is not a list, is the platform's error", async () => {
+  test("a 200 answer that is not an OCPI envelope, or a list that is not a list, is unreadable", async () => {
     let answer = "";
     const url = "https://platform.test/ocpi/2.2.1/locations";
     const registry = connected("platform", emspUs, [cpoThem], { endpoints: [{ identifier: "locations", role: "SENDER", url }] });
     const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emspUs], registry });
     network(() => new Response(answer));
     for (answer of ["<html>maintenance</html>", "", "null", "[]", "1000", '{"data":{}}', '{"status_code":"1000","data":{}}']) {
-      await assert.rejects(
-        server.party(cpoThem).locations.getLocation({ location_id: "L1" }),
-        (err: unknown) => err instanceof PlatformError && err.message.includes("not an OCPI envelope"),
-        answer,
-      );
+      const unreadable = await outcomeOf(server.party(cpoThem).locations.getLocation({ location_id: "L1" }), "unreadable");
+      assert.deepEqual([unreadable.httpStatus, unreadable.ocpiStatus, unreadable.data], [200, undefined, undefined], answer);
+      assert.deepEqual(unreadable.issues, [{ path: "", rule: "answer", message: "the answer is not an OCPI envelope" }], answer);
     }
+    // An HTTP error is a refusal, whatever its body.
+    network(() => new Response("<html>not here</html>", { status: 404 }));
+    const refused = await outcomeOf(server.party(cpoThem).locations.getLocation({ location_id: "L1" }), "refused");
+    assert.deepEqual([refused.httpStatus, refused.ocpiStatus, refused.message, refused.issues], [404, undefined, undefined, []]);
+    network(() => new Response(answer));
     answer = JSON.stringify({ status_code: 1000, timestamp: "2026-10-26T10:00:00Z", data: { not: "a list" } });
-    await assert.rejects(
-      server.party(cpoThem).locations.listLocations(),
-      (err: unknown) => err instanceof PlatformError && /must carry a list/.test(err.message),
-    );
+    const list = await outcomeOf(server.party(cpoThem).locations.listLocations(), "unreadable");
+    assert.deepEqual([list.issues[0]?.message, list.page, list.timestamp], ["a list answer must carry a list, not object", undefined, "2026-10-26T10:00:00Z"]);
   });
 
   // A platform's Locations list, two objects a page, as what answers the calls to it.
@@ -1511,11 +1513,11 @@ describe("edges", () => {
       });
     });
     const { listLocations } = server.party(cpoThem).locations;
-    const first = await listLocations();
+    const first = await readOf(listLocations());
     assert.equal(calls, 1);
-    const second = await listLocations({ next: first.page.next });
+    const second = await readOf(listLocations({ next: first.page.next }));
     assert.equal(calls, 102);
-    assert.deepEqual([second.items.length, second.page.total], [1, 2_000_000 - 102]);
+    assert.deepEqual([second.data.length, second.page.total], [1, 2_000_000 - 102]);
     await assert.rejects(listLocations({ next: second.page.next }, { signal: stop.signal }), { name: "AbortError" });
     assert.equal(calls, 200);
   });
@@ -1539,11 +1541,11 @@ describe("edges", () => {
       return ok([]);
     });
     const { sessions, locations } = server.party(cpoThem);
-    await sessions.listSessions();
-    await sessions.listSessions({ date_to: DateTime.of("2026-12-22T00:00:00Z") });
-    await sessions.listSessions({ date_from: DateTime.of("2026-12-01T00:00:00Z") });
+    await readOf(sessions.listSessions());
+    await readOf(sessions.listSessions({ date_to: DateTime.of("2026-12-22T00:00:00Z") }));
+    await readOf(sessions.listSessions({ date_from: DateTime.of("2026-12-01T00:00:00Z") }));
     // Every other list is asked as it was: OCPI makes its date_from optional.
-    await locations.listLocations();
+    await readOf(locations.listLocations());
     assert.deepEqual(asked, [
       "sessions 1970-01-01T00:00:00Z null",
       "sessions 1970-01-01T00:00:00Z 2026-12-22T00:00:00Z",
@@ -1635,7 +1637,7 @@ describe("edges", () => {
       ids,
     );
     assert.equal(calls, 4);
-    // When nothing says where the end is, empty pages in a row are the platform's error in the end.
+    // When nothing says where the end is, empty pages in a row make the answer unreadable in the end.
     await assert.rejects(
       whole(
         platform(
@@ -1643,7 +1645,7 @@ describe("edges", () => {
           () => true,
         ),
       ),
-      (err: unknown) => err instanceof PlatformError && err.message.includes("100 pages in a row are empty"),
+      /unreadable: 100 pages in a row are empty and link one more/,
     );
     assert.equal(calls, 103);
   });
@@ -1658,12 +1660,13 @@ describe("edges", () => {
       asked.push(new URL(req.url).search);
       return new Response(JSON.stringify({ data: null, status_code: 1000, timestamp: "2026-10-26T10:00:00Z" }));
     });
-    const { items } = await server.party(cpoThem).locations.listLocations({ date_from: null, limit: 5 } as never);
-    assert.deepEqual([items, asked], [[], ["?limit=5"]]);
-    await assert.rejects(server.party(cpoThem).locations.getLocation({ location_id: "L1" }), /carries no data/);
+    const { data } = await outcomeOf(server.party(cpoThem).locations.listLocations({ date_from: null, limit: 5 } as never), "valid");
+    assert.deepEqual([data, asked], [[], ["?limit=5"]]);
+    const none = await outcomeOf(server.party(cpoThem).locations.getLocation({ location_id: "L1" }), "unreadable");
+    assert.deepEqual(none.issues, [{ path: "", rule: "answer", message: "the answer to getLocation carries no data" }]);
   });
 
-  test("an object of another company is the platform's error, not one of yours: what you sent was taken", async () => {
+  test("an object of another company makes the answer unreadable, and is no error of yours: what you sent was taken", async () => {
     const theirs = { ...location("LOC1"), country_code: "IN", party_id: "CPO" };
     const registry = connected("platform", emspUs, [cpoThem], {
       endpoints: [{ identifier: "locations", role: "SENDER", url: "https://platform.test/ocpi/locations" }],
@@ -1672,10 +1675,9 @@ describe("edges", () => {
     const wrong = async (object: object, status = 200, status_code = 1000) => {
       const answer = JSON.stringify({ data: object, status_code, timestamp: "2026-10-26T10:00:00Z" });
       network(() => new Response(answer, { status }));
-      const err = await locations.getLocation({ location_id: "LOC1" }).catch((thrown: unknown) => thrown);
-      assert.ok(err instanceof PlatformError);
-      assert.deepEqual([err.code, err.answered, err.httpStatus, err.ocpiStatus, err.platformId], ["platform_error", true, status, status_code, "platform"]);
-      return err.issues.filter((i) => i.rule === "owner").map((i) => i.path);
+      const unreadable = await outcomeOf(locations.getLocation({ location_id: "LOC1" }), "unreadable");
+      assert.deepEqual([unreadable.httpStatus, unreadable.ocpiStatus, unreadable.data], [status, status_code, undefined]);
+      return unreadable.issues.filter((i) => i.rule === "owner").map((i) => i.path);
     };
     assert.deepEqual(await wrong({ ...theirs, party_id: "VIC" }), ["party_id"]);
     // With the statuses it came with: any HTTP 2xx and OCPI 1xxx is a success.
@@ -1683,9 +1685,9 @@ describe("edges", () => {
     // Codes that are no text would read as another company's once made text.
     assert.deepEqual(await wrong({ ...theirs, party_id: ["VIC"] }), ["party_id"]);
     network(() => ok([theirs, { ...theirs, id: "LOC2", party_id: ["VIC"] }, { ...theirs, id: "LOC3", party_id: undefined }]));
-    const { items, rejected } = await locations.listLocations();
+    const { data, page } = await readOf(locations.listLocations());
     // One that does not say whose it is claims nothing of anybody.
-    assert.deepEqual([items.map((l) => String(l.id)), rejected.map((r) => String(r.item.id))], [["LOC1", "LOC3"], ["LOC2"]]);
+    assert.deepEqual([data.map((l) => String(l.id)), page.rejected.map((r) => String(r.item.id))], [["LOC1", "LOC3"], ["LOC2"]]);
   });
 
   test("a call that sends an object is not sent without one", async () => {
@@ -1710,11 +1712,9 @@ describe("edges", () => {
       return req.method === "GET" ? ok(token) : new Response(null, { status: 301, headers: { Location: "http://platform.test/ocpi/tokens/" } });
     });
     const { tokens } = server.party(cpoThem);
-    await assert.rejects(
-      tokens.putToken(token),
-      (err: unknown) => err instanceof PlatformError && err.httpStatus === 301 && err.message.includes("a redirect is not followed"),
-    );
-    await tokens.getToken({ token_uid: "0102AB" });
+    const moved = await outcomeOf(tokens.putToken(token), "refused");
+    assert.deepEqual([moved.httpStatus, moved.ocpiStatus, moved.headers.get("Location")], [301, undefined, "http://platform.test/ocpi/tokens/"]);
+    await readOf(tokens.getToken({ token_uid: "0102AB" }));
     assert.deepEqual(seen, ["PUT manual", "GET follow"]);
   });
 
@@ -1732,9 +1732,12 @@ describe("edges", () => {
       calls += 1;
       return ok([location(`LOC${calls}`)], { Link: `<${req.url}>; rel="next"`, "X-Total-Count": "9" });
     });
-    const again = (err: unknown) => err instanceof PlatformError && /next page is one already read/.test(err.message);
+    const again = async (result: Promise<ClientResult<unknown, unknown>>, message?: string) => {
+      const { issues } = await outcomeOf(result, "unreadable");
+      assert.deepEqual(issues, [{ path: "", rule: "answer", message: "the Link header's next page is one already read" }], message);
+    };
     const { listLocations } = server.party(cpoThem).locations;
-    await assert.rejects(listLocations(), again);
+    await again(listLocations());
     assert.equal(calls, 1);
     // A round of any length, with pages before it, and names that say nothing of an order.
     for (const [before, round] of [
@@ -1751,9 +1754,13 @@ describe("edges", () => {
         return ok([location(`LOC${at}`)], { Link: `<https://platform.test/ocpi/locations?cursor=${to}>; rel="next"` });
       });
       const readAll = async () => {
-        for (let next: string | undefined, more = true; more; more = next !== undefined) next = (await listLocations({ next })).page.next;
+        for (let next: string | undefined; ; ) {
+          const result = await listLocations({ next });
+          if (result.outcome !== "valid" || result.page.next === undefined) return result;
+          next = result.page.next;
+        }
       };
-      await assert.rejects(readAll(), again, `${before} and ${round}`);
+      await again(readAll(), `${before} and ${round}`);
       assert.ok(calls >= before + round && calls <= 4 * (before + round), `${calls} calls for ${before} and ${round}`);
     }
   });
@@ -1824,13 +1831,13 @@ describe("edges", () => {
       const them = { country_code: "NL", party_id: "EMS" };
       // In one role, every call finds it: a GET on both sides goes to the side that role is on.
       const cpo = serving("2.2.1", ["EMSP"], ["CPO"], sides("tokens", "locations"));
-      await cpo.party(them).locations.getLocation({ location_id: "L1" });
-      await cpo.party(them).tokens.getToken({ token_uid: "T1" });
+      await readOf(cpo.party(them).locations.getLocation({ location_id: "L1" }));
+      await readOf(cpo.party(them).tokens.getToken({ token_uid: "T1" }));
       assert.deepEqual(cpo.sent, ["GET sender/locations/L1", "GET receiver/tokens/IN/CPO/T1"]);
       // In two roles, a call on one side finds the role on it, and a GET on both sides needs the role.
       const both = serving("2.2.1", ["CPO", "EMSP"], ["CPO", "EMSP"], sides("locations"));
-      await both.party(them).locations.listLocations();
-      await both.party({ ...them, role: "EMSP" }).locations.getLocation({ location_id: "L1" });
+      await readOf(both.party(them).locations.listLocations());
+      await readOf(both.party({ ...them, role: "EMSP" }).locations.getLocation({ location_id: "L1" }));
       assert.deepEqual(both.sent, ["GET sender/locations", "GET receiver/locations/IN/CPO/L1"]);
       await assert.rejects(
         both.party(them).locations.getLocation({ location_id: "L1" }),
@@ -1840,7 +1847,7 @@ describe("edges", () => {
       );
       // A hub itself is found in its role too.
       const hub = serving("2.2.1", ["CPO"], ["HUB"], sides("locations"));
-      await hub.party(them).locations.listLocations();
+      await readOf(hub.party(them).locations.listLocations());
       assert.deepEqual(hub.sent, ["GET sender/locations"]);
       const unknown = (err: unknown) => hasCode("unknown_party")(err) && err.message === "NL-XXX is on no platform connected to IN-CPO";
       await assert.rejects(cpo.party({ ...them, party_id: "XXX" }).locations.listLocations(), unknown);
@@ -1858,26 +1865,26 @@ describe("edges", () => {
         party({ country_code: "NL", party_id: "EMS" }).locations.listLocations(),
         (err: unknown) => hasCode("missing_party")(err) && err.message.startsWith("listLocations: NL-EMS is CPO and NAP, on different platforms"),
       );
-      await party({ ...emspThem, role: "NAP" }).locations.listLocations();
+      await readOf(party({ ...emspThem, role: "NAP" }).locations.listLocations());
     });
 
     test("a name on both sides goes by the role the party is called in", async () => {
       // A CPO is asked for its own.
       const cpo = serving("2.2.1", ["EMSP"], ["CPO"], sides("locations"));
-      await cpo.as("CPO").locations.getLocation({ location_id: "L1" });
-      await cpo.as("CPO").locations.getEvse({ location_id: "L1", evse_uid: "E1" });
-      await cpo.as("CPO").locations.getConnector({ location_id: "L1", evse_uid: "E1", connector_id: "1" });
+      await readOf(cpo.as("CPO").locations.getLocation({ location_id: "L1" }));
+      await readOf(cpo.as("CPO").locations.getEvse({ location_id: "L1", evse_uid: "E1" }));
+      await readOf(cpo.as("CPO").locations.getConnector({ location_id: "L1", evse_uid: "E1", connector_id: "1" }));
       assert.deepEqual(cpo.sent, ["GET sender/locations/L1", "GET sender/locations/L1/E1", "GET sender/locations/L1/E1/1"]);
       // An eMSP is asked for its copy of ours, under its owner, which is our identity.
       const emsp = serving("2.2.1", ["CPO"], ["EMSP"], sides("locations"));
-      await emsp.as("EMSP").locations.getLocation({ location_id: "L1" });
-      await emsp.as("EMSP").locations.getEvse({ location_id: "L1", evse_uid: "E1" });
-      await emsp.as("EMSP").locations.getConnector({ location_id: "L1", evse_uid: "E1", connector_id: "1" });
+      await readOf(emsp.as("EMSP").locations.getLocation({ location_id: "L1" }));
+      await readOf(emsp.as("EMSP").locations.getEvse({ location_id: "L1", evse_uid: "E1" }));
+      await readOf(emsp.as("EMSP").locations.getConnector({ location_id: "L1", evse_uid: "E1", connector_id: "1" }));
       assert.deepEqual(emsp.sent, ["GET receiver/locations/IN/CPO/L1", "GET receiver/locations/IN/CPO/L1/E1", "GET receiver/locations/IN/CPO/L1/E1/1"]);
       // Two companies that are both a CPO and an eMSP: the role says which of the two is meant.
       const both = serving("2.2.1", ["CPO", "EMSP"], ["CPO", "EMSP"], sides("locations"));
-      await both.as("CPO").locations.getLocation({ location_id: "L1" });
-      await both.as("EMSP").locations.getLocation({ location_id: "L1" });
+      await readOf(both.as("CPO").locations.getLocation({ location_id: "L1" }));
+      await readOf(both.as("EMSP").locations.getLocation({ location_id: "L1" }));
       assert.deepEqual(both.sent, ["GET sender/locations/L1", "GET receiver/locations/IN/CPO/L1"]);
     });
 
@@ -1888,12 +1895,12 @@ describe("edges", () => {
         [receiver, "receiver/locations/IN/CPO/L1"],
       ] as const) {
         const one = serving("2.2.1", ["CPO", "EMSP"], ["HUB"], [endpoint]);
-        await one.as("HUB").locations.getLocation({ location_id: "L1" });
+        await readOf(one.as("HUB").locations.getLocation({ location_id: "L1" }));
         assert.deepEqual(one.sent, [`GET ${path}`]);
       }
       // A hub that lists both: the call goes to the side we are not on.
       const ours = serving("2.2.1", ["CPO"], ["HUB"], [sender, receiver]);
-      await ours.as("HUB").locations.getLocation({ location_id: "L1" });
+      await readOf(ours.as("HUB").locations.getLocation({ location_id: "L1" }));
       assert.deepEqual(ours.sent, ["GET receiver/locations/IN/CPO/L1"]);
       const unsaid = (err: unknown) =>
         hasCode("missing_party")(err) &&
@@ -1903,7 +1910,7 @@ describe("edges", () => {
       const both = serving("2.2.1", ["CPO", "EMSP"], ["HUB"], [sender, receiver]);
       await assert.rejects(both.as("HUB").locations.getLocation({ location_id: "L1" }), unsaid);
       // A name on one side needs none of this.
-      await both.as("HUB").locations.listLocations();
+      await readOf(both.as("HUB").locations.listLocations());
       assert.deepEqual(both.sent, ["GET sender/locations"]);
       // A platform that lists neither side.
       const none = serving("2.2.1", ["CPO"], ["HUB"], []);
@@ -1912,7 +1919,7 @@ describe("edges", () => {
 
     test("the role a party has on the market is no hindrance: what counts is that the platform lists the side", async () => {
       const { as, sent } = serving("2.2.1", ["CPO"], ["OTHER"], [{ identifier: "cdrs", role: "RECEIVER", url: "https://platform.test/ocpi/receiver/cdrs" }]);
-      await as("OTHER").cdrs.postCdr(cdr("IN", "CPO"));
+      await readOf(as("OTHER").cdrs.postCdr(cdr("IN", "CPO")));
       assert.deepEqual(sent, ["POST receiver/cdrs"]);
       await assert.rejects(
         as("OTHER").tokens.listTokens(),
@@ -1922,15 +1929,15 @@ describe("edges", () => {
 
     test("OCPI 2.3.0: the same for the names on both sides of Bookings and Payments", async () => {
       const cpo = serving("2.3.0", ["CPO"], ["EMSP"], sides("bookings", "payments"));
-      await cpo.as("EMSP").bookings.getBookingLocation({ booking_location_id: "B1" });
+      await readOf(cpo.as("EMSP").bookings.getBookingLocation({ booking_location_id: "B1" }));
       // A CPO is the Payments receiver, so it reads a terminal from the provider's sender.
-      await cpo.as("EMSP").payments.getTerminal({ terminal_id: "T1" });
+      await readOf(cpo.as("EMSP").payments.getTerminal({ terminal_id: "T1" }));
       // Nobody can announce the provider's role, so the one its party is called in says nothing of the side.
       const provider = serving("2.3.0", ["CPO"], ["CPO"], sides("payments"));
-      await provider.as("CPO").payments.getTerminal({ terminal_id: "T1" });
+      await readOf(provider.as("CPO").payments.getTerminal({ terminal_id: "T1" }));
       assert.deepEqual(provider.sent, ["GET sender/payments/terminals/T1"]);
       const emsp = serving("2.3.0", ["EMSP"], ["CPO"], sides("bookings"));
-      await emsp.as("CPO").bookings.getBookingLocation({ booking_location_id: "B1" });
+      await readOf(emsp.as("CPO").bookings.getBookingLocation({ booking_location_id: "B1" }));
       assert.deepEqual(cpo.sent, ["GET receiver/bookings/IN/CPO/booking_locations/B1", "GET sender/payments/terminals/T1"]);
       assert.deepEqual(emsp.sent, ["GET sender/bookings/booking_locations/B1"]);
     });
@@ -1949,8 +1956,8 @@ describe("edges", () => {
       },
     );
     const platform = server.party(emspThem);
-    await platform.tokens.listTokens();
-    await platform.cdrs.postCdr(cdr("IN", "CPO"));
+    await readOf(platform.tokens.listTokens());
+    await readOf(platform.cdrs.postCdr(cdr("IN", "CPO")));
     // Only what has a body names a type for it.
     assert.deepEqual(sent, ["GET https://platform.test/ocpi/tokens/ null", "POST https://platform.test/ocpi/cdrs/ application/json"]);
   });
@@ -1980,7 +1987,7 @@ describe("edges", () => {
       server.party(emspThem).cdrs.postCdr(cdr("DE", "OTH")),
       (err: unknown) => hasCode("foreign_party")(err) && err.message.includes("DE-OTH is not IN-CPO"),
     );
-    await server.party(emspThem).cdrs.postCdr(cdr("in", "cpo"));
+    await readOf(server.party(emspThem).cdrs.postCdr(cdr("in", "cpo")));
     assert.equal(sent, 1);
   });
 
@@ -2004,10 +2011,10 @@ describe("edges", () => {
       (err: unknown) => hasCode("invalid_param")(err) && err.message === "patchToken: the object's uid is not the token_uid given",
     );
     assert.deepEqual(urls, []);
-    await tokens.putToken(token);
-    await tokens.putToken({ ...token, type: "APP_USER" });
-    await tokens.patchToken({ token_uid: token.uid, type: "APP_USER" }, patch);
-    await tokens.patchToken({ token_uid: "0102ab" }, patch);
+    await readOf(tokens.putToken(token));
+    await readOf(tokens.putToken({ ...token, type: "APP_USER" }));
+    await readOf(tokens.patchToken({ token_uid: token.uid, type: "APP_USER" }, patch));
+    await readOf(tokens.patchToken({ token_uid: "0102ab" }, patch));
     assert.deepEqual(urls, ["0102AB", "0102AB?type=APP_USER", "0102AB?type=APP_USER", "0102ab"]);
   });
 
@@ -2020,9 +2027,9 @@ describe("edges", () => {
     const { locations } = server.party(emspThem);
     const evse = { uid: "3256" } as unknown as v221.EVSE;
     const connector = { id: "1" } as unknown as v221.Connector;
-    await locations.putLocation(location("LOC1"));
-    await locations.putEvse({ location_id: "LOC1" }, evse);
-    await locations.putConnector({ location_id: "LOC1", evse_uid: "3256" }, connector);
+    await readOf(locations.putLocation(location("LOC1")));
+    await readOf(locations.putEvse({ location_id: "LOC1" }, evse));
+    await readOf(locations.putConnector({ location_id: "LOC1", evse_uid: "3256" }, connector));
     assert.deepEqual(urls, ["LOC1", "LOC1/3256", "LOC1/3256/1"]);
     // An object without its id cannot be sent.
     await assert.rejects(locations.putEvse({ location_id: "LOC1" }, {} as v221.EVSE), hasCode("missing_param"));
@@ -2096,7 +2103,7 @@ describe("edges", () => {
     assert.deepEqual(listed, { identifier: "payments", role: "SENDER", url: "https://ptp.test/ocpi/2.3.0/payments" });
     assert.deepEqual(await statusesOf(get("/2.3.0/payments/terminals")), [200, 1000]);
     network((req) => ok([], { "X-Total-Count": req.headers.get("OCPI-to-party-id") === "CPO" ? "0" : "1" }));
-    const { items, page } = await server.party({ ...cpoThem, role: "OTHER" }).payments.listTerminals();
+    const { data: items, page } = await readOf(server.party({ ...cpoThem, role: "OTHER" }).payments.listTerminals());
     assert.deepEqual([items, page.total], [[], 0]);
   });
 
@@ -2213,7 +2220,7 @@ describe("edges", () => {
       asked = new URL(req.url).searchParams.get("timeslot_from") ?? "";
       return ok([]);
     });
-    await server.party(cpoThem).bookings.listBookingLocations({ timeslot_from: DateTime.of("2026-10-27T08:00:00Z") });
+    await readOf(server.party(cpoThem).bookings.listBookingLocations({ timeslot_from: DateTime.of("2026-10-27T08:00:00Z") }));
     assert.equal(asked, "2026-10-27T08:00:00Z");
   });
 
@@ -2229,7 +2236,7 @@ describe("edges", () => {
         {},
         platform,
       );
-      await server.party({ country_code: "nl", party_id: "ems", role: "EMSP" }).tokens.listTokens({}, { toParty });
+      await readOf(server.party({ country_code: "nl", party_id: "ems", role: "EMSP" }).tokens.listTokens({}, { toParty }));
     };
     await assert.rejects(
       list({}, { country_code: "XX", party_id: "NOP" }),
@@ -2259,12 +2266,54 @@ describe("edges", () => {
     await assert.rejects(server.party(emspThem).tokens.listTokens(), hasCode("no_endpoint"));
   });
 
-  test("a success answer without the object asked for is the platform's error", async () => {
+  test("a success answer without the object asked for is unreadable", async () => {
     const server = calling([{ identifier: "cdrs", role: "RECEIVER", url: "https://platform.test/ocpi/cdrs" }], () => ok());
-    await assert.rejects(
-      server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1"),
-      (err: unknown) => err instanceof PlatformError && err.ocpiStatus === 1000 && err.message.includes("the answer to getCdr carries no data"),
-    );
+    const unreadable = await outcomeOf(server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1"), "unreadable");
+    assert.deepEqual([unreadable.httpStatus, unreadable.ocpiStatus, unreadable.data], [200, 1000, undefined]);
+    assert.deepEqual(unreadable.issues, [{ path: "", rule: "answer", message: "the answer to getCdr carries no data" }]);
+  });
+
+  test("a call and a list each come back as one of five outcomes, and only an answer that was read carries data", async () => {
+    let answer: () => Response | Promise<Response> = () => ok();
+    const endpoints: Endpoint[] = [
+      { identifier: "tokens", role: "SENDER", url: "https://platform.test/ocpi/tokens" },
+      { identifier: "locations", role: "RECEIVER", url: "https://platform.test/ocpi/locations" },
+    ];
+    const them = calling(endpoints, () => answer()).party(emspThem);
+    const one = () => them.tokens.authorizeToken({ token_uid: "0102AB" });
+    const many = () => them.tokens.listTokens();
+    const strange = { ...token, uid: CiString.of("0102AC"), whitelist: "SOMETIMES" } as unknown as v221.Token;
+    const said = (got: ClientResult<unknown, ListPage<unknown> | undefined>) => [got.outcome, got.data !== undefined, got.page !== undefined];
+
+    answer = () => ok({ allowed: "ALLOWED", token });
+    assert.deepEqual(said(await one()), ["valid", true, false]);
+    answer = () => ok([token]);
+    assert.deepEqual(said(await many()), ["valid", true, true]);
+    // Invalid keeps the data as it came, with what is wrong with it; a list's issues name their object.
+    answer = () => ok({ allowed: "MAYBE", token });
+    const doubtful = await outcomeOf(one(), "invalid");
+    assert.deepEqual([doubtful.data.allowed, doubtful.issues.map((i) => `${i.path} ${i.rule}`)], ["MAYBE", ["allowed enum"]]);
+    answer = () => ok([token, strange]);
+    const listed = await outcomeOf(many(), "invalid");
+    assert.deepEqual([listed.data.length, listed.issues.map((i) => `${i.item} ${i.path} ${i.rule}`)], [2, ["1 whitelist enum"]]);
+    for (const [why, outcome] of [
+      [() => new Response("<html>"), "unreadable"],
+      [() => Response.json({ status_code: 2004, status_message: "Unknown token", timestamp: "2026-10-26T10:00:00Z" }, { status: 404 }), "refused"],
+      [() => Promise.reject(new TypeError("fetch failed")), "unreachable"],
+    ] as const) {
+      answer = why;
+      assert.deepEqual(
+        [said(await one()), said(await many())],
+        [
+          [outcome, false, false],
+          [outcome, false, false],
+        ],
+      );
+    }
+    // A push has no data, and an answer with some for it changes nothing.
+    answer = () => ok({ said: "thanks" });
+    const pushed = await outcomeOf(them.locations.putLocation(location("LOC1")), "valid");
+    assert.deepEqual([pushed.data, pushed.page, pushed.issues], [undefined, undefined, []]);
   });
 
   test("every 1xxx status code is a success: a platform may answer with a custom one", async () => {
@@ -2273,27 +2322,24 @@ describe("edges", () => {
       Response.json({ status_code, status_message: "queued", timestamp: "2026-10-26T00:00:00Z" }, { headers: { Location: "/ocpi/cdrs/7" } }),
     );
     const post = () => server.party(emspThem).cdrs.postCdr(cdr("IN", "CPO"));
-    assert.equal(await post(), "https://platform.test/ocpi/cdrs/7");
-    for (status_code of [999, 2900]) await assert.rejects(post(), (err: unknown) => err instanceof PlatformError && err.ocpiStatus === status_code);
+    const stored = await outcomeOf(post(), "valid");
+    assert.deepEqual([stored.data, stored.ocpiStatus, stored.message], ["https://platform.test/ocpi/cdrs/7", 1900, "queued"]);
+    for (status_code of [999, 2900]) assert.equal((await outcomeOf(post(), "refused")).ocpiStatus, status_code);
   });
 
-  test("a platform's error carries its status message, never its body", async () => {
+  test("a refusal carries the platform's status message, never its body", async () => {
     let answer: () => Response = () => new Response('{"error":"db password is hunter2"}', { status: 500 });
     const server = calling([{ identifier: "cdrs", role: "RECEIVER", url: "https://platform.test/ocpi/cdrs" }], () => answer());
-    const error = async (): Promise<string> => {
-      try {
-        await server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1");
-      } catch (err) {
-        assert.ok(err instanceof PlatformError);
-        return err.message;
-      }
-      return "no error";
+    const said = async () => {
+      const result = await server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1");
+      assert.ok(!inspect(result, { depth: 6 }).includes("hunter2"), inspect(result));
+      return [result.outcome, result.httpStatus, result.ocpiStatus, result.message, result.issues.map((i) => i.message)];
     };
-    assert.equal(await error(), "platform.test answered HTTP 500: the answer is not an OCPI envelope");
+    assert.deepEqual(await said(), ["refused", 500, undefined, undefined, []]);
     answer = () => new Response('{"token":"hunter2","url":"https://platform.test/versions"}');
-    assert.equal(await error(), "platform.test answered HTTP 200: the answer is not an OCPI envelope");
+    assert.deepEqual(await said(), ["unreadable", 200, undefined, undefined, ["the answer is not an OCPI envelope"]]);
     answer = () => new Response('{"status_code":2001,"status_message":"Unknown CDR","hint":"hunter2"}', { status: 400 });
-    assert.equal(await error(), "platform.test answered 2001: Unknown CDR");
+    assert.deepEqual(await said(), ["refused", 400, 2001, "Unknown CDR", []]);
   });
 
   test("each attempt of a retried call carries its own request id, and an answer that is not read is let go", async () => {
@@ -2317,7 +2363,7 @@ describe("edges", () => {
       },
       { retry: { attempts: 3 } },
     );
-    await server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1");
+    await readOf(server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1"));
     assert.equal(new Set(ids).size, 3, ids.join());
     assert.equal(correlations.size, 1);
     assert.deepEqual(cancelled, [1, 2]);
@@ -2335,8 +2381,8 @@ describe("edges", () => {
         { retry: { attempts: 3, delayMs: 0 } },
       );
       const got = server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1");
-      if (tries === 1) await assert.rejects(got, PlatformError);
-      else assert.equal((await got).id, "CDR1");
+      if (tries === 1) assert.equal((await outcomeOf(got, "refused")).httpStatus, status);
+      else assert.equal((await dataOf(got)).id, "CDR1");
       assert.equal(calls, tries, `${status}`);
     }
   });
@@ -2358,7 +2404,7 @@ describe("edges", () => {
     await settled();
     assert.equal(calls, 1);
     t.mock.timers.tick(10_000);
-    await call;
+    await readOf(call);
     assert.equal(calls, 2);
   });
 
@@ -2371,16 +2417,16 @@ describe("edges", () => {
     });
     const cdrs = server.party(emspThem).cdrs;
     // OCPI defines no structure for the URL: it is whatever the receiver says.
-    const url = await cdrs.postCdr(cdr("IN", "CPO"));
+    const url = await dataOf(cdrs.postCdr(cdr("IN", "CPO")));
     assert.equal(url, "https://platform.test/kept/opaque-123");
-    assert.equal((await cdrs.getCdr(url ?? "")).id, "CDR1");
+    assert.equal((await dataOf(cdrs.getCdr(url ?? ""))).id, "CDR1");
     // A relative Location is read against the URL posted to; none at all is no URL, and no error: the CDR was taken.
     location = "kept/7";
-    assert.equal(await cdrs.postCdr(cdr("IN", "CPO")), "https://platform.test/ocpi/kept/7");
+    assert.equal(await dataOf(cdrs.postCdr(cdr("IN", "CPO"))), "https://platform.test/ocpi/kept/7");
     location = undefined;
-    assert.equal(await cdrs.postCdr(cdr("IN", "CPO")), undefined);
+    assert.equal(await dataOf(cdrs.postCdr(cdr("IN", "CPO"))), undefined);
     // Our token for the platform goes to the platform's host only.
-    await cdrs.getCdr("https://elsewhere.test/kept/9?x=1");
+    await readOf(cdrs.getCdr("https://elsewhere.test/kept/9?x=1"));
     assert.deepEqual(sent, [
       "POST https://platform.test/ocpi/cdrs",
       "GET https://platform.test/kept/opaque-123",
@@ -2411,10 +2457,10 @@ describe("edges", () => {
       ).party(emspThem);
     const token = `Token ${Buffer.from("to-platform").toString("base64")}`;
     // OCPI defines no structure for the URL: it is whatever the platform sent, query and all.
-    await platform().commands.postCommandResult("https://platform.test/cb?job=88213&sig=9f2c", { result: "ACCEPTED" });
-    await platform().chargingprofiles.postChargingProfileResult("https://platform.test/ocpi/chargingprofiles/response/p-1", { result: "ACCEPTED" });
+    await readOf(platform().commands.postCommandResult("https://platform.test/cb?job=88213&sig=9f2c", { result: "ACCEPTED" }));
+    await readOf(platform().chargingprofiles.postChargingProfileResult("https://platform.test/ocpi/chargingprofiles/response/p-1", { result: "ACCEPTED" }));
     // Our token for the platform goes to the platform's host only.
-    await platform().commands.postCommandResult("https://elsewhere.test/cb/7", { result: "REJECTED" });
+    await readOf(platform().commands.postCommandResult("https://elsewhere.test/cb/7", { result: "REJECTED" }));
     assert.deepEqual(sent, [
       `POST https://platform.test/cb?job=88213&sig=9f2c {"result":"ACCEPTED"} ${token} to EMS`,
       `POST https://platform.test/ocpi/chargingprofiles/response/p-1 {"result":"ACCEPTED"} ${token} to EMS`,
@@ -2447,7 +2493,7 @@ describe("edges", () => {
       sent.push(`${req.method} ${req.url}`);
       return ok();
     });
-    await bare("https://platform.test/ocpi/versions").postCommandResult("https://other.test/cb/9", { result: "ACCEPTED" });
+    await readOf(bare("https://platform.test/ocpi/versions").postCommandResult("https://other.test/cb/9", { result: "ACCEPTED" }));
     assert.equal(sent[3], "POST https://platform.test/cb/9");
     // One with its versions, its modules and its callbacks on different hosts has each called where it is: it announced them all.
     const spread = ocpi({
@@ -2456,7 +2502,7 @@ describe("edges", () => {
       identities: [cpoUs],
       registry: registered([{ identifier: "tokens", role: "SENDER", url: "https://modules.test/tokens" }], { versionsUrl: "https://platform.test/versions" }),
     }).party(emspThem).commands;
-    await spread.postCommandResult("https://modules.test/results/77", { result: "ACCEPTED" });
+    await readOf(spread.postCommandResult("https://modules.test/results/77", { result: "ACCEPTED" }));
     assert.equal(sent.pop(), "POST https://modules.test/results/77");
     await assert.rejects(
       bare().postCommandResult("https://platform.test/cb/9", { result: "ACCEPTED" }),
@@ -2465,7 +2511,7 @@ describe("edges", () => {
     assert.equal(sent.length, 4);
   });
 
-  test("a platform that does not answer is the platform's error, with what went wrong as its cause", async () => {
+  test("a platform that does not answer is unreachable, with what went wrong as its cause", async () => {
     let calls = 0;
     let fail: (req: Request) => Promise<Response> = () => {
       throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED 203.0.113.7:443") });
@@ -2478,20 +2524,14 @@ describe("edges", () => {
       },
       { retry: { attempts: 2, delayMs: 0 }, timeoutMs: 40 },
     );
-    const error = async (): Promise<PlatformError> => {
-      try {
-        await server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1");
-      } catch (err) {
-        assert.ok(err instanceof PlatformError, String(err));
-        return err;
-      }
-      throw new Error("the call did not fail");
-    };
-    const refused = await error();
-    assert.equal(refused.message, "platform.test did not answer: GET https://platform.test/ocpi/cdrs/CDR1: fetch failed: connect ECONNREFUSED 203.0.113.7:443");
-    assert.deepEqual([refused.code, refused.platformId, refused.httpStatus, refused.ocpiStatus], ["platform_error", "platform", undefined, undefined]);
-    assert.equal(refused.answered, false);
-    assert.ok(refused.cause instanceof TypeError);
+    const error = () => outcomeOf(server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1"), "unreachable");
+    const down = await error();
+    assert.equal(down.message, "platform.test did not answer: GET https://platform.test/ocpi/cdrs/CDR1: fetch failed: connect ECONNREFUSED 203.0.113.7:443");
+    assert.deepEqual(
+      [down.httpStatus, down.ocpiStatus, down.headers, down.timestamp, down.data, down.page, down.issues],
+      [undefined, undefined, undefined, undefined, undefined, undefined, []],
+    );
+    assert.ok(down.cause instanceof TypeError);
     assert.equal(calls, 2);
     // A host with several addresses, as localhost has, gives a cause with a code and no text.
     fail = () => {
@@ -2512,20 +2552,19 @@ describe("edges", () => {
     assert.equal(slow.message, "platform.test did not answer: GET https://platform.test/ocpi/cdrs/CDR1: no answer within 40 ms");
     assert.equal((slow.cause as Error).name, "TimeoutError");
     assert.equal(slow.httpStatus, undefined);
-    assert.equal(slow.answered, false);
     // One call may wait longer, or less long, than the others.
-    const hurried = server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1", { timeoutMs: 5 });
-    await assert.rejects(hurried, /no answer within 5 ms/);
+    const hurried = await outcomeOf(server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1", { timeoutMs: 5 }), "unreachable");
+    assert.match(hurried.message, /no answer within 5 ms/);
     for (const timeoutMs of [0, 1.5, -1, 2 ** 31]) {
       await assert.rejects(server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1", { timeoutMs }), hasCode("invalid_param"));
     }
     fail = () => Promise.resolve(new Response("", { status: 404 }));
     for (const timeoutMs of [1000, 2 ** 31 - 1]) {
-      await assert.rejects(server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1", { timeoutMs }), hasCode("platform_error"));
+      await outcomeOf(server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1", { timeoutMs }), "refused");
     }
   });
 
-  test("an answer reaches your code as it came, with an event that says what issues it has", async () => {
+  test("an answer reaches your code as it came, invalid with its issues, and with an event that says them", async () => {
     const tokens = [
       { ...token, uid: "A" },
       { ...token, uid: "B", whitelist: "SOMETIMES" },
@@ -2537,14 +2576,21 @@ describe("edges", () => {
       flagged.push(...e.issues.map((i) => `${i.path} ${i.rule}`));
       assert.deepEqual([e.platformId, e.module, e.side, e.operation, e.object], ["platform", "tokens", "sender", "listTokens", "Token"]);
     });
-    const { items, rejected } = await list.party(emspThem).tokens.listTokens();
-    assert.deepEqual([items.map((t) => `${t.uid} ${t.whitelist}`), rejected], [["A ALLOWED", "B SOMETIMES", "C ALLOWED"], []]);
+    const listed = await outcomeOf(list.party(emspThem).tokens.listTokens(), "invalid");
+    assert.deepEqual([listed.data.map((t) => `${t.uid} ${t.whitelist}`), listed.page.rejected], [["A ALLOWED", "B SOMETIMES", "C ALLOWED"], []]);
+    // In the result each issue names the index of its object, and its path is the object's; the event has the page's path.
+    assert.deepEqual(listed.issues, [{ path: "whitelist", rule: "enum", message: "is not one of the values OCPI lists", item: 1 }]);
     assert.deepEqual(flagged, ["[1].whitelist enum"]);
     // So does one object asked for by itself.
     const one = calling([{ identifier: "cdrs", role: "RECEIVER", url: "https://platform.test/ocpi/cdrs" }], () => ok(cdr("IN", "CPO")));
     const events: unknown[] = [];
     one.client.on("object.flagged", ({ time: _time, issues, ...event }) => void events.push({ ...event, cost: issues.filter((i) => i.path === "total_cost") }));
-    assert.deepEqual(await one.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1"), cdr("IN", "CPO"));
+    const got = await outcomeOf(one.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1"), "invalid");
+    assert.deepEqual(got.data, cdr("IN", "CPO"));
+    assert.deepEqual(
+      got.issues.filter((i) => i.path === "total_cost"),
+      [{ path: "total_cost", rule: "required", message: "is required" }],
+    );
     const about = {
       version: "2.2.1",
       platformId: "platform",
@@ -2571,8 +2617,8 @@ describe("edges", () => {
     );
     // Only a hub tells a party of another, so that side of it is no call of yours.
     assert.deepEqual(Object.keys(outgoing.party(emspThem).hubclientinfo), ["listClientInfos"]);
-    await outgoing.party(emspThem).hubclientinfo.listClientInfos();
-    await outgoing.party(emspThem).tokens.listTokens();
+    await readOf(outgoing.party(emspThem).hubclientinfo.listClientInfos());
+    await readOf(outgoing.party(emspThem).tokens.listTokens());
     assert.deepEqual(sent, { hubclientinfo: null, tokens: "CPO" });
 
     const clientInfo = { country_code: "NL", party_id: "EMS", role: "EMSP", status: "CONNECTED", last_updated: "2026-10-26T10:00:00Z" };
@@ -2612,7 +2658,7 @@ describe("edges", () => {
       from.push(req.headers.get("OCPI-from-country-code"), req.headers.get("OCPI-from-party-id"));
       return ok(location("L1"));
     });
-    await server.party(cpoThem).locations.getLocation({ location_id: "L1" });
+    await readOf(server.party(cpoThem).locations.getLocation({ location_id: "L1" }));
     assert.deepEqual(from, ["NL", "EMS"]);
   });
 
@@ -2644,22 +2690,22 @@ describe("edges", () => {
         throw new TypeError("fetch failed");
       },
     ];
-    for (const answer of answers) {
+    for (const [answer, outcome] of [
+      [answers[0], "refused"],
+      [answers[1], "unreachable"],
+    ] as const) {
       const server = calling(
         [{ identifier: "locations", role: "RECEIVER", url: "https://platform.test/ocpi/locations" }],
         (req) => {
           sent.push(req.method);
-          return answer();
+          return (answer as () => Response)();
         },
         { retry: { attempts: 3, delayMs: 0 } },
       );
       const locations = server.party(emspThem).locations;
-      await assert.rejects(locations.getLocation({ location_id: "LOC1" }), PlatformError);
-      await assert.rejects(locations.putLocation(location("LOC1")), PlatformError);
-      await assert.rejects(
-        locations.patchLocation({ location_id: "LOC1" }, { city: "Pune", last_updated: DateTime.of("2026-10-26T10:00:00Z") }),
-        PlatformError,
-      );
+      await outcomeOf(locations.getLocation({ location_id: "LOC1" }), outcome);
+      await outcomeOf(locations.putLocation(location("LOC1")), outcome);
+      await outcomeOf(locations.patchLocation({ location_id: "LOC1" }, { city: "Pune", last_updated: DateTime.of("2026-10-26T10:00:00Z") }), outcome);
       assert.deepEqual(sent.splice(0), ["GET", "GET", "GET", "PUT", "PATCH"]);
     }
   });

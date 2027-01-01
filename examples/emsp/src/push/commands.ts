@@ -3,10 +3,10 @@
 // result follows at the response_url, in handlers/commands.ts.
 
 import { randomUUID } from "node:crypto";
-import type { Party, v221 } from "@evpanda/ocpikit";
+import type { ClientResult, Party, v221 } from "@evpanda/ocpikit";
 import { CiString } from "@evpanda/ocpikit";
 import { US } from "../config.ts";
-import { party, responseUrl } from "../ocpi.ts";
+import { failed, party, responseUrl } from "../ocpi.ts";
 import { registry } from "../registry.ts";
 import { type Sent, sent } from "../sent-commands.ts";
 
@@ -27,7 +27,7 @@ export function stopSession(session: v221.Session): Promise<Sent> {
 async function send(
   type: Sent["type"],
   owner: Pick<Party, "country_code" | "party_id">,
-  call: (commands: v221.Calls["commands"], id: string, responseUrl: v221.URL) => Promise<v221.CommandResponse>,
+  call: (commands: v221.Calls["commands"], id: string, responseUrl: v221.URL) => Promise<ClientResult<v221.CommandResponse>>,
 ): Promise<Sent> {
   // In capitals: the platform registry has every code so.
   const cpo: Party = { country_code: owner.country_code.toUpperCase(), party_id: owner.party_id.toUpperCase(), role: "CPO" };
@@ -37,7 +37,13 @@ async function send(
   const command: Sent = { _id: randomUUID(), type, platformId: platform.id, sent: new Date() };
   await sent.insertOne(command);
   // The response_url reaches our commands sender handler with req.params.ref set to the command's id.
-  const response = await call(party(cpo).commands, command._id, responseUrl("commands", command._id));
-  await sent.updateOne({ _id: command._id }, { $set: { response: response.result, timeout: response.timeout } });
-  return { ...command, response: response.result, timeout: response.timeout };
+  const answer = await call(party(cpo).commands, command._id, responseUrl("commands", command._id));
+  if (answer.outcome !== "valid" && answer.outcome !== "invalid")
+    throw new Error(`${type} not taken by ${cpo.country_code}-${cpo.party_id}: ${failed(answer)}`);
+  // An answer with issues is read too, unless they are in result or timeout: those are what we go by.
+  const wrong = answer.issues.filter((issue) => issue.path === "result" || issue.path === "timeout");
+  if (wrong.length > 0) throw new Error(`the answer to ${type} cannot be read: ${wrong.map((i) => `${i.path} ${i.message}`).join("; ")}`);
+  const { result, timeout } = answer.data;
+  await sent.updateOne({ _id: command._id }, { $set: { response: result, timeout } });
+  return { ...command, response: result, timeout };
 }

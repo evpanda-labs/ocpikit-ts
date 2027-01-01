@@ -51,9 +51,10 @@ const client = createOcpiClient(config);
 const acme = client.party({ country_code: "IN", party_id: "ACM" });
 let next: string | undefined;
 do {
-  const { items, page } = await acme.locations.listLocations({ next });
-  for (const location of items) console.log(location.id);
-  next = page.next;
+  const result = await acme.locations.listLocations({ next });
+  if (result.outcome !== "valid" && result.outcome !== "invalid") throw new Error(`not read: ${result.outcome}`);
+  for (const location of result.data) console.log(location.id);
+  next = result.page.next;
 } while (next);
 ```
 
@@ -67,7 +68,7 @@ do {
 - Settings of the client: `middleware: []`, `beforeCall: []`, `afterCall: []`, `blockInvalidRequests: true`.
 - The server's `timeoutMs`, `retry` and `httpsOnly` apply to the requests that the server sends itself: during registration, and to read the parties behind a hub. On `http://localhost`, set `httpsOnly: false` on both objects.
 - The server handles `{baseUrl}/versions`, `{baseUrl}/{version}` and `{baseUrl}/{version}/{module}`, such as `/ocpi/2.2.1/locations`.
-- `retry` applies only to `GET` requests. If another request receives no response, the call throws, and your code decides whether to send it again.
+- `retry` applies only to `GET` requests. If another request receives no response, its outcome is `unreachable`, and your code decides whether to send it again.
 - `blockInvalidRequests: true` on the server refuses a request with an invalid object, with OCPI status 2001 and HTTP 200. With `false`, your handler receives the object, and its issues in `req.issues`.
 - `blockInvalidResponses: true`: if a handler returns an invalid object, it is not sent, and the partner receives OCPI status 3000. `blockInvalidRequests: true` on the client: a call with an invalid object throws `invalid_object`, and nothing is sent.
 - There is no setting for the responses that you receive: the call returns them unchanged, also if they are invalid. `ocpi.validate("Location", location)` lists the issues, and so does the `object.flagged` event.
@@ -142,12 +143,13 @@ do {
 - The role is optional. Without it, ocpikit looks for the party in the roles that the operation goes to (those on that side of the module, `OTHER`, and `HUB` for a hub itself), with one registry query for each, at the same time. Give the role if the codes are on two platforms in those roles, or for a `GET` on both sides of a module to a company in both roles: otherwise the call throws `missing_party`.
 - Arguments: the parameters in one object (path and query together), then the body, then the options. A `put` call takes only its object and reads the ids from it: `tokens.putToken(token)`. `putEvse` and `putConnector` also take the ids that the object does not contain: `locations.putEvse({ location_id }, evse)`. A `patch` call takes the ids and the fields: `locations.patchEvse({ location_id, evse_uid }, { status, last_updated })`.
 - Options of every call, all optional: `correlationId`, `toParty`, `signal`, `timeoutMs`.
-- A call returns the OCPI object from `data`. A command result `REJECTED` and a token `BLOCKED` are normal results, and do not throw.
+- A call returns a `ClientResult`: the OCPI object from the response is its `data` (below). A command result `REJECTED` and a token `BLOCKED` are `valid` results.
 - A call does not name the side of the module: the operation determines it. For a `GET` that exists on both sides (`getLocation`, `getEvse`, `getConnector`; in 2.3.0 also `getBookingLocation`, `getCalendar`, `getTerminal`, `getFinancialAdviceConfirmation`), the role of the party determines the side: the CPO's own location, or the eMSP's copy. Without a role, ocpikit uses the role that it finds the party in.
 - ocpikit checks that the partner lists the endpoint (`no_endpoint`), not whether your role may call it.
 - Objects are validated before they are sent, and must belong to your identity (`foreign_party`).
-- A call throws a `PlatformError` if the partner returns an error or an object of another company, or does not respond. Without a response, `answered` is false, `httpStatus` is undefined, and `cause` contains the network error. `invalid_object` always concerns your own object, and nothing was sent.
-- Send a failed request again later if the `PlatformError` has `answered` false, `httpStatus` 401, 429 or 5xx, or `ocpiStatus` undefined or 3000 or more (a partner whose database is down returns OCPI status 3000 with HTTP 200). Also send it again for any other error except `invalid_object`, `invalid_param` and `foreign_party`. A request refused with OCPI status 2xxx is refused again every time. `docs/guides/send-requests.md` has this rule as the function `worthSendingAgain`. OCPI advises against queues for updates: use one for CDRs and for tokens that you blocked. Store a CDR before you send it, and send it until it is accepted or refused.
+- Every call returns a `ClientResult` (exported as a type), a union on `outcome`. `valid`: HTTP 2xx, OCPI 1xxx, every check passed, `data` is the object (the full OCPI type) and `issues` is empty. `invalid`: the same, but `issues` lists the failed checks; the fields they name may be missing or wrong. `unreadable`: HTTP 2xx, but the response is not an OCPI envelope, is too large, lacks the required object, or is one object of another company; `issues` says why. `refused`: HTTP not 2xx, or OCPI not 1xxx. `unreachable`: no response after the retries (network, TLS or timeout); `message` says why and `cause` holds the error. `data` and `page` are undefined except for `valid` and `invalid`, so narrow on `outcome` first. A push has `data: undefined`; `postCdr` has the CDR's URL or undefined.
+- A result from a partner that responded has `httpStatus`, `ocpiStatus`, `message` (its status_message), `timestamp` and `headers`. Tokens are hidden in them. A call throws only before anything is sent (an `OcpikitError`, such as `invalid_object`, which always concerns your own object), the reason of your own `signal`, or an error from your own hooks or middleware. It never throws a `PlatformError`: only the server's own requests (registration, `updateCredentials`, `unregister`, `syncParties`) do.
+- Send a failed request again later if the outcome is `unreachable`, or `refused` with `httpStatus` 401, 429 or 5xx or `ocpiStatus` undefined or 3000 or more (a partner whose database is down returns OCPI status 3000 with HTTP 200). A request refused with OCPI status 2xxx is refused again every time. `docs/guides/send-requests.md` has this rule as the function `worthSendingAgain`. OCPI advises against queues for updates: use one for CDRs and for tokens that you blocked. Store a CDR before you send it, and send it until it is accepted or refused.
 - A CDR never changes after it was sent. Correct it with a credit CDR: its own id, `credit: true`, `credit_reference_id`, and a negative `total_cost`.
 - `cdrs.postCdr(cdr)` returns the URL of the CDR at the partner (its `Location` header, or undefined). `cdrs.getCdr(url)` takes that URL, not an id.
 - Commands and charging profiles that you send: set `response_url` to `server.responseUrl("commands", ref)`. The result reaches your sender handler with `req.params.ref`. It arrives only after a first result of `ACCEPTED`, within its `timeout`, in seconds.
@@ -157,9 +159,9 @@ do {
 
 ### Reading lists
 
-- A list call returns one page: `{ items, page: { next, total, limit }, rejected }`. Repeat the call with `next: page.next` until it is undefined. An empty page can still have a `next`.
+- A list call returns one page: `ClientResult<T[], ListPage<T>>`. When the outcome is `valid` or `invalid`, `data` holds the objects and `page` is `{ next, total, limit, rejected }`. Repeat the call with `next: result.page.next` until it is undefined. An empty page can still have a `next`.
 - `next` is a plain string. You can store it to continue later. Pass it only to the same call, for the same party and identity.
-- `items` contains the objects unchanged, also if they are invalid. An object of a company that the partner does not represent is in `rejected` instead, with the rule `owner`. A call for one object throws a `PlatformError` for it.
+- `data` contains the objects unchanged, also if they are invalid. Each issue of a page has `item`, the index in `data` of its object, and a path relative to that object; the outcome is `invalid` if any object in `data` has issues. An object of a company that the partner does not represent is in `page.rejected` instead, with the rule `owner`; it does not change the outcome, and its issues are not in the result's `issues`. A call for one such object has the outcome `unreadable`.
 - To read only what changed, store the `date_to` of the last reading that reached the end of the list, and send it as the next `date_from`, minus one minute.
 - To reach every partner, loop over the `REGISTERED` rows of your own platforms table, and call `registry.listParties(platform.id)`. The registry has no method that lists platforms, because ocpikit never needs one.
 - Sessions are always requested with a `date_from`, as OCPI requires: `1970-01-01T00:00:00Z` if you set none.
@@ -168,7 +170,7 @@ do {
 
 - There are two separate lists: the server's `ServerMiddleware`, `(req, next)`, around every request that you receive, and the client's `ClientMiddleware`, `(call, next)`, around every call. They run in the order of the list.
 - Call `next()` once, and return the response: `{ httpStatus, ocpiStatus, message, headers, data }`. To refuse a request, throw an `OcpiError`.
-- On the server, `next()` never rejects, also if the request is refused or fails. On the client, it also resolves with an error response, and throws only if there was no response.
+- On the server, `next()` never rejects, also if the request is refused or fails. On the client, it also resolves with an error response, and throws only if there was no response. A client middleware that returns its own response, without `next()`, gets the outcome that the partner's response would.
 - Set a header on a call with `call.headers.set(...)`. Pass a value to a handler in `req.values`, a `Map`.
 - The order of a request is fixed: logging, authentication, the checks of the parties, your middleware, the body and the query read and validated, `beforeHandle`, the handler, `afterHandle`, the result validated. For a call: the object validated, `beforeCall`, logging, your middleware, the request, the response validated, `afterCall`. ocpikit sets the request ids, the correlation ids and the routing headers.
 - `req.fromParty` and `req.toParty` are set also if the headers are missing. `req.fromParty` is undefined if a platform with several parties does not name one.
@@ -181,7 +183,7 @@ do {
 - Where a check belongs: a check of one object alone goes in `validators`; a check that needs a database or the request goes in `beforeHandle`; code that must also see refused requests, or set a header on a call, goes in middleware.
 - `beforeHandle: [ocpi.only("postCdr", async (req) => { if (!(await db.tokens.has(req.body.cdr_token.uid))) throw new OcpiError(2004, "cdr_token: no such token"); })]`: an `OcpiError` refuses the request, any other error results in OCPI status 3000, and the handler is not called. `req` is what the handler receives, with the object in `req.body`: do not change it. Pass values to the handler in `req.values`.
 - `afterHandle` runs only if the handler succeeded, so an audit log of every response belongs in middleware. `req.response` is `{ httpStatus, ocpiStatus, message, headers, data }`: assign another object to `data`, or set a header, and it is validated and sent. Removing objects from a list there changes neither its total nor its next page: do that in the handler.
-- `beforeCall`: if it throws, the call stops, and nothing is sent. `afterCall` runs only if the call succeeded, with `call.response`. An error response is a `PlatformError` in your code, and runs no hook. Both hooks can only read the call. If an `afterCall` hook throws, the call throws, although the partner has accepted the request: catch errors in the hook.
+- `beforeCall`: if it throws, the call stops, and nothing is sent. `afterCall` runs only if the outcome is `valid` or `invalid`, with `call.response`. Any other outcome runs no hook. Both hooks can only read the call. If an `afterCall` hook throws, the call throws, although the partner has accepted the request: catch errors in the hook.
 - `ocpi.only(names, hook)` limits a server hook, and `ocpi.onlyCalls(names, hook)` a client hook, to a module (`"cdrs"`), an operation (`"postCdr"`) or a list of them, and sets the type of `body`. Without them, a hook runs for every operation. `v230` has its own two. An unknown name, or a module that ocpikit implements itself (`credentials`), throws `invalid_config`.
 - A hook in a separate constant, or inside a spread, needs its type: `ocpi.BeforeHandle`, `ocpi.AfterHandle`, `ocpi.BeforeCall` or `ocpi.AfterCall`, as in `const invoice: ocpi.AfterHandle = ocpi.only("postCdr", (req) => { ... })`.
 - A hook returns nothing, and TypeScript refuses a hook that returns a value: put braces around a single line that calls a database.
@@ -209,7 +211,7 @@ do {
 - In a `PATCH` handler, `ocpi.patch("Session", current, fields)` returns the object after the `PATCH`, by OCPI's rules: fields replace, and the `charging_periods` of a Session are added. `ocpi.withEvse(location, evse)` and `ocpi.withConnector(evse, connector)` replace or add an EVSE or a connector, and move the parent's `last_updated` forward, never back. `v230.withCalendar(bookingLocation, calendar)` does the same for a calendar. None of them validates or stores. They are functions, as `ocpi.validate` and `ocpi.decode` are, so import `v221` as a value: `import { v221 } from "@evpanda/ocpikit"`, not `import type`.
 - `JSON.stringify` writes an object with exact numbers, because a `Decimal` writes its own text, and `ocpi.decode` reads it back. `JSON.parse` rounds numbers. Store objects in a database as JSON text: `structuredClone` and the MongoDB driver do not keep a `Decimal`.
 - `null` in an optional field counts as a missing field. In a `PATCH`, it clears the field: the handler receives `null`, and `ocpi.patch` removes the field.
-- Every error is an `OcpikitError` with a `code`. Its two subclasses are `OcpiError`, which your handler, server hooks and server middleware throw, and `PlatformError`, an error from a partner. An invalid object of yours has the code `invalid_object`, with `err.issues`. An invalid setting has the code `invalid_config`.
+- Every error is an `OcpikitError` with a `code`. Its two subclasses are `OcpiError`, which your handler, server hooks and server middleware throw, and `PlatformError`, an error from a partner to a request that the server sends itself, such as a registration. An invalid object of yours has the code `invalid_object`, with `err.issues`. An invalid setting has the code `invalid_config`.
 - A mistake in your code throws a standard JavaScript error: `Decimal.of("x")` and an invalid HTTP status in `OcpiError` throw a `RangeError`, and an unknown object name throws an `Error`.
 - ocpikit's own names use camelCase. A field with the id of a platform is `platformId` (`req.platform` is the complete platform), durations end in `Ms`, and errors and responses have OCPI's status code in `ocpiStatus`, next to `httpStatus`.
 - Requests to partners use the global `fetch`: replace it in tests.

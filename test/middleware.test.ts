@@ -21,7 +21,7 @@ import type {
 } from "../src/index.ts";
 import { CiString, DateTime, Decimal, memoryPlatformRegistry, OcpiError, PlatformError } from "../src/index.ts";
 import type { Setup } from "./stand-ins.ts";
-import { auth, connected, hasCode, network, ocpi, standIns, statusesOf, unused, written } from "./stand-ins.ts";
+import { auth, connected, hasCode, network, ocpi, outcomeOf, readOf, standIns, statusesOf, unused, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -339,7 +339,7 @@ describe("client middleware", () => {
         return next();
       },
     ];
-    await cpo({ calls }).party(emsp).tariffs.putTariff(tariff, { correlationId: "C1" });
+    await readOf(cpo({ calls }).party(emsp).tariffs.putTariff(tariff, { correlationId: "C1" }));
     assert.deepEqual(order, ["a in", "b in", "a out 200 1000"]);
     assert.ok(seen);
     const { platform, headers, requestId, body, ...rest } = seen;
@@ -372,13 +372,15 @@ describe("client middleware", () => {
       given.headers.delete("X-Correlation-ID");
       return next();
     };
-    await cpo({ calls: [changing] })
-      .party(emsp)
-      .tariffs.putTariff(tariff, { correlationId: "C1" });
+    await readOf(
+      cpo({ calls: [changing] })
+        .party(emsp)
+        .tariffs.putTariff(tariff, { correlationId: "C1" }),
+    );
     assert.deepEqual([sent?.get("X-Request-ID"), sent?.get("X-Correlation-ID")], [call?.requestId, "C1"]);
   });
 
-  test("next() resolves with a refusal too, and the call then throws it", async () => {
+  test("next() resolves with a refusal too, and the call then returns it", async () => {
     network(() => envelope(undefined, 2001, 200));
     const seen: unknown[] = [];
     const noted: ClientMiddleware = async (_call, next) => {
@@ -386,18 +388,17 @@ describe("client middleware", () => {
       seen.push(answer.httpStatus, answer.ocpiStatus, answer.message);
       return answer;
     };
-    await assert.rejects(
+    const refused = await outcomeOf(
       cpo({ calls: [noted] })
         .party(emsp)
         .tariffs.putTariff(tariff),
-      (err: unknown) => {
-        return err instanceof PlatformError && err.ocpiStatus === 2001 && err.message.includes("Not today");
-      },
+      "refused",
     );
+    assert.deepEqual([refused.httpStatus, refused.ocpiStatus, refused.message], [200, 2001, "Not today"]);
     assert.deepEqual(seen, [200, 2001, "Not today"]);
   });
 
-  test("next() throws only when there was no answer, and an error of its own reaches the caller as it is", async () => {
+  test("next() throws only when there was no answer, which the call returns as unreachable, and an error of its own reaches the caller as it is", async () => {
     network(() => Promise.reject(new Error("connect ECONNREFUSED")));
     let caught: unknown;
     const catching: ClientMiddleware = async (_call, next) => {
@@ -408,12 +409,14 @@ describe("client middleware", () => {
         throw err;
       }
     };
-    await assert.rejects(
+    const down = await outcomeOf(
       cpo({ calls: [catching] })
         .party(emsp)
         .tariffs.putTariff(tariff),
-      (err: unknown) => err === caught && err instanceof PlatformError,
+      "unreachable",
     );
+    assert.ok(caught instanceof PlatformError);
+    assert.equal(down.message, caught.message);
     const own = new Error("the circuit is open");
     await assert.rejects(
       cpo({ calls: [() => Promise.reject(own)] })
@@ -442,10 +445,13 @@ describe("client middleware", () => {
       whitelist: "ALLOWED",
       last_updated,
     };
-    const { items, rejected } = await answering([token, { ...token, party_id: "OTH" }]).listTokens();
-    assert.deepEqual([items.map((t) => String(t.uid)), rejected.map((r) => r.issues.map((i) => i.rule))], [["U1"], [["owner"]]]);
-    await assert.rejects(answering("a page", 503).listTokens(), PlatformError);
-    await assert.rejects(answering(undefined).authorizeToken({ token_uid: "U1" }), hasCode("platform_error"));
+    const listed = await outcomeOf(answering([token, { ...token, party_id: "OTH" }]).listTokens(), "valid");
+    assert.deepEqual([listed.data.map((t) => String(t.uid)), listed.page.rejected.map((r) => r.issues.map((i) => i.rule))], [["U1"], [["owner"]]]);
+    // An answer it made itself has no timestamp: it has no envelope.
+    assert.equal(listed.timestamp, undefined);
+    assert.equal((await outcomeOf(answering("a page", 503).listTokens(), "refused")).httpStatus, 503);
+    const empty = await outcomeOf(answering(undefined).authorizeToken({ token_uid: "U1" }), "unreadable");
+    assert.deepEqual(empty.issues, [{ path: "", rule: "answer", message: "the answer to authorizeToken carries no data" }]);
     assert.equal(called, 0);
   });
 
@@ -501,7 +507,7 @@ describe("client middleware", () => {
         .party(emsp)
         .tariffs.putTariff(tariff);
     await assert.rejects(put(late), /no answer/);
-    await put(never);
+    await readOf(put(never));
     await pause();
     process.off("unhandledRejection", note);
     assert.deepEqual(unhandled, []);
@@ -512,7 +518,7 @@ describe("client middleware", () => {
     network(() => (++called < 3 ? new Response("", { status: 503 }) : envelope([])));
     let ran = 0;
     const { party } = cpo({ retry: { attempts: 3, delayMs: 0 }, calls: [noting(() => void ran++)] });
-    await party(emsp).tokens.listTokens();
+    await readOf(party(emsp).tokens.listTokens());
     assert.deepEqual([called, ran, written.info.length], [3, 1, 1]);
   });
 });
@@ -526,7 +532,7 @@ describe("the two lists", () => {
       calls: [noting((call) => void ran.push(`call ${call.operation}`))],
     });
     await fetch(request());
-    await party(emsp).tariffs.putTariff(tariff);
+    await readOf(party(emsp).tariffs.putTariff(tariff));
     assert.deepEqual(ran, ["request getLocation", "call putTariff"]);
   });
 
@@ -570,9 +576,9 @@ describe("logging", () => {
     network(() => envelope([]));
     await fetch(request("locations/LOC1?x=secret"));
     await fetch(request("locations/LOC1", { headers: { Authorization: "Token nobody" } }));
-    await party(emsp).tokens.listTokens({ limit: 5 });
+    await readOf(party(emsp).tokens.listTokens({ limit: 5 }));
     network(() => Promise.reject(new Error("no route")));
-    await assert.rejects(party(emsp).tokens.listTokens(), PlatformError);
+    await outcomeOf(party(emsp).tokens.listTokens(), "unreachable");
     assert.deepEqual(written.info, [
       "ocpikit: received GET /ocpi/2.2.1/locations/LOC1, answered 200",
       "ocpikit: received GET /ocpi/2.2.1/locations/LOC1, answered 401",
@@ -585,7 +591,7 @@ describe("logging", () => {
     network(() => envelope([]));
     const { fetch, party } = cpo({ logging: false });
     await fetch(request());
-    await party(emsp).tokens.listTokens();
+    await readOf(party(emsp).tokens.listTokens());
     assert.deepEqual(written.info, []);
   });
 
@@ -595,7 +601,7 @@ describe("logging", () => {
     const { fetch, party } = cpo({ logging: (line) => void lines.push(line) });
     await fetch(request("locations/LOC1", { headers: { "X-Request-ID": "R1", "X-Correlation-ID": "C1" } }));
     await fetch(request("nothing/here", { headers: { "X-Request-ID": "R2", "X-Correlation-ID": "C2" } }));
-    await party(emsp).tokens.listTokens({}, { correlationId: "C3" });
+    await readOf(party(emsp).tokens.listTokens({}, { correlationId: "C3" }));
     const [ours, unknown, theirs] = lines.map(({ durationMs, ...line }) => {
       assert.ok(Number.isInteger(durationMs) && durationMs >= 0);
       return line;

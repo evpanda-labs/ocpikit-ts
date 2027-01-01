@@ -191,7 +191,7 @@ This setting has no effect on warnings and errors: ocpikit always writes them to
 - **Default:** `30000`
 - **Limits:** 1 to 2147483647, the longest wait a timer takes: about 24 days.
 
-How long a call waits for a response, in milliseconds. Each attempt of a `GET` request has the complete time. If no response arrives in time, the call throws a [`PlatformError`](errors.md#platformerror) with `answered: false`. To use another value for one call, set `timeoutMs` in its [options](client.md#calloptions).
+How long a call waits for a response, in milliseconds. Each attempt of a `GET` request has the complete time. If no response arrives in time, the outcome of the call is `unreachable`. The server's own requests, such as a registration, throw a [`PlatformError`](errors.md#platformerror) with `answered: false`. To use another value for one call, set `timeoutMs` in its [options](client.md#calloptions).
 
 > **Note:** A server also sends requests: during a registration, a renewal and the end of a connection, and to read the parties behind a hub. The `timeoutMs`, `retry` and `httpsOnly` of the server apply to these requests. They are logged, but your hooks and middleware do not run for them.
 
@@ -238,7 +238,7 @@ Set it to `false` for local development. ocpikit then allows HTTP, `localhost` a
 The largest body that ocpikit reads, in bytes. It applies to the requests that the server receives, and to the responses that the client receives.
 
 - **For a larger request,** the partner receives HTTP 413 with OCPI status 2001.
-- **For a larger response,** the call throws a [`PlatformError`](errors.md#platformerror).
+- **For a larger response,** the outcome of the call is `unreadable`, or `refused` if its HTTP status is not 2xx. The response is not requested again. The server's own requests, such as a registration, throw a [`PlatformError`](errors.md#platformerror).
 
 Two limits always apply, because such a body needs much more time and memory than its size suggests: a body can have at most one million JSON values, and at most 100 levels of nesting.
 
@@ -359,7 +359,7 @@ These settings exist only on the client. All of them are optional.
 |---|---|---|---|
 | [`middleware`](#middleware-client) | `ClientMiddleware[]` | None | Functions that run around every call |
 | [`beforeCall`](#beforecall) | `ocpi.BeforeCall[]` | None | Hooks that run before a call |
-| [`afterCall`](#aftercall) | `ocpi.AfterCall[]` | None | Hooks that run after a call has succeeded |
+| [`afterCall`](#aftercall) | `ocpi.AfterCall[]` | None | Hooks that run after a call whose outcome is `valid` or `invalid` |
 | [`blockInvalidRequests`](#blockinvalidrequests-client) | `boolean` | `true` | Does not send an invalid object |
 
 ### middleware (client)
@@ -381,7 +381,7 @@ Functions of the form `(call, next) => response`. They run around every call tha
 - **Type:** `ocpi.AfterCall[]`, of the OCPI version
 - **Default:** none
 
-[Hooks](request.md#hooks) of the form `(call) => void`. They run after each call that has succeeded, in the order of the list, before your code receives the result. `call.response` is the response. If the call throws a `PlatformError`, these hooks do not run.
+[Hooks](request.md#hooks) of the form `(call) => void`. They run after each call whose outcome is `valid` or `invalid`, in the order of the list, before your code receives the result. `call.response` is the response. For the outcomes `unreadable`, `refused` and `unreachable`, these hooks do not run.
 
 ### blockInvalidRequests (client)
 

@@ -253,7 +253,8 @@ export function memoryPlatformRegistry(platforms: Platform[] = [], parties: Reco
 
 // Errors: every error ocpikit throws is an OcpikitError with a code. A
 // handler throws OcpiError to answer with an OCPI error, and a platform's
-// error is a PlatformError. Everything else is told by its code: an object
+// error to a request the server sends itself is a PlatformError (a call to a
+// party returns it as its result's outcome). Everything else is told by its code: an object
 // that failed validation is invalid_object, with its issues, and a setting a
 // client or a server cannot be created with is invalid_config.
 
@@ -338,7 +339,13 @@ export interface Called {
   url: string;
 }
 
-/** A platform answered with an OCPI error, an HTTP error without one or an object that is not its own, or did not answer at all. */
+/**
+ * Thrown by the server's own requests to a platform (registering, updating
+ * credentials, unregistering, reading a hub's parties): the platform answered
+ * with an OCPI error, an HTTP error without one or an object that is not its
+ * own, or did not answer at all. A call to a party never throws it: its
+ * result says how it went.
+ */
 export class PlatformError extends OcpikitError {
   override name = "PlatformError";
   readonly platformId: string;
@@ -470,23 +477,93 @@ export interface CallOptions {
   timeoutMs?: number | undefined;
 }
 
-/** One page of a platform's list: the same for every module. */
-export interface List<T> {
-  /** The objects as they came, also those with issues: v221.validate says which these are, and an object.flagged event has them. */
-  items: T[];
-  page: ListPage;
-  /** The objects left out because they are of a company the platform may not speak for, each as it was read, and all its issues. */
-  rejected: { item: T; issues: Issue[] }[];
+/**
+ * What a call to a party returns, however it went. outcome says how: valid or
+ * invalid when the partner's answer was read, unreadable when an answer came
+ * that cannot be used, refused when the partner said no, and unreachable when
+ * no answer came. data, and page on a list, are there only when the answer was
+ * read: check outcome first, and they are typed.
+ */
+export type ClientResult<T, P = undefined> =
+  | ReadResult<"valid", T, P>
+  | ReadResult<"invalid", T, P>
+  | UnusedResult<"unreadable">
+  | UnusedResult<"refused">
+  | UnreachableResult;
+
+/** What a partner's answer says, as a result has it. Your tokens are hidden in each field, should the partner repeat them. */
+interface AnswerFields {
+  /** What is wrong with the answer: the checks that failed. Empty when outcome is valid or refused. */
+  issues: Issue[];
+  /** The answer's HTTP status. */
+  httpStatus: number;
+  /** OCPI's status code, the envelope's status_code. Undefined when the answer is not an OCPI envelope. */
+  ocpiStatus: number | undefined;
+  /** OCPI's status message, the envelope's status_message, when the partner sent one. */
+  message: string | undefined;
+  /** The envelope's timestamp, as the partner wrote it. Undefined when it has none, or your middleware answered itself. */
+  timestamp: string | undefined;
+  /** The answer's HTTP headers. */
+  headers: Headers;
 }
 
-/** Where a page stands in its list. */
-export interface ListPage {
+/** An answer that was read: the partner answered OCPI 1xxx with HTTP 2xx. */
+interface ReadResult<Outcome extends "valid" | "invalid", T, P> extends AnswerFields {
+  /** valid: every check passed. invalid: some failed, and issues lists them. */
+  outcome: Outcome;
+  /** The partner's object, or its objects on a page of a list, as they came. Undefined for a push that answers with none. */
+  data: T;
+  /** On a page of a list: where the page stands in its list. Undefined on any other call. */
+  page: P;
+}
+
+/** An answer that cannot be used, or that says no. */
+interface UnusedResult<Outcome extends "unreadable" | "refused"> extends AnswerFields {
+  /** unreadable: the answer cannot be used, and issues says why. refused: HTTP is not 2xx, or OCPI's status is not 1xxx. */
+  outcome: Outcome;
+  /** Nothing: the answer cannot be used. */
+  data: undefined;
+  /** Nothing: the answer cannot be used. */
+  page: undefined;
+}
+
+/** No answer came: the network, TLS, or timeoutMs, after the retries. Nothing is known of what the partner did with the request. */
+interface UnreachableResult {
+  outcome: "unreachable";
+  /** Nothing: no answer came. */
+  data: undefined;
+  /** Nothing: no answer came. */
+  page: undefined;
+  /** Always empty: there is no answer to check. */
+  issues: Issue[];
+  /** Nothing: no answer came. */
+  httpStatus: undefined;
+  /** Nothing: no answer came. */
+  ocpiStatus: undefined;
+  /** Why, in words: the host, the request, and what went wrong. */
+  message: string;
+  /** Nothing: no answer came. */
+  timestamp: undefined;
+  /** Nothing: no answer came. */
+  headers: undefined;
+  /** What the network threw. */
+  cause: unknown;
+}
+
+/** Where a page stands in its list, and what was left out of it. */
+export interface ListPage<T> {
   /** Give it to the same call to read the next page. Undefined on the last page. A plain string, so it can be stored. */
   next: string | undefined;
   /** How many objects the whole list has (X-Total-Count), when the platform says so. */
   total: number | undefined;
   /** The most objects the platform puts on a page (X-Limit), when it says so. */
   limit: number | undefined;
+  /**
+   * The objects left out of data because they are of a company the platform
+   * may not speak for, each as it came, with all its issues. They count neither
+   * in outcome nor in issues.
+   */
+  rejected: { item: T; issues: Issue[] }[];
 }
 
 /** The URL parameter each PUT reads from its object: the object says its own id, and whose it is. */
@@ -532,25 +609,32 @@ type ParamsArgument<T> = unknown extends T ? [] : Record<never, never> extends T
 /** The results of a command or a charging profile request: posted to the response_url the request came with. */
 type ResultPost = "postCommandResult" | "postChargingProfileResult";
 
+/** What a call's result has as its data: the object OCPI defines as the answer, or undefined for an operation that answers with none. */
+type DataOf<R> = R extends void ? undefined : R;
+
 /**
- * One operation as a call, derived from its handler. It answers with the
- * object OCPI defines as the answer. A paginated list reads one page. OCPI
- * leaves two URLs to the platform, and the calls that use them take them
- * first: a stored CDR's (postCdr answers with it, from the platform's Location
- * header when it sent one, and getCdr takes it), and the response_url a command
- * or a charging profile request came with, which its result is posted to.
+ * One operation as a call, derived from its handler. Its result has the
+ * object OCPI defines as the answer as its data. A paginated list reads one
+ * page. OCPI leaves two URLs to the platform, and the calls that use them take
+ * them first: a stored CDR's (postCdr has it as its data, from the platform's
+ * Location header when it sent one, and getCdr takes it), and the response_url
+ * a command or a charging profile request came with, which its result is
+ * posted to.
  */
 type CallOf<K, H> =
   Exclude<H, NotImplemented> extends (req: OcpiRequest<infer P, infer Q>, ...body: infer B) => infer R
     ? Awaited<R> extends Page<infer T>
-      ? (params?: Optional<Q> & { /** The next page: page.next of the one before. */ next?: string | undefined }, options?: CallOptions) => Promise<List<T>>
+      ? (
+          params?: Optional<Q> & { /** The next page: page.next of the one before. */ next?: string | undefined },
+          options?: CallOptions,
+        ) => Promise<ClientResult<T[], ListPage<T>>>
       : K extends "getCdr"
-        ? (url: string, options?: CallOptions) => Promise<Awaited<R>>
+        ? (url: string, options?: CallOptions) => Promise<ClientResult<DataOf<Awaited<R>>>>
         : K extends ResultPost
-          ? (responseUrl: string, ...args: [...B, options?: CallOptions]) => Promise<Awaited<R>>
+          ? (responseUrl: string, ...args: [...B, options?: CallOptions]) => Promise<ClientResult<DataOf<Awaited<R>>>>
           : (
               ...args: [...ParamsArgument<CallParams<K, P, Q>>, ...B, options?: CallOptions]
-            ) => Promise<K extends "postCdr" ? UrlString | undefined : Awaited<R>>
+            ) => Promise<ClientResult<K extends "postCdr" ? UrlString | undefined : DataOf<Awaited<R>>>>
     : never;
 
 /** One side of a module as calls, or nothing when the module has no such side. */

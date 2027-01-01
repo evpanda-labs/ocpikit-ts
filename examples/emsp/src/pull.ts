@@ -5,27 +5,24 @@
 // read too: all of it the first time, then only what changed since. Run it
 // from a timer or a queue; ocpikit keeps nothing between runs.
 
-import type { List, PageQuery, Party } from "@evpanda/ocpikit";
-import { DateTime, v221 } from "@evpanda/ocpikit";
+import type { ClientResult, ListPage, PageQuery, Party } from "@evpanda/ocpikit";
+import { DateTime } from "@evpanda/ocpikit";
 import { db, type Kind, type ObjectOf, save } from "./db.ts";
 import { isOurs } from "./hooks.ts";
-import { party } from "./ocpi.ts";
+import { failed, party } from "./ocpi.ts";
 import { connectedCpos } from "./registry.ts";
 
 /** What one page is asked for with: OCPI's filters, and page.next of the page before. */
 type Asked = Pick<PageQuery, "date_from" | "date_to"> & { next?: string | undefined };
 
 /** The lists a CPO has for us. Each call answers with one page. */
-const LISTS: { [K in Exclude<Kind, "tokens">]: (cpo: Party, asked: Asked) => Promise<List<ObjectOf<K>>> } = {
+const LISTS: { [K in Exclude<Kind, "tokens">]: (cpo: Party, asked: Asked) => Promise<ClientResult<ObjectOf<K>[], ListPage<ObjectOf<K>>>> } = {
   locations: (cpo, asked) => party(cpo).locations.listLocations(asked),
   tariffs: (cpo, asked) => party(cpo).tariffs.listTariffs(asked),
   sessions: (cpo, asked) => party(cpo).sessions.listSessions(asked),
   cdrs: (cpo, asked) => party(cpo).cdrs.listCdrs(asked),
 };
 type ListName = keyof typeof LISTS;
-
-/** What each list has in it, as OCPI names it. */
-const OBJECTS = { locations: "Location", tariffs: "Tariff", sessions: "Session", cdrs: "CDR" } as const;
 
 /** How far each list of each CPO has been read: the date_to of the last pull that read it to its end. */
 const marks = db.collection<{ _id: string; until: string }>("pulls");
@@ -58,12 +55,15 @@ async function read<K extends ListName>(name: K, cpo: Party): Promise<Pulled> {
   try {
     let next: string | undefined;
     do {
-      const { items, page, rejected } = await LISTS[name](cpo, { date_from: from, date_to: until, next });
-      for (const object of items) {
-        // A list comes as the CPO sent it. We save only what is valid, as we take only what is valid when it is pushed.
-        const issues = v221.validate(OBJECTS[name], object);
-        if (issues.length > 0) {
-          console.error(`left out of ${pulled.id}: ${object.id} is not valid: ${issues.map((i) => `${i.path}: ${i.message}`).join("; ")}`);
+      const result = await LISTS[name](cpo, { date_from: from, date_to: until, next });
+      // A page that cannot be used ends the pull of this list. The mark stays, so the next pull asks from the same moment again.
+      if (result.outcome !== "valid" && result.outcome !== "invalid") return { ...pulled, error: `page ${pulled.pages + 1}: ${failed(result)}` };
+      const { data, page, issues } = result;
+      for (const [index, object] of data.entries()) {
+        // A list comes as the CPO sent it, and each issue names the object it is in. We save only what is valid, as we take only what is valid when it is pushed.
+        const its = issues.filter((issue) => issue.item === index);
+        if (its.length > 0) {
+          console.error(`left out of ${pulled.id}: ${object.id} is not valid: ${its.map((i) => `${i.path}: ${i.message}`).join("; ")}`);
           continue;
         }
         // A pull passes no hook, so what forOurToken checks of a push is checked here too.
@@ -75,12 +75,12 @@ async function read<K extends ListName>(name: K, cpo: Party): Promise<Pulled> {
         pulled.objects += 1;
       }
       // ocpikit leaves out what is another company's, and nothing else says that it is missing.
-      for (const { item } of rejected) console.error(`left out of ${pulled.id}: ${item.id} is not this CPO's`);
+      for (const { item } of page.rejected) console.error(`left out of ${pulled.id}: ${item.id} is not this CPO's`);
       pulled.pages += 1;
       next = page.next;
     } while (next);
   } catch (err) {
-    // The mark stays, so the next pull asks from the same moment again. The other lists go on.
+    // Your own code failed: storing a page, say. The mark stays here too, and the other lists go on.
     return { ...pulled, error: err instanceof Error ? err.message : String(err) };
   }
   // Read to its end: the next pull starts here.

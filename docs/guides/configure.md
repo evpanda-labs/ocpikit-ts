@@ -353,7 +353,7 @@ const server = createOcpiServer({ ...config, baseUrl: "https://emsp.example.com/
 createServer(toNodeHandler(server)).listen(8081);
 
 const client = createOcpiClient(config);
-const { items } = await client.party(acme).bookings.listBookingLocations();
+const result = await client.party(acme).bookings.listBookingLocations();
 ```
 
 A partner on 2.2.1 registers with the first server, and a partner on 2.3.0 with the second. [What differs from 2.2.1](../reference/modules-2.3.0.md#what-differs-from-221) lists the changes between the two versions.

@@ -10,16 +10,18 @@ Every error that ocpikit throws is an `OcpikitError` with a `code`, except the f
 |---|---|---|
 | [`OcpikitError`](#ocpikiterror) | Any [`ErrorCode`](#error-codes) | Every error that ocpikit throws |
 | [`OcpiError`](#ocpierror) | `ocpi_error` | An OCPI error for the partner. Your handler, server hook or server middleware throws it |
-| [`PlatformError`](#platformerror) | `platform_error` | The partner returned an error, or did not respond |
+| [`PlatformError`](#platformerror) | `platform_error` | The partner returned an error, or did not respond, to a request that the server sends itself, such as a registration |
 
-`OcpiError` and `PlatformError` extend `OcpikitError`, which extends `Error`, so you can tell them apart with `instanceof`. Import all three from `@evpanda/ocpikit`. To decide whether to send a request again, see [Decide whether to retry](../guides/send-requests.md#decide-whether-to-retry).
+`OcpiError` and `PlatformError` extend `OcpikitError`, which extends `Error`, so you can tell them apart with `instanceof`. Import all three from `@evpanda/ocpikit`.
+
+A call to a party does not throw for what the partner does: it returns a [`ClientResult`](types.md#clientresult), whose `outcome` says whether the partner refused the request or did not respond. A call throws an `OcpikitError` only if nothing was sent. To decide whether to send a request again, see [Decide whether to retry](../guides/send-requests.md#decide-whether-to-retry).
 
 ```ts
 try {
-  await party(volt).cdrs.postCdr(cdr);
+  const result = await party(volt).cdrs.postCdr(cdr);
+  if (result.outcome === "refused") log.warn("the CDR was refused", { httpStatus: result.httpStatus, ocpiStatus: result.ocpiStatus });
 } catch (err) {
-  if (err instanceof PlatformError) log.warn(err.message, { httpStatus: err.httpStatus, ocpiStatus: err.ocpiStatus, issues: err.issues });
-  else if (err instanceof OcpikitError && err.code === "invalid_object") log.error(err.issues);
+  if (err instanceof OcpikitError && err.code === "invalid_object") log.error(err.issues);
   else throw err;
 }
 ```
@@ -97,7 +99,16 @@ declare class PlatformError extends OcpikitError {
 }
 ```
 
-Thrown by a call, and by the server methods that send requests, if the partner returned an error or did not respond. Its `code` is `platform_error`. See [Handle errors](../guides/send-requests.md#handle-errors).
+Thrown by the server methods that send requests, if the partner returned an error or did not respond: [`acceptInvite`](server.md#acceptinvite), [`updateCredentials`](server.md#updatecredentials), [`unregister`](server.md#unregister) and [`syncParties`](server.md#syncparties). Its `code` is `platform_error`. A call to a party never throws it: it returns the same cases as [outcomes](client.md#the-result-of-a-call). See [Handle errors](../guides/send-requests.md#handle-errors).
+
+```ts
+try {
+  await server.updateCredentials(platformId);
+} catch (err) {
+  if (err instanceof PlatformError) log.warn(err.message, { httpStatus: err.httpStatus, ocpiStatus: err.ocpiStatus, issues: err.issues });
+  else throw err;
+}
+```
 
 | Field | Type | Description |
 |---|---|---|
@@ -116,9 +127,8 @@ The message starts with the host of the URL, with its port if the URL has one. I
 | The partner returned an OCPI error | `true` | Its status code | `cpo.example.com answered 2003: Unknown location`, with its status message |
 | The partner returned an HTTP error without an OCPI response | `true` | `undefined` | `cpo.example.com answered HTTP 502: the answer is not an OCPI envelope` |
 | The partner returned a success that is not an OCPI response, such as an HTML page | `true` | `undefined` | `cpo.example.com answered HTTP 200: the answer is not an OCPI envelope` |
-| The partner returned a success without the requested object | `true` | 1000 | `cpo.example.com answered 1000: the answer to getLocation carries no data` |
-| The partner returned an object of another company | `true` | 1000 | `cpo.example.com answered 1000: Location is not valid: party_id: must be a party the platform speaks for`, with the reason. `issues` contains it as the rule `owner` |
-| The response to a list call contains no list | `true` | 1000 | `cpo.example.com answered 1000: a list answer must carry a list, not object` |
+| The partner returned invalid credentials | `true` | 1000 | `cpo.example.com answered 1000: Credentials is not valid: token: is required`, and `issues` contains the issues |
+| The response to the list of a hub's parties contains no list | `true` | 1000 | `cpo.example.com answered 1000: a list answer must carry a list, not object` |
 | The `Link` header of a list contains no URL | `true` | 1000 | `cpo.example.com answered 1000: the Link header's next page is not a URL` |
 | The `Link` header leads to a page that was already read | `true` | 1000 | `cpo.example.com answered 1000: the Link header's next page is one already read` |
 | The response is larger than `maxBodyBytes` | `true` | `undefined` | `cpo.example.com answered HTTP 200: the answer is larger than 10485760 bytes` |
@@ -127,7 +137,7 @@ The message starts with the host of the URL, with its port if the URL has one. I
 | The partner could not be reached | `false` | `undefined` | `cpo.example.com did not answer: GET https://cpo.example.com/ocpi/2.2.1/locations/LOC1: fetch failed: getaddrinfo ENOTFOUND cpo.example.com` |
 | The partner did not respond within `timeoutMs` | `false` | `undefined` | `cpo.example.com did not answer: GET https://cpo.example.com/ocpi/2.2.1/locations/LOC1: no answer within 30000 ms` |
 
-A call succeeds if the partner returns HTTP 2xx with an OCPI status from 1000 to 1999. Any other response throws a `PlatformError`.
+A request succeeds if the partner returns HTTP 2xx with an OCPI status from 1000 to 1999. Any other response throws a `PlatformError`.
 
 A hub can return one of OCPI's hub status codes, 4000 to 4003, in `ocpiStatus`. See [OCPI status codes](#ocpi-status-codes).
 
@@ -138,7 +148,7 @@ Every value of `ErrorCode`, the type of the `code` of an error.
 | `code` | Meaning | Thrown by |
 |---|---|---|
 | `ocpi_error` | An `OcpiError`: an OCPI error for the partner | Your handler, server hooks and server middleware. Also `acceptInvite` and `updateCredentials`, if there is no common version |
-| `platform_error` | A `PlatformError`: the partner returned an error or an object of another company, or did not respond | A call, `acceptInvite`, `updateCredentials`, `unregister`, `syncParties` |
+| `platform_error` | A `PlatformError`: the partner returned an error, or did not respond | `acceptInvite`, `updateCredentials`, `unregister`, `syncParties` |
 | `invalid_object` | Your object is invalid, and nothing was sent. `issues` lists the problems | A call |
 | `invalid_result` | The result of a handler, or of an `afterHandle` hook, cannot be sent | The server, while it handles a request. See [invalid_result](#invalid_result) |
 | `invalid_config` | A setting, handler, validator or hook is invalid | `createOcpiClient`, `createOcpiServer`, [`only` and `onlyCalls`](types.md#only-and-onlycalls) |

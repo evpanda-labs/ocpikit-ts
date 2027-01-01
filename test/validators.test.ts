@@ -8,7 +8,7 @@ import { validatorFor, validatorWith } from "../src/core/versions.ts";
 import type { OcpiClientConfig, Party, v230 } from "../src/index.ts";
 import { Decimal, Issue, notImplemented, OcpiError, OcpikitError, v221 } from "../src/index.ts";
 import type { Ocpi, Setup } from "./stand-ins.ts";
-import { connected, hasCode, network, ocpi, standIns, statusesOf, written } from "./stand-ins.ts";
+import { connected, hasCode, network, ocpi, outcomeOf, readOf, standIns, statusesOf, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -323,7 +323,7 @@ describe("the validators setting", () => {
     );
     assert.equal(sent, 0);
     assert.deepEqual(await statusesOf(list(serverWith())), [200, 3000]);
-    await push(serverWith({ blockInvalidRequests: false }));
+    await readOf(push(serverWith({ blockInvalidRequests: false })));
     assert.equal(sent, 1);
     assert.deepEqual(await statusesOf(list(serverWith({ blockInvalidResponses: false }))), [200, 1000]);
   });
@@ -331,8 +331,13 @@ describe("the validators setting", () => {
   test("go for a list, one object at a time", async () => {
     network(() => Response.json({ status_code: 1000, timestamp: at, data: [tariff(), tariff({ id: "T2", ...dear })] }, { headers: { "X-Total-Count": "2" } }));
     const read = async (server: Ocpi<"2.2.1">) => {
-      const { items, rejected } = await server.party(acme).tariffs.listTariffs();
-      return [items.map((t) => String(t.id)), rejected.map((r) => [r.item.id, ...r.issues.map((i) => `${i.path} ${i.rule}`)])];
+      const { data, page, issues } = await outcomeOf(server.party(acme).tariffs.listTariffs(), "invalid");
+      // The issue is the second object's, at its own path.
+      assert.deepEqual(
+        issues.map((i) => `${i.item} ${i.path} ${i.rule}`),
+        ["1 elements too_expensive"],
+      );
+      return [data.map((t) => String(t.id)), page.rejected.map((r) => [r.item.id, ...r.issues.map((i) => `${i.path} ${i.rule}`)])];
     };
     const server = serverWith();
     const flagged: string[] = [];

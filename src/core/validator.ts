@@ -34,6 +34,8 @@ export interface Issue {
   rule: Rule;
   /** What, in words that follow the path: "must have at most 36 characters". */
   message: string;
+  /** On a page of a list: the index in data of the object the issue is in. */
+  item?: number | undefined;
 }
 
 /** Makes the issue a validator returns: where in its object, and what is wrong there. */

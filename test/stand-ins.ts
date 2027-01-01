@@ -2,7 +2,9 @@
 // connected. ocpikit calls platforms with the global fetch and writes to the
 // global console, so a test file replaces both. Each file is a process of its
 // own, so nothing else is touched.
+import assert from "node:assert/strict";
 import { afterEach, beforeEach } from "node:test";
+import { inspect } from "node:util";
 import type {
   ClientMiddleware,
   OcpiClient,
@@ -24,6 +26,27 @@ export const hasCode =
   (code: Thrown["code"]) =>
   (err: unknown): err is OcpikitError =>
     err instanceof OcpikitError && err.code === code;
+
+/** A call's result, which must have this outcome: the test fails with the whole result otherwise. */
+export async function outcomeOf<R extends { outcome: string }, O extends R["outcome"]>(call: R | Promise<R>, outcome: O): Promise<Extract<R, { outcome: O }>> {
+  const result = await call;
+  assert.equal(result.outcome, outcome, inspect(result, { depth: 6 }));
+  return result as Extract<R, { outcome: O }>;
+}
+
+/** A call's result, once its answer was read: outcome valid or invalid. The test fails with the whole result otherwise. */
+export async function readOf<R extends { outcome: string }>(call: R | Promise<R>): Promise<Extract<R, { outcome: "valid" | "invalid" }>> {
+  const result = await call;
+  assert.ok(result.outcome === "valid" || result.outcome === "invalid", inspect(result, { depth: 6 }));
+  return result as Extract<R, { outcome: "valid" | "invalid" }>;
+}
+
+/** The data of a call whose answer was read. */
+export async function dataOf<R extends { outcome: string; data: unknown }>(
+  call: R | Promise<R>,
+): Promise<Extract<R, { outcome: "valid" | "invalid" }>["data"]> {
+  return (await readOf(call)).data;
+}
 
 /** What ocpikit wrote to the console since the running test began, by level: the text of each line, without a warning's fields. */
 export const written: Record<"info" | "warn" | "error", string[]> = { info: [], warn: [], error: [] };

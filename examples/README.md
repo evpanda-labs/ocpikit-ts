@@ -110,6 +110,7 @@ Each app's README has its settings and all its tools: [`cpo/`](cpo/README.md), [
 | Real-time authorization | `cardTapped` in [`cpo/src/chargers.ts`](cpo/src/chargers.ts), [`emsp/src/handlers/tokens.ts`](emsp/src/handlers/tokens.ts) |
 | A hook: a check against the database before two handlers | [`emsp/src/hooks.ts`](emsp/src/hooks.ts), listed in [`emsp/src/ocpi.ts`](emsp/src/ocpi.ts) |
 | Lists read page by page, and only what changed since the last pull | [`emsp/src/pull.ts`](emsp/src/pull.ts) |
+| A call's result read by its outcome, and an invalid answer used where its issues allow | `failed` in [`cpo/src/ocpi.ts`](cpo/src/ocpi.ts), `cardTapped` in [`cpo/src/chargers.ts`](cpo/src/chargers.ts), [`emsp/src/push/commands.ts`](emsp/src/push/commands.ts), [`emsp/src/pull.ts`](emsp/src/pull.ts) |
 | Optional methods, set to `notImplemented` | [`cpo/src/handlers/sessions.ts`](cpo/src/handlers/sessions.ts), [`cpo/src/handlers/commands.ts`](cpo/src/handlers/commands.ts) |
 | One correlation id for a whole flow, kept with a command | [`cpo/src/handlers/commands.ts`](cpo/src/handlers/commands.ts), [`cpo/src/push/commands.ts`](cpo/src/push/commands.ts) |
 

@@ -23,8 +23,9 @@ export interface OcpiClientConfig<V extends VersionNumber = VersionNumber> exten
   /**
    * What happens to an object with issues that you send in a call. true, the
    * default: it is not sent, and the call throws invalid_object. false: it is
-   * sent. What a platform answers always reaches your code, as it came: an
-   * object.flagged event says what issues it has.
+   * sent. What a platform answers always reaches your code, as it came: the
+   * call's result is invalid and lists its issues, and an object.flagged event
+   * says them too.
    */
   blockInvalidRequests?: boolean | undefined;
   /** Runs around every call, in this order, after logging. */
@@ -36,9 +37,10 @@ export interface OcpiClientConfig<V extends VersionNumber = VersionNumber> exten
    */
   beforeCall?: BeforeCallOf<ModulesOf[V]>[] | undefined;
   /**
-   * Hooks that run after each call that succeeded, in this order, once the
-   * answer has been validated and before your code has it: call.response is the
-   * answer. A platform's refusal, and no answer, go to your code as an error.
+   * Hooks that run after each call whose answer was read (outcome valid or
+   * invalid), in this order, once the answer has been validated and before your
+   * code has it: call.response is the answer. A refusal, an answer that cannot
+   * be used and no answer go to your code as the call's result alone.
    */
   afterCall?: AfterCallOf<ModulesOf[V]>[] | undefined;
 }
@@ -55,15 +57,18 @@ export interface OcpiClient<V extends VersionNumber = VersionNumber> {
    * module (getLocation) to a company in both roles. With several companies of
    * yours, say which is calling. A party behind a hub is named by its own codes.
    *
-   * Each call checks its object first and throws OcpikitError invalid_object
-   * (nothing sent), PlatformError (the platform answered an error, or nothing)
-   * or OcpikitError with another code (unknown_party, missing_party, not_registered,
+   * Each call returns a ClientResult: its outcome says how the call went, and
+   * data is the partner's object when outcome is valid or invalid. A call
+   * throws only when it sends nothing: OcpikitError invalid_object for your
+   * object, or with another code (unknown_party, missing_party, not_registered,
    * no_endpoint, foreign_party, missing_param, invalid_param, unsafe_url and
-   * the others of the reference).
+   * the others of the reference); the reason of your own signal when it
+   * aborts; and what your own hooks and middleware throw.
    * @throws OcpikitError missing_identity, when the configuration does not list exactly one and none is given, or
    * invalid_param, when the party is not named by its codes, or its role is not one of OCPI's.
    * @example
-   * await client.party({ country_code: "US", party_id: "EVG" }).cdrs.postCdr(cdr);
+   * const result = await client.party({ country_code: "US", party_id: "EVG" }).cdrs.postCdr(cdr);
+   * if (result.outcome === "valid") console.log("stored at", result.data);
    */
   party(
     party: Pick<Party, "country_code" | "party_id"> & { role?: Role | undefined },

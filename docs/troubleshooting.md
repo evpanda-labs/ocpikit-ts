@@ -146,20 +146,20 @@ The commands that belong together in pairs are start and stop, and reserve and c
 
 ### Sending a request
 
-Each row is the code of an `OcpikitError`, or a [`PlatformError`](reference/errors.md#platformerror). [Error codes](reference/errors.md#error-codes) lists every code.
+Each row is the code of an `OcpikitError` that a call throws, or the [outcome](reference/client.md#the-result-of-a-call) that it returns, with the text of its `message` or of one of its `issues`. [Error codes](reference/errors.md#error-codes) lists every code.
 
 | Error | Cause | Solution |
 |---|---|---|
 | `invalid_object` | Your object is invalid, so it was not sent | `err.issues` lists the issues |
-| `PlatformError`, `must be a party the platform speaks for` | The partner returned an object of another company | Inform the partner: a response may contain only [its own objects](reference/client.md#ownership-of-objects-in-a-response) |
-| A field is missing in the result of a call | The partner's response is invalid, and [reaches your code unchanged](reference/client.md#invalid-objects-in-a-response) | `ocpi.validate` lists the issues. Inform the partner |
-| `PlatformError`, HTTP 401 | The partner no longer knows your token: it ended the connection, or lost it | Call [`server.unregister(platformId)`](reference/server.md#unregister), then [register again](guides/registration.md#end-a-connection) with a new invite |
+| `unreadable`, `must be a party the platform speaks for` | The partner returned an object of another company | Inform the partner: a response may contain only [its own objects](reference/client.md#ownership-of-objects-in-a-response) |
+| `invalid`, or a field is missing in `data` | The partner's response is invalid, and [reaches your code unchanged](reference/client.md#invalid-objects-in-a-response) | `issues` lists the issues. Inform the partner |
+| `refused`, `httpStatus` 401 | The partner no longer knows your token: it ended the connection, or lost it | Call [`server.unregister(platformId)`](reference/server.md#unregister), then [register again](guides/registration.md#end-a-connection) with a new invite |
 | `validator_failed`, or `handler failed` in the log naming `config.validators` | One of your [`validators`](reference/configuration.md#validators) threw an error | The message names it. Return an issue instead of throwing |
 | `validator_failed`, or `handler failed` in the log naming `config.validators` | One of your `validators` returned something other than an `Issue`, a list of issues or `undefined` | The message names it |
 | `validator_failed`, or `handler failed` in the log naming `config.validators` | One of your `validators` is `async`, and returns a promise | A rule that needs to wait for something belongs in a [hook](guides/middleware.md#hooks) |
-| `PlatformError`, `answered` | The partner returned an OCPI error or an HTTP error | `err.ocpiStatus` and `err.httpStatus` contain the codes |
-| `PlatformError`, `did not answer` | The partner could not be reached | Check the partner's URL in the message. `err.cause` contains the network error |
-| `PlatformError`, `did not answer`, `no answer within` | The partner did not respond within [`timeoutMs`](reference/configuration.md#timeoutms) | Increase `timeoutMs`, for all calls or for this call, or contact the partner |
+| `refused` | The partner returned an OCPI error or an HTTP error | `ocpiStatus` and `httpStatus` contain the codes, and `message` the partner's status message |
+| `unreachable`, `did not answer` | The partner could not be reached | Check the partner's URL in `message`. `cause` contains the network error |
+| `unreachable`, `no answer within` | The partner did not respond within [`timeoutMs`](reference/configuration.md#timeoutms) | Increase `timeoutMs`, for all calls or for this call, or contact the partner |
 | `missing_identity` | Your identities have several companies, or are a function, and you did not name the company | Pass `{ identity: { country_code, party_id } }` to [`party`](reference/client.md#party), [`createInvite`](reference/server.md#createinvite) or [`acceptInvite`](reference/server.md#acceptinvite) |
 | `unknown_identity` | The identity is not in the configuration | Use an identity from the configuration |
 | `unknown_party`, `is on no platform connected to` | No platform of your identity has this party, in the role that you gave or in a role that the operation goes to, or the party is `SUSPENDED` | Check the codes and role with [`registry.listParties(platformId)`](reference/platform-registry.md#listparties). Register with the partner, if you have not |
@@ -188,15 +188,16 @@ Each row is the code of an `OcpikitError`, or a [`PlatformError`](reference/erro
 | `unsafe_url`, `its address is private or reserved` | A URL of the partner has a private, loopback or link-local address | For local development, set `httpsOnly: false` |
 | `unsafe_url`, `it carries a user name or a password` | A URL of the partner contains a user name or a password | The partner fixes its URL |
 | `unsafe_url`, `it is not a URL` | The partner sent something that is not a URL | The partner fixes its URL |
-| `PlatformError`, `the answer is larger than` | The partner's response is larger than `maxBodyBytes` | Increase `maxBodyBytes`, or read the list in smaller pages: `{ limit: 50 }` |
-| `PlatformError`, `the answer holds more than 1000000 values` | The partner's response has more than one million values | Read the list in smaller pages: `{ limit: 50 }` |
-| `PlatformError`, `the answer is not an OCPI envelope` | The partner's response is not in OCPI's format, such as an HTML error page | Check the partner's endpoint |
-| `PlatformError`, `carries no data` | The partner returned a success without the requested object | Check the partner's endpoint |
-| `PlatformError`, `a list answer must carry a list` | The partner's response to a list call contains no list | Check the partner's endpoint |
+| `unreadable`, `the answer is larger than` | The partner's response is larger than `maxBodyBytes` | Increase `maxBodyBytes`, or read the list in smaller pages: `{ limit: 50 }` |
+| `unreadable`, `the answer holds more than 1000000 values` | The partner's response has more than one million values | Read the list in smaller pages: `{ limit: 50 }` |
+| `unreadable`, `the answer is not an OCPI envelope` | The partner's response is not in OCPI's format, such as an HTML page | Check the partner's endpoint |
+| `unreadable`, `carries no data` | The partner returned a success without the requested object | Check the partner's endpoint |
+| `unreadable`, `a list answer must carry a list` | The partner's response to a list call contains no list | Check the partner's endpoint |
+| `page` is `undefined`, or `result.page.next` does not compile | The outcome is not `valid` or `invalid`, so the call has no page | Check `outcome` first. See [Read a list](guides/send-requests.md#read-a-list) |
 
 - **A rule that you do not want:** replace it or turn it off, as [Add your own rules](guides/objects.md#add-your-own-rules) shows.
 - **An unknown status code:** see the specification's [Status Codes chapter](https://github.com/ocpi/ocpi/blob/release-2.2.1-bugfixes/status_codes.asciidoc), or [OCPI status codes](reference/errors.md#ocpi-status-codes).
-- **A partner that did not respond:** a `GET` request is tried `retry.attempts` times, and any other request once. `err.httpStatus` is `undefined`. The partner may still have processed the request. Sending the same object again is safe for a `PUT`. See [Decide whether to retry](guides/send-requests.md#decide-whether-to-retry).
+- **A partner that did not respond:** a `GET` request is tried `retry.attempts` times, and any other request once. The outcome is then `unreachable`, and `httpStatus` is `undefined`. The partner may still have processed the request. Sending the same object again is safe for a `PUT`. See [Decide whether to retry](guides/send-requests.md#decide-whether-to-retry).
 - **A `GET` on both sides:** `getLocation` is one. The role of the party determines the side: the CPO's own location, or the eMSP's copy. Without a role, ocpikit uses the role that it finds the party in.
 
 ## Registration fails
@@ -226,6 +227,6 @@ Each row is the code of an `OcpikitError`, or a [`PlatformError`](reference/erro
 | You see | Cause | Solution |
 |---|---|---|
 | Only the first page | A list call returns one page | Call it again with `next: page.next`, until it is `undefined`. See [Read a list](guides/send-requests.md#read-a-list) |
-| Fewer objects than `page.total` | Objects of another company were removed | The `rejected` property of each page contains them, with the reason |
+| Fewer objects than `page.total` | Objects of another company were removed | `page.rejected` of each page contains them, with the reason |
 | No objects before a date | The `date_from` that you set | Save a new starting point only after every page was read. See [Read a list](guides/send-requests.md#read-a-list) |
 | No objects of some parties of a hub | The hub returns only what it has, or refuses a list for all parties | Call each party behind the hub by its own codes |

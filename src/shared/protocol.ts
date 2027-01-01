@@ -326,10 +326,11 @@ export interface HttpAnswer {
   body: string;
 }
 
-/** What an answer's body says: the envelope's status code and message, and its data. All absent when it is not an envelope. */
+/** What an answer's body says: the envelope's status code, message and timestamp, and its data. All absent when it is not an envelope. */
 interface Envelope {
   code?: number;
   message?: string;
+  timestamp?: string;
   data?: unknown;
 }
 
@@ -342,11 +343,12 @@ export function readEnvelope(body: string): Envelope {
     return {};
   }
   if (!isRecord(parsed)) return {};
-  const { status_code, status_message, data } = parsed;
+  const { status_code, status_message, timestamp, data } = parsed;
   // Null is no data, as OCPI has it for every field.
   return {
     code: typeof status_code === "number" ? status_code : undefined,
     message: typeof status_message === "string" ? status_message : undefined,
+    timestamp: typeof timestamp === "string" ? timestamp : undefined,
     data: data ?? undefined,
   };
 }
@@ -477,7 +479,7 @@ export function hideIn(value: unknown, hide: (text: string) => string): unknown 
  * the token hidden: its name, message, stack and the fields that are text or
  * numbers. Any other is thrown as it is.
  */
-function withoutTokensIn(err: unknown, tokens: (string | undefined)[]): unknown {
+export function withoutTokensIn(err: unknown, tokens: (string | undefined)[]): unknown {
   const hide = (text: string): string => hideTokens(text, ...tokens);
   const shown = inspect(err, { depth: 6 });
   if (hide(shown) === shown) return err;

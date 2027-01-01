@@ -169,7 +169,7 @@ The causes are:
 
 ### object.flagged
 
-An object is invalid. The event is emitted whether the object is then refused or not. It is the only way to learn about the issues in a response to a call, because [the call returns the object unchanged](client.md#invalid-objects-in-a-response).
+An object is invalid. The event is emitted whether the object is then refused or not. For a response to a call, the call's [result](client.md#the-result-of-a-call) has the same issues: the event collects them in one place, for every call.
 
 | Field | Type | Description |
 |---|---|---|
@@ -183,7 +183,7 @@ It also has `version`, `module`, `side`, `operation` and `platformId`, and for a
 |---|---|
 | `"incoming"` | In the body of a request from a partner |
 | `"incoming"` | In the partner's response to a call |
-| `"incoming"` | In a page of a list. One event for each page: each path starts with the position of the item, as in `[3].evses[0].status` |
+| `"incoming"` | In a page of a list. One event for each page: each path starts with the position of the item on the page as the partner sent it, as in `[3].evses[0].status`. The objects of another company are counted, so the position can differ from the `item` of the result's issues, which counts only the objects in `data` |
 | `"outgoing"` | In the body of a call that you make |
 | `"outgoing"` | In the result of your handler, after your `afterHandle` hooks |
 

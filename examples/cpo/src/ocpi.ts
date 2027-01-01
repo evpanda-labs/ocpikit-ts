@@ -2,7 +2,7 @@
 // them. The service (main.ts) answers requests with it; the command line tools
 // and the pushes make calls with it. They share nothing but the database.
 
-import type { OcpiConfig } from "@evpanda/ocpikit";
+import type { ClientResult, OcpiConfig } from "@evpanda/ocpikit";
 import { createOcpiClient, createOcpiServer } from "@evpanda/ocpikit";
 import { BASE_URL, NAME, PAGE_SIZE, US } from "./config.ts";
 import { cdrs } from "./handlers/cdrs.ts";
@@ -41,4 +41,10 @@ const client = createOcpiClient(config);
 
 /** The calls to one eMSP: party({ country_code, party_id }). The operation says the role. */
 export const { party } = client;
+
+/** How a call failed, or undefined when it did not: the eMSP answered, and its answer was read. */
+export function failed(result: ClientResult<unknown>): string | undefined {
+  if (result.outcome === "valid" || result.outcome === "invalid") return undefined;
+  return result.message ? `${result.outcome}: ${result.message}` : result.outcome;
+}
 export const { createInvite, unregister } = server;

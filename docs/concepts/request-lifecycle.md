@@ -39,9 +39,9 @@ The body is read only after authentication, and after your middleware has called
    ├─ 6. Your middleware         receives the response
    ├─ 7. Logging ends
    ├─ 8. The partner's response  validated
-   └─ 9. Your afterCall hooks
+   └─ 9. Your afterCall hooks     if the outcome is valid or invalid
    ▼
- Result returned to your code
+ Result returned to your code    its outcome, data and issues
 ```
 
 If a `GET` request is [retried](../reference/configuration.md#retry), all attempts happen in step 5.
@@ -77,7 +77,7 @@ Every object is validated against the OCPI specification: required fields, types
 | In a request you receive | The partner receives OCPI status 2001. Your handler is not called |
 | Returned by your handler | The partner receives OCPI status 3000 |
 | In a request you send | The call throws, and nothing is sent |
-| In the response to a request you send | The call returns it as the partner sent it |
+| In the response to a request you send | The call returns it as the partner sent it, with the outcome `invalid` and its issues |
 
 You can [add your own rules](../guides/objects.md#add-your-own-rules), and [turn off each of the first three checks](../guides/objects.md#invalid-objects).
 

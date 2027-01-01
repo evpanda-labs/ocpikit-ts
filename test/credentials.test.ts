@@ -7,7 +7,7 @@ import { before, beforeEach, describe, test } from "node:test";
 import type { Party, Platform, PlatformRegistry, Role, v221 } from "../src/index.ts";
 import { CiString, DateTime, Decimal, memoryPlatformRegistry } from "../src/index.ts";
 import type { Ocpi, Setup } from "./stand-ins.ts";
-import { connected, hasCode, network, ocpi, rows, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
+import { connected, hasCode, network, ocpi, readOf, rows, standIns, statusesOf, testRegistry, unused, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -99,7 +99,7 @@ describe("a CMS with an identity for each CPO", () => {
     seen.length = 0;
     const got: string[] = [];
     for (const party_id of ["ACM", "VLT"]) {
-      const { items } = await emsp.party({ country_code: "IN", party_id, role: "CPO" }).locations.listLocations();
+      const { data: items } = await readOf(emsp.party({ country_code: "IN", party_id, role: "CPO" }).locations.listLocations());
       got.push(...items.map((l) => `${l.party_id}/${l.id}`));
     }
     assert.deepEqual(got, ["ACM/A1", "ACM/A2", "VLT/V1"]);
@@ -127,7 +127,7 @@ describe("a CMS with an identity for each CPO", () => {
     cpos.push(identity("IN", "ZAP", "Zap", "CPO"));
     db.ZAP = [location("ZAP", "Z1")];
     await connectTo("ZAP");
-    const { items } = await emsp.party({ country_code: "IN", party_id: "ZAP", role: "CPO" }).locations.listLocations();
+    const { data: items } = await readOf(emsp.party({ country_code: "IN", party_id: "ZAP", role: "CPO" }).locations.listLocations());
     assert.deepEqual(
       items.map((l) => l.id),
       ["Z1"],

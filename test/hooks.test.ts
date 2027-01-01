@@ -5,9 +5,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { ClientMiddleware, Endpoint, HookResponse, OcpiEvent, OcpiRequest, Party, ServerMiddleware } from "../src/index.ts";
-import { CiString, DateTime, Decimal, memoryPlatformRegistry, notImplemented, OcpiError, PlatformError, UrlString, v221, v230 } from "../src/index.ts";
+import { CiString, DateTime, Decimal, memoryPlatformRegistry, notImplemented, OcpiError, UrlString, v221, v230 } from "../src/index.ts";
 import type { Setup } from "./stand-ins.ts";
-import { auth, connected, hasCode, network, ocpi, standIns, statusesOf, unused, written } from "./stand-ins.ts";
+import { auth, connected, dataOf, hasCode, network, ocpi, readOf, standIns, statusesOf, unused, written } from "./stand-ins.ts";
 
 standIns();
 
@@ -495,7 +495,7 @@ describe("hooks around a call", () => {
       beforeCall: [slow("before 1"), v221.onlyCalls("cdrs", quick("not for this one")), quick("before 2")],
       afterCall: [slow("after 1"), v221.onlyCalls("postCdr", quick("not for this one")), quick("after 2")],
     });
-    await party(emsp).tariffs.putTariff(tariff);
+    await readOf(party(emsp).tariffs.putTariff(tariff));
     assert.deepEqual(order, ["before 1", "before 2", "middleware in", "sent", "middleware out", "log", "after 1", "after 2"]);
   });
 
@@ -514,7 +514,7 @@ describe("hooks around a call", () => {
         },
       ],
     });
-    const got = await party(theirCpo).locations.getLocation({ location_id: "LOC1" }, { correlationId: "C1" });
+    const got = await dataOf(party(theirCpo).locations.getLocation({ location_id: "LOC1" }, { correlationId: "C1" }));
     const [before, after] = seen;
     assert.deepEqual(before, inMiddleware);
     assert.ok(before?.headers instanceof Headers);
@@ -527,7 +527,7 @@ describe("hooks around a call", () => {
     // The platform's message is there when it sent one, and the field is not when it did not.
     assert.equal("message" in (response as object), false);
     network(() => Response.json({ status_code: 1000, status_message: "Welcome", data: theirs("LOC1"), timestamp: last_updated }));
-    await party(theirCpo).locations.getLocation({ location_id: "LOC1" });
+    await readOf(party(theirCpo).locations.getLocation({ location_id: "LOC1" }));
     assert.equal((seen.at(-1) as { response: HookResponse<unknown> }).response.message, "Welcome");
   });
 
@@ -574,9 +574,11 @@ describe("hooks around a call", () => {
     await assert.rejects(party(emsp).tariffs.putTariff(bad), hasCode("invalid_object"));
     await assert.rejects(party(emsp).tariffs.putTariff({ ...tariff, party_id: CiString.of("OTH") }), hasCode("foreign_party"));
     assert.deepEqual([ran, middleware], [[], 0]);
-    await both({ beforeCall: [noting(ran)], blockInvalidRequests: false })
-      .party(emsp)
-      .tariffs.putTariff(bad);
+    await readOf(
+      both({ beforeCall: [noting(ran)], blockInvalidRequests: false })
+        .party(emsp)
+        .tariffs.putTariff(bad),
+    );
     assert.deepEqual(ran, ["putTariff"]);
   });
 
@@ -596,29 +598,53 @@ describe("hooks around a call", () => {
         },
       ],
     });
-    await party(emsp).tariffs.putTariff({ ...tariff });
+    await readOf(party(emsp).tariffs.putTariff({ ...tariff }));
     assert.deepEqual([(body as v221.Tariff).currency, header], ["INR", null]);
   });
 
-  test("afterCall runs only when the call succeeded: not for a refusal, no answer, or an object of another company", async () => {
+  test("afterCall runs only when the outcome is valid or invalid: not for a refusal, no answer, or one that cannot be read", async () => {
     const ran: string[] = [];
     const { party } = both({ afterCall: [noting(ran)], retry: { attempts: 1 } });
-    const { getLocation } = party(theirCpo).locations;
-    network(() => Response.json({ status_code: 2003, timestamp: last_updated }, { status: 404 }));
-    await assert.rejects(getLocation({ location_id: "LOC1" }), PlatformError);
-    network(() => Promise.reject(new Error("no route")));
-    await assert.rejects(getLocation({ location_id: "LOC1" }), PlatformError);
-    network(() => envelope());
-    await assert.rejects(getLocation({ location_id: "LOC1" }), /carries no data/);
-    network(() => envelope({ ...theirs("LOC1"), party_id: "OTH" }));
-    await assert.rejects(getLocation({ location_id: "LOC1" }), hasCode("platform_error"));
-    await assert.rejects(party(theirCpo).locations.listLocations(), PlatformError);
+    const { getLocation, listLocations } = party(theirCpo).locations;
+    const outcomes: string[] = [];
+    const call = async <R extends { outcome: string }>(answer: () => Response | Promise<Response>, made: Promise<R> | (() => Promise<R>)) => {
+      network(answer);
+      outcomes.push((await (typeof made === "function" ? made() : made)).outcome);
+    };
+    await call(
+      () => Response.json({ status_code: 2003, timestamp: last_updated }, { status: 404 }),
+      () => getLocation({ location_id: "LOC1" }),
+    );
+    await call(
+      () => Promise.reject(new Error("no route")),
+      () => getLocation({ location_id: "LOC1" }),
+    );
+    await call(
+      () => envelope(),
+      () => getLocation({ location_id: "LOC1" }),
+    );
+    // An object of another company, alone or as the list's only one: the list is read, with it rejected.
+    await call(
+      () => envelope({ ...theirs("LOC1"), party_id: "OTH" }),
+      () => getLocation({ location_id: "LOC1" }),
+    );
+    await call(
+      () => new Response("<html>"),
+      () => listLocations(),
+    );
+    assert.deepEqual(outcomes.splice(0), ["refused", "unreachable", "unreadable", "unreadable", "unreadable"]);
     assert.deepEqual(ran, []);
-    for (const answer of [theirs("LOC1"), { id: "LOC1" }]) {
-      network(() => envelope(answer));
-      await getLocation({ location_id: "LOC1" });
-    }
-    assert.deepEqual(ran, ["getLocation", "getLocation"]);
+    for (const answer of [theirs("LOC1"), { id: "LOC1" }])
+      await call(
+        () => envelope(answer),
+        () => getLocation({ location_id: "LOC1" }),
+      );
+    await call(
+      () => envelope([{ ...theirs("LOC1"), party_id: "OTH" }]),
+      () => listLocations(),
+    );
+    assert.deepEqual(outcomes, ["valid", "invalid", "valid"]);
+    assert.deepEqual(ran, ["getLocation", "getLocation", "listLocations"]);
   });
 
   test("afterCall gets the objects of a page, also those with issues but not the rejected ones, and what a middleware answered in place of the platform", async () => {
@@ -626,14 +652,18 @@ describe("hooks around a call", () => {
     const noteIds: v221.AfterCall = v221.onlyCalls("listLocations", (call) => void seen.push(call.response.data.map((l) => String(l.id))));
     const list = [theirs("LOC1"), { id: "LOC2" }, theirs("LOC3"), { ...theirs("LOC4"), party_id: "OTH" }];
     network(() => envelope(list));
-    const { items, rejected } = await both({ afterCall: [noteIds] })
-      .party(theirCpo)
-      .locations.listLocations();
-    assert.deepEqual([items.length, rejected.length], [3, 1]);
+    const { data, page } = await readOf(
+      both({ afterCall: [noteIds] })
+        .party(theirCpo)
+        .locations.listLocations(),
+    );
+    assert.deepEqual([data.length, page.rejected.length], [3, 1]);
     const answering: ClientMiddleware = async (_call, next) => ({ ...(await next()), data: [theirs("LOC9")] });
-    await both({ afterCall: [noteIds], calls: [answering] })
-      .party(theirCpo)
-      .locations.listLocations();
+    await readOf(
+      both({ afterCall: [noteIds], calls: [answering] })
+        .party(theirCpo)
+        .locations.listLocations(),
+    );
     assert.deepEqual(seen, [["LOC1", "LOC2", "LOC3"], ["LOC9"]]);
   });
 
@@ -641,8 +671,8 @@ describe("hooks around a call", () => {
     const seen: unknown[] = [];
     network((req) => envelope({ said: "by a chatty platform" }, req.method === "POST" ? { Location: "/ocpi/cdrs/1" } : {}));
     const { party } = both({ afterCall: [({ response }) => void seen.push(response.data, response.headers.get("Location"))] });
-    assert.equal(await party(emsp).tariffs.putTariff(tariff), undefined);
-    assert.equal(await party(emsp).cdrs.postCdr(cdr(usCpo as never)), "https://them.test/ocpi/cdrs/1");
+    assert.equal(await dataOf(party(emsp).tariffs.putTariff(tariff)), undefined);
+    assert.equal(await dataOf(party(emsp).cdrs.postCdr(cdr(usCpo as never))), "https://them.test/ocpi/cdrs/1");
     assert.deepEqual(seen, [undefined, null, undefined, "/ocpi/cdrs/1"]);
   });
 
@@ -651,8 +681,8 @@ describe("hooks around a call", () => {
     const { locations: replaced } = both({ afterCall: [(call) => void Object.assign(call.response, { data: "replaced", headers: new Headers() })] }).party(
       theirCpo,
     );
-    assert.equal((await replaced.getLocation({ location_id: "LOC1" })).city, "Pune");
-    const { items, page } = await replaced.listLocations();
+    assert.equal((await dataOf(replaced.getLocation({ location_id: "LOC1" }))).city, "Pune");
+    const { data: items, page } = await readOf(replaced.listLocations());
     assert.deepEqual([items.length, page.total], [1, 1]);
     // Nor does a header it sets reach the call and the answer that a middleware has kept.
     const kept: Headers[] = [];
@@ -664,9 +694,11 @@ describe("hooks around a call", () => {
     const marking: v221.AfterCall = (call) => {
       for (const headers of [call.headers as Headers, call.response.headers]) headers.set("X-Seen", "1");
     };
-    await both({ calls: [keeping], afterCall: [marking] })
-      .party(theirCpo)
-      .locations.getLocation({ location_id: "LOC1" });
+    await readOf(
+      both({ calls: [keeping], afterCall: [marking] })
+        .party(theirCpo)
+        .locations.getLocation({ location_id: "LOC1" }),
+    );
     assert.deepEqual(
       kept.map((headers) => headers.get("X-Seen")),
       [null, null],
@@ -703,12 +735,12 @@ describe("hooks around a call", () => {
       afterCall: [(call) => void ran.push(`after ${call.url}`)],
     });
     const { listLocations } = party(theirCpo).locations;
-    const { page } = await listLocations();
+    const { page } = await readOf(listLocations());
     assert.deepEqual([urls.length, ran.length], [2, 2]);
     // An object left the list, so the second page is asked for again, one place earlier.
     total.value = 3;
     ran.length = 0;
-    await listLocations({ next: page.next });
+    await readOf(listLocations({ next: page.next }));
     assert.deepEqual(urls.slice(2), [url("locations?offset=2"), url("locations?offset=1")]);
     assert.deepEqual([...new Set(asked)], ["EMS"]);
     assert.deepEqual(ran, [`before ${url("locations?offset=2")}`, `after ${url("locations?offset=1")}`]);
@@ -718,7 +750,7 @@ describe("hooks around a call", () => {
     network(() => envelope());
     const ran: string[] = [];
     const { party } = both({ beforeCall: [noting(ran)], afterCall: [noting(ran)] });
-    await party(emsp).commands.postCommandResult(UrlString.of(url("results/1")), { result: "ACCEPTED" });
+    await readOf(party(emsp).commands.postCommandResult(UrlString.of(url("results/1")), { result: "ACCEPTED" }));
     assert.deepEqual(ran, ["postCommandResult", "postCommandResult"]);
   });
 
@@ -769,7 +801,7 @@ describe("the four lists", () => {
       afterCall: [(call) => void ran.push(`afterCall ${call.operation}`)],
     });
     await fetch(request("locations/LOC1"));
-    await party(emsp).tariffs.putTariff(tariff);
+    await readOf(party(emsp).tariffs.putTariff(tariff));
     assert.deepEqual(ran, ["beforeHandle getLocation", "afterHandle getLocation", "beforeCall putTariff", "afterCall putTariff"]);
   });
 
@@ -784,7 +816,7 @@ describe("the four lists", () => {
     const server = both(lists);
     for (const list of Object.values(lists)) list.push(unused);
     assert.deepEqual(await statusesOf(server.fetch(request("locations/LOC1"))), [200, 1000]);
-    await server.party(emsp).tariffs.putTariff(tariff);
+    await readOf(server.party(emsp).tariffs.putTariff(tariff));
   });
 });
 

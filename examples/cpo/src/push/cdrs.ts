@@ -2,36 +2,40 @@
 // ended. A CDR is never changed afterwards, and it is what we are paid by: one
 // that could not be delivered is sent again until the eMSP has taken it.
 
-import type { v221 } from "@evpanda/ocpikit";
-import { OcpikitError, PlatformError } from "@evpanda/ocpikit";
+import type { ClientResult, v221 } from "@evpanda/ocpikit";
+import { OcpikitError } from "@evpanda/ocpikit";
 import { db, fromJson } from "../db.ts";
-import { party } from "../ocpi.ts";
+import { failed, party } from "../ocpi.ts";
 
 /** How long an undelivered CDR rests before it is sent again. Longer than a push takes, so none is sent twice at once. */
 const REST_MS = 60_000;
 
 /** True when the connection or the eMSP was the problem. False when what was sent is: the same CDR would be refused again. */
-function worthSendingAgain(err: unknown): boolean {
-  if (err instanceof PlatformError) {
-    const { answered, httpStatus = 0, ocpiStatus } = err;
-    return !answered || httpStatus === 401 || httpStatus === 429 || httpStatus >= 500 || (ocpiStatus ?? 3000) >= 3000;
-  }
-  return !(err instanceof OcpikitError) || !["invalid_object", "invalid_param", "foreign_party"].includes(err.code);
+function worthSendingAgain(result: ClientResult<unknown>): boolean {
+  if (result.outcome === "unreachable") return true;
+  const { httpStatus, ocpiStatus } = result;
+  return httpStatus === 401 || httpStatus === 429 || httpStatus >= 500 || (ocpiStatus ?? 3000) >= 3000;
 }
 
 export async function pushCdr(cdr: v221.CDR, correlationId?: string): Promise<void> {
   const { country_code, party_id } = cdr.cdr_token;
   const done = (url: string) => db.prepare("update cdrs set emsp_url = ? where id = ?").run(url, cdr.id);
-  let url: string | undefined;
+  let sent: ClientResult<string | undefined>;
   try {
-    url = await party({ country_code, party_id }).cdrs.postCdr(cdr, { correlationId });
+    sent = await party({ country_code, party_id }).cdrs.postCdr(cdr, { correlationId });
   } catch (err) {
-    // Refused for good: somebody has to look at it, and sending it again changes nothing.
-    if (!worthSendingAgain(err)) done("");
+    // Not sent: the CDR is not valid, or not ours to send. Sending it again changes nothing.
+    if (err instanceof OcpikitError && ["invalid_object", "invalid_param", "foreign_party"].includes(err.code)) done("");
     throw err;
   }
-  // The eMSP answers with the URL it keeps its copy at. OCPI leaves that URL to the eMSP, so it is kept with the CDR.
-  done(url ?? "");
+  // The eMSP took it, and answers with the URL it keeps its copy at. OCPI leaves that URL to the eMSP, so it is kept with the CDR.
+  if (sent.outcome === "valid" || sent.outcome === "invalid") {
+    done(sent.data ?? "");
+    return;
+  }
+  // Refused for good: somebody has to look at it, and sending it again changes nothing.
+  if (!worthSendingAgain(sent)) done("");
+  throw new Error(failed(sent));
 }
 
 /** Sends the CDRs a connected eMSP has not taken yet, oldest first. Called every minute by main.ts. */

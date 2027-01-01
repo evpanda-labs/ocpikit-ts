@@ -60,7 +60,7 @@ OCPI numbers represent energy and money, so ocpikit keeps them exact: `18.000` s
 | Create the objects from your own data | Your database usually has another structure than OCPI |
 | Set `last_updated` whenever an object changes | Partners use it to find what has changed since they last read a list |
 | Validate your objects before you go live | One invalid object stops the complete page of a list. See [Check all your objects](#check-all-your-objects) |
-| Validate what you read from a partner | A call can return an invalid object. See [Invalid objects](#invalid-objects) |
+| Check what you read from a partner | A call can return an invalid object: its outcome is then `invalid`, and `issues` lists what is wrong. See [Invalid objects](#invalid-objects) |
 | Check references to your own data | For example, whether you know a token. Use a [hook](middleware.md#hooks) |
 
 ## Validate objects
@@ -74,20 +74,20 @@ ocpikit validates objects in four places. Three of them have a setting, which yo
 | In a request you receive | The partner receives OCPI status 2001, and your handler is not called | [`blockInvalidRequests`](../reference/configuration.md#blockinvalidrequests-server) on the server |
 | Returned by your handler | The partner receives OCPI status 3000 | [`blockInvalidResponses`](../reference/configuration.md#blockinvalidresponses) on the server |
 | In a request you send | The call throws, and nothing is sent | [`blockInvalidRequests`](../reference/configuration.md#blockinvalidrequests-client) on the client |
-| In a response you receive | The call returns the object as the partner sent it | None |
+| In a response you receive | The call returns the object as the partner sent it, with the outcome `invalid` and its issues | None |
 
-An invalid response is returned, not refused, because the partner has already processed your request. Required fields can be missing from it, so validate the object before you depend on it.
+An invalid response is returned, not refused, because the partner has already processed your request. Required fields can be missing from it, so read the result's `issues` before you depend on the object. See [Read an invalid result](send-requests.md#read-an-invalid-result).
 
 To record every invalid object in one place, listen to the [`object.flagged`](../reference/events.md#objectflagged) event.
 
 ### Validate an object yourself
 
-[`ocpi.validate`](../reference/types.md#validate) returns a list of issues. The list is empty if the object is valid:
+[`ocpi.validate`](../reference/types.md#validate) returns a list of issues, for an object that you have, such as one from your database. The list is empty if the object is valid:
 
 ```ts
-const theirs = await client.party(acme).locations.getLocation({ location_id: "LOC1" });
+const stored: ocpi.Location = await db.locations.get("LOC1");
 
-const issues = ocpi.validate("Location", theirs);
+const issues = ocpi.validate("Location", stored);
 if (issues.length > 0) log.warn("the location is invalid", { issues });
 ```
 
