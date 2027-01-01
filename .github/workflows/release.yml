@@ -9,12 +9,10 @@
 #
 # The GitHub release takes its notes from the version's section in CHANGELOG.md.
 #
-# npm accepts the release in one of two ways, tried in this order:
-#   - trusted publishing (OIDC): the package's settings on npm name this
-#     repository and release.yml as its trusted publisher. No token is stored.
-#   - the secret NPM_TOKEN, which 0.0.1 was published with: npm takes a
-#     trusted publisher only for a package that exists. It is not needed once
-#     the package has a trusted publisher.
+# npm accepts the release only from its trusted publisher (OIDC): the
+# package's settings on npm name this repository and release.yml, with
+# "npm publish" allowed. No token is stored anywhere, and npm adds provenance
+# to the version by itself.
 name: Release
 
 on:
@@ -37,6 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false # no git token left on disk for the steps after
           fetch-depth: 0
 
       - name: The tag is a version and matches package.json
@@ -100,6 +99,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no git token left on disk for the steps after
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -137,19 +138,20 @@ jobs:
         with:
           name: package
 
-      # No --provenance: npm refuses it from a private repository, and trusted
-      # publishing adds it by itself from a public one.
+      # No --provenance flag: trusted publishing adds it by itself. The tarball
+      # is unpacked and its folder published: npm takes the README for the
+      # package page from a folder, and published a tarball with none.
       - name: Publish
         env:
           TAG: ${{ github.ref_name }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
+          tar -xzf ./evpanda-ocpikit-*.tgz
           flags=(--access public --ignore-scripts)
           case "$TAG" in
             *-*) flags+=(--tag next) ;;
           esac
-          npm publish ./evpanda-ocpikit-*.tgz "${flags[@]}"
+          npm publish ./package "${flags[@]}"
 
   github-release:
     name: Create the GitHub release
@@ -160,6 +162,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false # no git token left on disk for the steps after
           fetch-depth: 0
 
       - name: Create it
