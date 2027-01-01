@@ -326,8 +326,9 @@ export interface HttpAnswer {
   body: string;
 }
 
-/** What an answer's body says: the envelope's status code, message and timestamp, and its data. All absent when it is not an envelope. */
+/** What an answer's body says: the envelope's status code, message and timestamp, and its data. All absent when it is not an envelope, and json is false when it is not JSON at all. */
 interface Envelope {
+  json?: false;
   code?: number;
   message?: string;
   timestamp?: string;
@@ -340,7 +341,7 @@ export function readEnvelope(body: string): Envelope {
   try {
     parsed = parse(body);
   } catch {
-    return {};
+    return { json: false };
   }
   if (!isRecord(parsed)) return {};
   const { status_code, status_message, timestamp, data } = parsed;
@@ -367,7 +368,7 @@ export function succeeded(httpStatus: number, ocpiStatus: number | undefined): b
 export function refusedBy(answered: Answered, message: string | undefined): PlatformError {
   const { httpStatus, ocpiStatus } = answered;
   const moved = httpStatus >= 300 && httpStatus < 400;
-  const none = moved ? "a redirect is not followed" : ocpiStatus === undefined ? "the answer is not an OCPI envelope" : "no status message";
+  const none = moved ? "a redirect is not followed" : ocpiStatus === undefined ? "the response is not an OCPI envelope" : "no status message";
   return new PlatformError(answered, httpStatus, ocpiStatus, message ?? none);
 }
 

@@ -163,7 +163,7 @@ A call returns a [`ClientResult`](../reference/types.md#clientresult). Its `outc
 |---|---|---|
 | `valid` | The partner accepted the request, and its response passed every check | The OCPI object |
 | `invalid` | The partner accepted the request, and its response failed some checks. `issues` lists them | The OCPI object, as the partner sent it |
-| `unreadable` | The partner responded with HTTP 2xx, but ocpikit cannot use the response: it is not an OCPI response, it is too large, the object is missing, or it is the object of another company. `issues` says what is wrong | `undefined` |
+| `unreadable` | The partner responded with HTTP 2xx, but ocpikit cannot use the response: it is not an OCPI response, it is too large, the object is missing, or it is the object of another company. `issues` says what is wrong, with a rule such as `not_json`. See [Rules of a response](../reference/validation.md#rules-of-a-response) | `undefined` |
 | `refused` | The partner refused the request: the HTTP status is not 2xx, or the OCPI status is not 1xxx | `undefined` |
 | `unreachable` | The partner did not respond after every attempt: the network failed, or the call timed out. The partner may have processed the request | `undefined` |
 
@@ -183,7 +183,7 @@ When the partner responded, the result also has `httpStatus`, `ocpiStatus`, `mes
 
 ### Read an invalid result
 
-An `invalid` result has the object as the partner sent it, and `issues` lists every check that it failed. Each issue has the `path` of a field, the `rule` that failed and a `message`. Use the object if its issues do not affect what you need, and log them so that the partner can correct its data.
+An `invalid` result has the object as the partner sent it, and `issues` lists every check that it failed. Each issue has the `path` of a field, the `rule` that failed and a `message`. Most issues of a field also have its `value`, such as `"FREE"` for a status that OCPI does not list. See [The value](../reference/validation.md#the-value). Use the object if its issues do not affect what you need, and log them so that the partner can correct its data.
 
 > **Note:** `data` keeps the full OCPI type, but the fields that its issues name may be missing or wrong. Read `issues` before you rely on them.
 

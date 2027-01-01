@@ -188,11 +188,12 @@ Each row is the code of an `OcpikitError` that a call throws, or the [outcome](r
 | `unsafe_url`, `its address is private or reserved` | A URL of the partner has a private, loopback or link-local address | For local development, set `httpsOnly: false` |
 | `unsafe_url`, `it carries a user name or a password` | A URL of the partner contains a user name or a password | The partner fixes its URL |
 | `unsafe_url`, `it is not a URL` | The partner sent something that is not a URL | The partner fixes its URL |
-| `unreadable`, `the answer is larger than` | The partner's response is larger than `maxBodyBytes` | Increase `maxBodyBytes`, or read the list in smaller pages: `{ limit: 50 }` |
-| `unreadable`, `the answer holds more than 1000000 values` | The partner's response has more than one million values | Read the list in smaller pages: `{ limit: 50 }` |
-| `unreadable`, `the answer is not an OCPI envelope` | The partner's response is not in OCPI's format, such as an HTML page | Check the partner's endpoint |
-| `unreadable`, `carries no data` | The partner returned a success without the requested object | Check the partner's endpoint |
-| `unreadable`, `a list answer must carry a list` | The partner's response to a list call contains no list | Check the partner's endpoint |
+| `unreadable`, rule `too_large`, `is larger than` | The partner's response is larger than `maxBodyBytes` | Increase `maxBodyBytes`, or read the list in smaller pages: `{ limit: 50 }` |
+| `unreadable`, rule `too_large`, `holds more than 1000000 values` | The partner's response has more than one million values | Read the list in smaller pages: `{ limit: 50 }` |
+| `unreadable`, rule `not_json` | The partner's response is not JSON, such as an HTML page | Check the partner's endpoint |
+| `unreadable`, rule `no_envelope` | The partner's response is JSON, but not in OCPI's format | Check the partner's endpoint |
+| `unreadable`, rule `no_data` | The partner returned a success without the requested object | Check the partner's endpoint |
+| `unreadable`, rule `not_a_list` | The partner's response to a list call contains no list | Check the partner's endpoint |
 | `page` is `undefined`, or `result.page.next` does not compile | The outcome is not `valid` or `invalid`, so the call has no page | Check `outcome` first. See [Read a list](guides/send-requests.md#read-a-list) |
 
 - **A rule that you do not want:** replace it or turn it off, as [Add your own rules](guides/objects.md#add-your-own-rules) shows.

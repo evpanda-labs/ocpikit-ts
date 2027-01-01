@@ -451,7 +451,7 @@ describe("client middleware", () => {
     assert.equal(listed.timestamp, undefined);
     assert.equal((await outcomeOf(answering("a page", 503).listTokens(), "refused")).httpStatus, 503);
     const empty = await outcomeOf(answering(undefined).authorizeToken({ token_uid: "U1" }), "unreadable");
-    assert.deepEqual(empty.issues, [{ path: "", rule: "answer", message: "the answer to authorizeToken carries no data" }]);
+    assert.deepEqual(empty.issues, [{ path: "", rule: "no_data", message: "the response to authorizeToken carries no data" }]);
     assert.equal(called, 0);
   });
 

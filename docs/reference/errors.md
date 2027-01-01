@@ -125,11 +125,11 @@ The message starts with the host of the URL, with its port if the URL has one. I
 | Situation | `answered` | `ocpiStatus` | Message |
 |---|---|---|---|
 | The partner returned an OCPI error | `true` | Its status code | `cpo.example.com answered 2003: Unknown location`, with its status message |
-| The partner returned an HTTP error without an OCPI response | `true` | `undefined` | `cpo.example.com answered HTTP 502: the answer is not an OCPI envelope` |
-| The partner returned a success that is not an OCPI response, such as an HTML page | `true` | `undefined` | `cpo.example.com answered HTTP 200: the answer is not an OCPI envelope` |
+| The partner returned an HTTP error without an OCPI response | `true` | `undefined` | `cpo.example.com answered HTTP 502: the response is not an OCPI envelope` |
+| The partner returned a success that is not an OCPI response, such as an HTML page | `true` | `undefined` | `cpo.example.com answered HTTP 200: the response is not an OCPI envelope` |
 | The partner returned invalid credentials | `true` | 1000 | `cpo.example.com answered 1000: Credentials is not valid: token: is required`, and `issues` contains the issues |
-| The response to the list of a hub's parties contains no list | `true` | 1000 | `cpo.example.com answered 1000: a list answer must carry a list, not object` |
-| The `Link` header of a list contains no URL | `true` | 1000 | `cpo.example.com answered 1000: the Link header's next page is not a URL` |
+| The response to the list of a hub's parties contains no list | `true` | 1000 | `cpo.example.com answered 1000: a list response must carry a list, not object` |
+| The `Link` header of a list contains no URL | `true` | 1000 | `cpo.example.com answered 1000: the next page in the Link header is not a URL` |
 | The `Link` header leads to a page that was already read | `true` | 1000 | `cpo.example.com answered 1000: the Link header's next page is one already read` |
 | The response is larger than `maxBodyBytes` | `true` | `undefined` | `cpo.example.com answered HTTP 200: the answer is larger than 10485760 bytes` |
 | The response has more than one million values, or more than 100 levels of nesting | `true` | `undefined` | `cpo.example.com answered HTTP 200: the answer holds more than 1000000 values` |

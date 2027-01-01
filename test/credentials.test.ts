@@ -388,7 +388,7 @@ describe("tokens only for registration", () => {
     // You are told more than the platform is: what its URL answered stays here.
     const failed = { type: "handshake.failed", platformId, version: "2.2.1" };
     assert.deepEqual(events.splice(0), [
-      { ...failed, error: "emsp.test answered HTTP 502: the answer is not an OCPI envelope" },
+      { ...failed, error: "emsp.test answered HTTP 502: the response is not an OCPI envelope" },
       { ...failed, error: "No common version: this server speaks 2.2.1, they offer 2.1.1" },
       { ...failed, error: "Your version details for 2.2.1 list no credentials endpoint" },
     ]);

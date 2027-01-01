@@ -122,7 +122,7 @@ Every call returns a [`ClientResult`](types.md#clientresult). Its `outcome` says
 |---|---|---|---|
 | `valid` | HTTP 2xx and an OCPI status of 1xxx, and the response passed every check | The object. A list also has its page | Empty |
 | `invalid` | The same, but some checks failed | The object, unchanged. A list also has its page | The checks that failed |
-| `unreadable` | HTTP 2xx, but the response is not an OCPI response, is larger than [`maxBodyBytes`](configuration.md#maxbodybytes), lacks the object that OCPI requires, or is one object of [another company](#ownership-of-objects-in-a-response) | `undefined` | What is wrong, with the rule `answer` or `owner` |
+| `unreadable` | HTTP 2xx, but the response is not an OCPI response, is larger than [`maxBodyBytes`](configuration.md#maxbodybytes), lacks the object that OCPI requires, or is one object of [another company](#ownership-of-objects-in-a-response) | `undefined` | What is wrong, with one of the [rules of a response](validation.md#rules-of-a-response) |
 | `refused` | The HTTP status is not 2xx, or the OCPI status is not 1xxx | `undefined` | Empty |
 | `unreachable` | No response after every attempt: a network or TLS error, or a timeout | `undefined` | Empty |
 

@@ -11,6 +11,7 @@ interface Issue {
   path: string;
   rule: Rule;
   message: string;
+  value?: string | number | boolean | undefined;
   item?: number | undefined;
 }
 ```
@@ -22,15 +23,44 @@ Every problem in an object is an `Issue`, whether a built-in rule or your own va
 | `path` | `string` | The location: `evses[0].connectors[1].id`, or `""` for the object itself |
 | `rule` | `Rule` | The name of the rule, from the tables below or your own |
 | `message` | `string` | The problem, as text that follows the path: `must have at most 36 characters` |
+| `value` | `string`, `number` or `boolean` | What the field contains, such as `"FREE"` for a status that OCPI does not list. See [The value](#the-value) |
 | `item` | `number` | Only on a page of a list: the index in `data` of the object that the issue is in. `path` is then a field of that object |
 
 > **Note:** The message is intended for people, and its wording can change. Use `rule` in your code.
 
-A message from ocpikit never contains the value.
+A message from ocpikit never contains the value of the field.
 
 The issues of an object are sorted by `path`, and then by `rule`.
 
-A call's result has two more rules for a response that cannot be used, whose outcome is `unreadable`: `answer`, with the path `""`, for a response that is not an OCPI response, is too large or lacks its object, and `owner`, for an object of [another company](client.md#ownership-of-objects-in-a-response).
+### The value
+
+An issue of a field rule has the value of the field in `value`, if it is text, a number, or `true` or `false`. Text longer than 100 characters is cut, and ends in `…`.
+
+An issue has no `value`:
+
+- for the rule `required`, and for the rules of ocpikit's logic and of your own validators
+- when the field holds an object or a list, or holds text where OCPI expects an object
+- for a field that can contain a token or identifies the token of a driver: the `token` of Credentials, the `uid`, `contract_id` and `visual_number` of a Token, the `uid` and `contract_id` of a CdrToken and a BookingToken, the `uid` and `visual_number` of a PublishTokenType, and the `contract_id` of an EnergyContract
+
+In a call's result, a token of the partner's platform is replaced by `[token]` in a value, as in the rest of the result. The log lines of ocpikit and the refusals of the server contain the path and the message of an issue, never its value.
+
+> **Warning:** A value is data that the partner sent. Log it where you would log the partner's objects.
+
+### Rules of a response
+
+A call's result has these rules for a response that cannot be used. The outcome is then `unreadable`, and the path is `""`, except for `owner`:
+
+| Rule | When |
+|---|---|
+| `too_large` | The response is larger than [`maxBodyBytes`](configuration.md#maxbodybytes), holds more than one million values, or nests more than 100 levels deep |
+| `not_json` | The body is not JSON, such as an HTML page |
+| `no_envelope` | The body is JSON, but not an OCPI response: it has no `status_code` |
+| `no_data` | The response to a call for one object contains no object |
+| `not_a_list` | The `data` of the response to a list call is not a list |
+| `bad_link` | The next page in the `Link` header is not a URL |
+| `link_loop` | The next page in the `Link` header is a page that was already read |
+| `empty_pages` | 100 pages in a row are empty, and each links one more |
+| `owner` | The object belongs to [another company](client.md#ownership-of-objects-in-a-response). Its path is `party_id`. In a list, the object is in `page.rejected`, and the outcome does not change |
 
 ### Issue.of
 
@@ -42,7 +72,7 @@ Creates an issue for [your own validators](#your-own-validators), from a path an
 
 ### Rule
 
-The type of the `rule` of an issue: the name of every rule in the two tables below, which your editor suggests, or any other string for your own rules.
+The type of the `rule` of an issue: the name of every rule on this page, which your editor suggests, or any other string for your own rules.
 
 ## What is validated
 

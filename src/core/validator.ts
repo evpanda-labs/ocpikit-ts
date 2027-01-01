@@ -34,6 +34,13 @@ export interface Issue {
   rule: Rule;
   /** What, in words that follow the path: "must have at most 36 characters". */
   message: string;
+  /**
+   * What the field holds, for a field's rule: text, a number, or true or false.
+   * Text longer than 100 characters is cut, and ends in "…". There is none
+   * where nothing was there, for an object or a list, and for a field that can
+   * hold a token or identifies a driver's token, such as a uid or a contract_id.
+   */
+  value?: string | number | boolean | undefined;
   /** On a page of a list: the index in data of the object the issue is in. */
   item?: number | undefined;
 }
@@ -69,11 +76,40 @@ export const FIELD_RULES = [
 ] as const;
 
 /**
- * The rule an issue broke: a field's, one of ocpikit's logic (LOGIC), or one a
- * server's validators add. The names of the first two are listed for an
- * editor to suggest; any other name is a string.
+ * The rule an issue broke: a field's, one of ocpikit's logic (LOGIC), one of a
+ * partner's response (RESPONSE_RULES), or one a server's validators add. The
+ * names of the first three are listed for an editor to suggest; any other name
+ * is a string.
  */
-export type Rule = (typeof FIELD_RULES)[number] | LogicRule | (string & Record<never, never>);
+export type Rule = (typeof FIELD_RULES)[number] | LogicRule | ResponseRule | (string & Record<never, never>);
+
+/**
+ * The rules of a partner's response that a call cannot use, its outcome
+ * unreadable, and owner: an object of a company the partner does not represent.
+ * They are not checks of an object, so a server's validators cannot turn them off.
+ */
+export const RESPONSE_RULES = ["too_large", "not_json", "no_envelope", "no_data", "not_a_list", "bad_link", "link_loop", "empty_pages", "owner"] as const;
+
+/** A rule of a partner's response. */
+export type ResponseRule = (typeof RESPONSE_RULES)[number];
+
+/** The most characters of text an issue's value shows. */
+const VALUE_CUT = 100;
+
+/**
+ * The fields whose value an issue never shows, by object: a token, and what
+ * identifies a driver's token. A value of the wrong type in place of one of
+ * these objects is not shown either: no value is shown where an object was due.
+ */
+const UNSHOWN: Readonly<Record<string, readonly string[]>> = {
+  Credentials: ["token"],
+  Token: ["uid", "contract_id", "visual_number"],
+  TokenPatch: ["uid", "contract_id", "visual_number"],
+  CdrToken: ["uid", "contract_id"],
+  PublishTokenType: ["uid", "visual_number"],
+  BookingToken: ["uid", "contract_id"],
+  EnergyContract: ["contract_id"],
+};
 
 /** The specification's character sets, as patterns: CiString's printable ASCII, and a plain string's printable text. */
 const PRINTABLE_ASCII = "^[\\x20-\\x7E]*$";
@@ -227,6 +263,31 @@ function issueOf(e: ErrorObject, path: string): Issue | undefined {
     default:
       return issue("type", `must be ${TYPES[String(params.type)] ?? "of its OCPI type"}`);
   }
+}
+
+/**
+ * An issue of a field with what the field holds, where it may be shown: text,
+ * a number, or true or false, not in place of an object or a list, and not in
+ * a field UNSHOWN names. inside is the object the field is in.
+ */
+function withValue(issue: Issue, e: ErrorObject, inside: Located | undefined): Issue {
+  const value: unknown = e.data;
+  if (issue.rule === "required" || (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")) return issue;
+  // Text where an object was due may be one of its fields, such as a token's uid.
+  const due = [(e.parentSchema as Schema | undefined)?.type].flat();
+  if (due.includes("object") || due.includes("array")) return issue;
+  const bare = issue.path.replace(/(\[[0-9]+\])+$/, "");
+  const field = bare.slice(bare.lastIndexOf(".") + 1);
+  if (inside && UNSHOWN[inside.object]?.includes(field)) return issue;
+  return { ...issue, value: typeof value === "string" ? cut(value) : value };
+}
+
+/** Text cut to VALUE_CUT characters, the last of them "…", without splitting a character in two. */
+function cut(text: string): string {
+  if (text.length <= VALUE_CUT) return text;
+  // A character past U+FFFF is two code units: the first of them alone is no character.
+  const end = /[\uD800-\uDBFF]/.test(text[VALUE_CUT - 2] ?? "") ? VALUE_CUT - 2 : VALUE_CUT - 1;
+  return `${text.slice(0, end)}…`;
 }
 
 /** The code lists OCPI takes its codes from (x-ocpi-codes), by name. */
@@ -546,7 +607,7 @@ export class Validator {
           const issues = new Map<string, Issue>();
           for (const e of validate.errors ?? []) {
             const issue = issueOf(e, e.instancePath === pointer ? path : pathOf(e.instancePath));
-            if (issue) issues.set(`${issue.path}\u0000${issue.rule}`, issue);
+            if (issue) issues.set(`${issue.path}\u0000${issue.rule}`, withValue(issue, e, inside));
           }
           for (const issue of issues.values()) {
             if (!wanted(issue, inside)) continue;

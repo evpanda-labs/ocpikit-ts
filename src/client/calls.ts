@@ -5,7 +5,7 @@
 // requests (a hub's list of parties) throw as the PlatformError it holds.
 import { randomUUID } from "node:crypto";
 import { isRecord, plain } from "../core/types.ts";
-import type { Issue } from "../core/validator.ts";
+import type { Issue, ResponseRule } from "../core/validator.ts";
 import type { Decoded, Method, OperationRule, Side } from "../core/versions.ts";
 import { TABLES } from "../core/versions.ts";
 import { emit } from "../shared/events.ts";
@@ -23,6 +23,7 @@ import {
   endpointOf,
   errorText,
   fillPath,
+  HIDDEN,
   hideIn,
   hideTokens,
   hosts,
@@ -456,12 +457,12 @@ type Unusable =
 
 const isUnusable = (got: object): got is Unusable => "outcome" in got;
 
-/** The issue of an answer that cannot be used, for what is wrong with it as a whole: it has the path of the answer itself, and the rule answer. */
-const answerIssue = (message: string): Issue => ({ path: "", rule: "answer", message });
+/** The issue of an answer that cannot be used, for what is wrong with it as a whole: it has the path of the answer itself, and the rule that says what. */
+const answerIssue = (rule: ResponseRule, message: string): Issue => ({ path: "", rule, message });
 
-/** An answer that succeeded but cannot be used, for the reason given. */
-function wrongIn(answer: Answer, why: string): Unusable {
-  return { outcome: "unreadable", error: wrongAnswer(answer.from, why), issues: [answerIssue(why)], reply: answer.reply };
+/** An answer that succeeded but cannot be used, for the rule it breaks and the reason given. */
+function wrongIn(answer: Answer, rule: ResponseRule, why: string): Unusable {
+  return { outcome: "unreadable", error: wrongAnswer(answer.from, why), issues: [answerIssue(rule, why)], reply: answer.reply };
 }
 
 /** What a call returns for an answer that cannot be used, or none. */
@@ -532,6 +533,8 @@ async function exchange(
   // What your middleware is thrown when no answer can be read, as it always has been: none came, or one too large.
   let unanswered: PlatformError | undefined;
   let tooLarge: { error: PlatformError; why: string; reply: Reply } | undefined;
+  // The answer last gave for a body that is not JSON at all, unless a middleware put another in its place.
+  let notJson: OcpiResponse | undefined;
   const last = async (): Promise<OcpiResponse> => {
     // The two ids are ours, as the log line has them, whatever a middleware set.
     headers.set("X-Request-ID", requestId);
@@ -545,7 +548,7 @@ async function exchange(
       throw err;
     });
     if (answer.over !== undefined) {
-      const why = `the answer ${answer.over}`;
+      const why = `the response ${answer.over}`;
       const error = new PlatformError({ platformId: platform.id, url }, answer.status, undefined, why);
       const reply = {
         httpStatus: answer.status,
@@ -557,7 +560,7 @@ async function exchange(
       tooLarge = { error, why, reply };
       throw error;
     }
-    const { code, message, data, timestamp: at } = readEnvelope(answer.body);
+    const { code, message, data, timestamp: at, json } = readEnvelope(answer.body);
     timestamp = at === undefined ? undefined : hide(at);
     const read = (value: unknown): Carried => (succeeded(answer.status, code) ? carriedBy(ctx, target, value) : { data: plain(value), objects: [] });
     const hidden = hideIn(data, hide);
@@ -566,13 +569,15 @@ async function exchange(
       carried: hidden === data ? answered.carried : read(hidden),
       headers: hiddenHeaders(answer.headers, hide),
     };
-    return {
+    const response: OcpiResponse = {
       httpStatus: answer.status,
       ocpiStatus: code,
       ...(message === undefined ? {} : { message: hide(message) }),
       headers: new Headers(shown.headers),
       data: shown.carried.data,
     };
+    if (json === false) notJson = response;
+    return response;
   };
   const line: OpenLine = {
     direction: "outgoing",
@@ -598,7 +603,9 @@ async function exchange(
     }
     if (tooLarge !== undefined && err === tooLarge.error) {
       const { error, why, reply } = tooLarge;
-      return httpOk(reply.httpStatus) ? { outcome: "unreadable", error, issues: [answerIssue(why)], reply } : { outcome: "refused", error, issues: [], reply };
+      return httpOk(reply.httpStatus)
+        ? { outcome: "unreadable", error, issues: [answerIssue("too_large", why)], reply }
+        : { outcome: "refused", error, issues: [], reply };
     }
     throw err;
   }
@@ -608,7 +615,8 @@ async function exchange(
   if (!succeeded(res.httpStatus, res.ocpiStatus)) {
     const error = refusedBy(answeredBy, res.message);
     if (httpOk(res.httpStatus) && res.ocpiStatus === undefined) {
-      return { outcome: "unreadable", error, issues: [answerIssue("the answer is not an OCPI envelope")], reply };
+      const issue = res === notJson ? answerIssue("not_json", "the response is not JSON") : answerIssue("no_envelope", "the response is not an OCPI envelope");
+      return { outcome: "unreadable", error, issues: [issue], reply };
     }
     return { outcome: "refused", error, issues: [], reply };
   }
@@ -619,7 +627,30 @@ async function exchange(
   const own = new Headers(res.headers);
   for (const [name, value] of shown?.headers ?? []) if (own.get(name) === value) own.set(name, answered?.headers.get(name) ?? value);
   const about = { platformId: platform.id, party, module, side, operation: op.name };
-  return { ...carried, from: answeredBy, headers: own, about, seen: { call, response: res, objects: seen.objects }, reply };
+  // What validation found in the platform's data is the platform's text: it may repeat our token.
+  const objects = carried.objects.map((o) => ({ ...o, issues: o.issues.map((issue) => valueHidden(issue, hide, [token, platform.incomingToken])) }));
+  return { ...carried, objects, from: answeredBy, headers: own, about, seen: { call, response: res, objects: seen.objects }, reply };
+}
+
+/**
+ * An issue with the tokens hidden in its value. A value that was cut can end
+ * in the start of a token, which hide cannot see: that start is hidden too.
+ */
+function valueHidden(issue: Issue, hide: (text: string) => string, tokens: (string | undefined)[]): Issue {
+  if (typeof issue.value !== "string") return issue;
+  let value = hide(issue.value);
+  if (value.endsWith("…")) {
+    const kept = value.slice(0, -1);
+    for (const token of tokens) {
+      for (let n = Math.min((token ?? "").length - 1, kept.length); n >= 4; n--) {
+        if (kept.endsWith((token ?? "").slice(0, n))) {
+          value = `${kept.slice(0, -n)}${HIDDEN}…`;
+          break;
+        }
+      }
+    }
+  }
+  return value === issue.value ? issue : { ...issue, value };
 }
 
 /** Headers with the platform's tokens hidden in their values, as your code sees them. */
@@ -694,7 +725,7 @@ async function judged(ctx: Context, { platform, identity }: Peer, { module, side
  */
 function objectIn(ctx: Context, { op }: Target, answer: Answer, [object]: Judged[]): Decoded<unknown> | Unusable {
   if (!op.response) return { value: undefined, issues: [] };
-  if (!object) return wrongIn(answer, `the answer to ${op.name} carries no data`);
+  if (!object) return wrongIn(answer, "no_data", `the response to ${op.name} carries no data`);
   if (object.issues.length > 0) {
     const name = op.response.object ?? op.name;
     emit(ctx, { type: "object.flagged", ...answer.about, version: ctx.config.ocpiVersion, direction: "incoming", object: name, issues: object.issues });
@@ -717,7 +748,7 @@ interface Outgoing {
 /** Sends one call, with the timeout, trying a GET again as configured until the signal is aborted. An answer larger than maxBodyBytes is a PlatformError. */
 export async function send(ctx: Context, platformId: string, outgoing: Outgoing): Promise<HttpAnswer> {
   const answer = await deliver(ctx, platformId, outgoing);
-  if (answer.over !== undefined) throw new PlatformError({ platformId, url: outgoing.url }, answer.status, undefined, `the answer ${answer.over}`);
+  if (answer.over !== undefined) throw new PlatformError({ platformId, url: outgoing.url }, answer.status, undefined, `the response ${answer.over}`);
   return answer;
 }
 
@@ -881,19 +912,20 @@ async function pageOf(ctx: Context, peer: Peer, target: Target, { next, ...filte
     if (isUnusable(answer)) return answer;
     total = numberIn(answer.headers, "X-Total-Count");
   }
-  if (answer.data !== undefined && !Array.isArray(answer.data)) return wrongIn(answer, `a list answer must carry a list, not ${typeof answer.data}`);
+  if (answer.data !== undefined && !Array.isArray(answer.data))
+    return wrongIn(answer, "not_a_list", `a list response must carry a list, not ${typeof answer.data}`);
   // Asked for again, and the total is back where it was: this platform counts something else, such as the page, so its total is not looked at again.
   const counts = page === 1 || (asked.total !== undefined && (before === asked.total || total === undefined || total < asked.total));
   const empty = answer.data === undefined || answer.data.length === 0 ? asked.empty + 1 : 0;
   // An empty page past the end is the last, also when the platform links one more.
   const over = empty > 0 && total !== undefined && Number(url.searchParams.get("offset") ?? "0") >= total;
   const reference = over ? undefined : nextReference(answer.headers);
-  if (reference !== undefined && !URL.canParse(reference, answer.from.url)) return wrongIn(answer, "the Link header's next page is not a URL");
+  if (reference !== undefined && !URL.canParse(reference, answer.from.url)) return wrongIn(answer, "bad_link", "the next page in the Link header is not a URL");
   const link = reference === undefined ? undefined : onPlatformHost(platform, new URL(reference, answer.from.url), first.origin, "a platform's Link");
-  if (link && empty >= EMPTY_PAGES) return wrongIn(answer, `${empty} pages in a row are empty and link one more`);
+  if (link && empty >= EMPTY_PAGES) return wrongIn(answer, "empty_pages", `${empty} pages in a row are empty and link one more`);
   // Pages that go round come back to one of them, however long the round is, when the one to look for moves on at pages 1, 2, 4, 8 and so on.
   if (mark === undefined || Number.isInteger(Math.log2(page))) mark = url.href;
-  if (link === url.href || link === mark) return wrongIn(answer, "the Link header's next page is one already read");
+  if (link === url.href || link === mark) return wrongIn(answer, "link_loop", "the next page in the Link header was already read");
   const read = readPage(ctx, target, answer, await judged(ctx, peer, target, answer));
   await afterCall(ctx, answer, read.seen);
   return {

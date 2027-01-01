@@ -788,7 +788,7 @@ describe("size limits", () => {
         .locations.getLocation({ location_id: "LOC1" }),
       "unreadable",
     );
-    assert.deepEqual(many.issues, [{ path: "", rule: "answer", message: "the answer holds more than 1000000 values" }]);
+    assert.deepEqual(many.issues, [{ path: "", rule: "too_large", message: "the response holds more than 1000000 values" }]);
   });
 
   test("a body that nests deeper than the call stack holds is refused before it is parsed, and what a text holds in quotes does not count", async () => {
@@ -806,7 +806,7 @@ describe("size limits", () => {
     network(() => new Response(`{"status_code":1000,"data":${nested(2000)}}`));
     const registry = registered([cpo], { endpoints: [{ identifier: "locations", role: "SENDER", url: "https://cpo.test/ocpi/locations" }] });
     const deep = await outcomeOf(emspServer(registry).party(cpo).locations.getLocation({ location_id: "LOC1" }), "unreadable");
-    assert.deepEqual(deep.issues, [{ path: "", rule: "answer", message: "the answer nests more than 100 levels deep" }]);
+    assert.deepEqual(deep.issues, [{ path: "", rule: "too_large", message: "the response nests more than 100 levels deep" }]);
   });
 
   test("a platform that never answers is given up after timeoutMs, also when memory was collected meanwhile", async () => {
@@ -843,7 +843,7 @@ describe("size limits", () => {
     });
     const large = await outcomeOf(server.party(cpo).locations.getLocation({ location_id: "LOC1" }), "unreadable");
     assert.deepEqual([large.httpStatus, large.ocpiStatus, large.headers.get("Content-Type")], [200, undefined, "application/json"]);
-    assert.deepEqual(large.issues, [{ path: "", rule: "answer", message: "the answer is larger than 100 bytes" }]);
+    assert.deepEqual(large.issues, [{ path: "", rule: "too_large", message: "the response is larger than 100 bytes" }]);
     assert.equal(calls, 1);
   });
 });
@@ -1086,6 +1086,29 @@ describe("tokens stay between ocpikit, the platform and the registry", () => {
         [...seenByMiddleware, ...seenByHooks].join("\n"),
       );
     }
+  });
+
+  test("a platform that repeats our token in a field with an issue: the issue's value hides it, also where the value is cut", async () => {
+    const secret = "SECRET-OUT-TOKEN";
+    const flagged: unknown[] = [];
+    const registry = registered([cpo], {
+      outgoingToken: secret,
+      endpoints: [{ identifier: "locations", role: "SENDER", url: "https://cpo.test/ocpi/locations" }],
+    });
+    const server = emspServer(registry);
+    server.on("object.flagged", (e) => {
+      flagged.push(e.issues);
+    });
+    // The id's value is cut at 100 characters, in the middle of the token.
+    const location = { id: `${"x".repeat(90)}${secret}`, evses: [{ uid: "E1", status: secret }] };
+    network(() => envelope(location));
+    const got = await outcomeOf(server.party(cpo).locations.getLocation({ location_id: "LOC1" }), "invalid");
+    const values = Object.fromEntries(got.issues.map((i) => [`${i.path} ${i.rule}`, i.value]));
+    assert.equal(values["id max_length"], `${"x".repeat(90)}[token]\u2026`);
+    assert.equal(values["evses[0].status enum"], "[token]");
+    assert.ok(!JSON.stringify([got.issues, flagged]).includes("SECRET"), JSON.stringify([got.issues, flagged]));
+    // The data is as it came.
+    assert.equal(got.data.id, location.id);
   });
 
   test("a token whose characters the platform writes as JSON escapes is hidden as well", async () => {

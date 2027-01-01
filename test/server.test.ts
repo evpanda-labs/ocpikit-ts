@@ -738,7 +738,7 @@ describe("events", () => {
       reason,
       message,
     });
-    const issues = [{ path: "[0].publish", rule: "type", message: "must be true or false" }];
+    const issues = [{ path: "[0].publish", rule: "type", message: "must be true or false", value: "yes" }];
     assert.deepEqual(events, [
       { type: "platform.invited", platformId: invite.platformId },
       refused("/ocpi/nothing-here", 404, "unknown_endpoint", "No OCPI endpoint for GET /ocpi/nothing-here"),
@@ -783,7 +783,7 @@ describe("events", () => {
     const path = "/ocpi/2.2.1/locations/IN/CPO/LOC1";
     await emsp.fetch(new Request(`https://emsp.test${path}`, { method: "PUT", headers, body: JSON.stringify({ ...location("LOC1"), publish: "yes" }) }));
     const about = { version: "2.2.1", module: "locations", side: "receiver", operation: "putLocation", platformId: cpoId };
-    const issues = [{ path: "publish", rule: "type", message: "must be true or false" }];
+    const issues = [{ path: "publish", rule: "type", message: "must be true or false", value: "yes" }];
     assert.deepEqual(events, [
       { type: "object.flagged", ...about, direction: "incoming", object: "Location", issues },
       {
@@ -1424,16 +1424,29 @@ describe("edges", () => {
     assert.deepEqual(await answered(false), [200, 1000]);
   });
 
-  test("a 200 answer that is not an OCPI envelope, or a list that is not a list, is unreadable", async () => {
+  test("a 200 answer that is not JSON, not an OCPI envelope, or a list that is not a list, is unreadable, by its own rule", async () => {
     let answer = "";
     const url = "https://platform.test/ocpi/2.2.1/locations";
     const registry = connected("platform", emspUs, [cpoThem], { endpoints: [{ identifier: "locations", role: "SENDER", url }] });
     const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emspUs], registry });
     network(() => new Response(answer));
-    for (answer of ["<html>maintenance</html>", "", "null", "[]", "1000", '{"data":{}}', '{"status_code":"1000","data":{}}']) {
+    const notJson = { path: "", rule: "not_json", message: "the response is not JSON" };
+    const noEnvelope = { path: "", rule: "no_envelope", message: "the response is not an OCPI envelope" };
+    const bodies: [string, typeof notJson][] = [
+      ["<html>maintenance</html>", notJson],
+      ["", notJson],
+      ['{"status_code":1000', notJson],
+      ["null", noEnvelope],
+      ["[]", noEnvelope],
+      ["1000", noEnvelope],
+      ['{"data":{}}', noEnvelope],
+      ['{"status_code":"1000","data":{}}', noEnvelope],
+    ];
+    for (const [body, issue] of bodies) {
+      answer = body;
       const unreadable = await outcomeOf(server.party(cpoThem).locations.getLocation({ location_id: "L1" }), "unreadable");
       assert.deepEqual([unreadable.httpStatus, unreadable.ocpiStatus, unreadable.data], [200, undefined, undefined], answer);
-      assert.deepEqual(unreadable.issues, [{ path: "", rule: "answer", message: "the answer is not an OCPI envelope" }], answer);
+      assert.deepEqual(unreadable.issues, [issue], answer);
     }
     // An HTTP error is a refusal, whatever its body.
     network(() => new Response("<html>not here</html>", { status: 404 }));
@@ -1442,7 +1455,10 @@ describe("edges", () => {
     network(() => new Response(answer));
     answer = JSON.stringify({ status_code: 1000, timestamp: "2026-10-26T10:00:00Z", data: { not: "a list" } });
     const list = await outcomeOf(server.party(cpoThem).locations.listLocations(), "unreadable");
-    assert.deepEqual([list.issues[0]?.message, list.page, list.timestamp], ["a list answer must carry a list, not object", undefined, "2026-10-26T10:00:00Z"]);
+    assert.deepEqual(
+      [list.issues, list.page, list.timestamp],
+      [[{ path: "", rule: "not_a_list", message: "a list response must carry a list, not object" }], undefined, "2026-10-26T10:00:00Z"],
+    );
   });
 
   // A platform's Locations list, two objects a page, as what answers the calls to it.
@@ -1663,7 +1679,7 @@ describe("edges", () => {
     const { data } = await outcomeOf(server.party(cpoThem).locations.listLocations({ date_from: null, limit: 5 } as never), "valid");
     assert.deepEqual([data, asked], [[], ["?limit=5"]]);
     const none = await outcomeOf(server.party(cpoThem).locations.getLocation({ location_id: "L1" }), "unreadable");
-    assert.deepEqual(none.issues, [{ path: "", rule: "answer", message: "the answer to getLocation carries no data" }]);
+    assert.deepEqual(none.issues, [{ path: "", rule: "no_data", message: "the response to getLocation carries no data" }]);
   });
 
   test("an object of another company makes the answer unreadable, and is no error of yours: what you sent was taken", async () => {
@@ -1718,6 +1734,20 @@ describe("edges", () => {
     assert.deepEqual(seen, ["PUT manual", "GET follow"]);
   });
 
+  test("a list whose Link header's next page is not a URL is unreadable, by its own rule", async () => {
+    const server = ocpi({
+      baseUrl: "https://emsp.test/ocpi",
+      ocpiVersion: "2.2.1",
+      identities: [emspUs],
+      registry: connected("platform", emspUs, [cpoThem], {
+        endpoints: [{ identifier: "locations", role: "SENDER", url: "https://platform.test/ocpi/locations" }],
+      }),
+    });
+    network(() => ok([location("LOC1")], { Link: '<http://[/x>; rel="next"' }));
+    const { issues } = await outcomeOf(server.party(cpoThem).locations.listLocations(), "unreadable");
+    assert.deepEqual(issues, [{ path: "", rule: "bad_link", message: "the next page in the Link header is not a URL" }]);
+  });
+
   test("a list whose next page is the same page, or whose pages go round, is the platform's error, so that no loop is endless", async () => {
     let calls = 0;
     const server = ocpi({
@@ -1734,7 +1764,7 @@ describe("edges", () => {
     });
     const again = async (result: Promise<ClientResult<unknown, unknown>>, message?: string) => {
       const { issues } = await outcomeOf(result, "unreadable");
-      assert.deepEqual(issues, [{ path: "", rule: "answer", message: "the Link header's next page is one already read" }], message);
+      assert.deepEqual(issues, [{ path: "", rule: "link_loop", message: "the next page in the Link header was already read" }], message);
     };
     const { listLocations } = server.party(cpoThem).locations;
     await again(listLocations());
@@ -2270,7 +2300,7 @@ describe("edges", () => {
     const server = calling([{ identifier: "cdrs", role: "RECEIVER", url: "https://platform.test/ocpi/cdrs" }], () => ok());
     const unreadable = await outcomeOf(server.party(emspThem).cdrs.getCdr("https://platform.test/ocpi/cdrs/CDR1"), "unreadable");
     assert.deepEqual([unreadable.httpStatus, unreadable.ocpiStatus, unreadable.data], [200, 1000, undefined]);
-    assert.deepEqual(unreadable.issues, [{ path: "", rule: "answer", message: "the answer to getCdr carries no data" }]);
+    assert.deepEqual(unreadable.issues, [{ path: "", rule: "no_data", message: "the response to getCdr carries no data" }]);
   });
 
   test("a call and a list each come back as one of five outcomes, and only an answer that was read carries data", async () => {
@@ -2337,7 +2367,7 @@ describe("edges", () => {
     };
     assert.deepEqual(await said(), ["refused", 500, undefined, undefined, []]);
     answer = () => new Response('{"token":"hunter2","url":"https://platform.test/versions"}');
-    assert.deepEqual(await said(), ["unreadable", 200, undefined, undefined, ["the answer is not an OCPI envelope"]]);
+    assert.deepEqual(await said(), ["unreadable", 200, undefined, undefined, ["the response is not an OCPI envelope"]]);
     answer = () => new Response('{"status_code":2001,"status_message":"Unknown CDR","hint":"hunter2"}', { status: 400 });
     assert.deepEqual(await said(), ["refused", 400, 2001, "Unknown CDR", []]);
   });
@@ -2579,7 +2609,7 @@ describe("edges", () => {
     const listed = await outcomeOf(list.party(emspThem).tokens.listTokens(), "invalid");
     assert.deepEqual([listed.data.map((t) => `${t.uid} ${t.whitelist}`), listed.page.rejected], [["A ALLOWED", "B SOMETIMES", "C ALLOWED"], []]);
     // In the result each issue names the index of its object, and its path is the object's; the event has the page's path.
-    assert.deepEqual(listed.issues, [{ path: "whitelist", rule: "enum", message: "is not one of the values OCPI lists", item: 1 }]);
+    assert.deepEqual(listed.issues, [{ path: "whitelist", rule: "enum", message: "is not one of the values OCPI lists", value: "SOMETIMES", item: 1 }]);
     assert.deepEqual(flagged, ["[1].whitelist enum"]);
     // So does one object asked for by itself.
     const one = calling([{ identifier: "cdrs", role: "RECEIVER", url: "https://platform.test/ocpi/cdrs" }], () => ok(cdr("IN", "CPO")));

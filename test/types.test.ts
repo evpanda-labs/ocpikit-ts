@@ -72,7 +72,7 @@ describe("decode", () => {
   test("returns the value even when issues are found", () => {
     const { value, issues } = v221.decode("GeoLocation", '{"latitude":"51.04","longitude":"3.729944"}');
     assert.equal(value.latitude, "51.04");
-    assert.deepEqual(issues, [{ path: "latitude", rule: "pattern", message: "must match ^-?[0-9]{1,2}\\.[0-9]{5,7}$" }]);
+    assert.deepEqual(issues, [{ path: "latitude", rule: "pattern", message: "must match ^-?[0-9]{1,2}\\.[0-9]{5,7}$", value: "51.04" }]);
   });
 
   test("checks values built in code", () => {

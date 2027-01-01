@@ -147,14 +147,15 @@ describe("URLs and answers", () => {
     );
   });
 
-  test("an envelope is read as far as it goes: what is of the wrong type is left out, and null is no data", () => {
+  test("an envelope is read as far as it goes: what is of the wrong type is left out, null is no data, and a body that is not JSON says so", () => {
     assert.deepEqual(readEnvelope('{"status_code":1000,"status_message":"ok","data":{"a":1}}').code, 1000);
     assert.equal(readEnvelope('{"status_code":1000,"timestamp":"2026-10-26T10:00:00Z"}').timestamp, "2026-10-26T10:00:00Z");
     const nothing = { code: undefined, message: undefined, data: undefined, timestamp: undefined };
     assert.deepEqual(readEnvelope('{"status_code":"1000","status_message":5,"data":null,"timestamp":7}'), nothing);
-    for (const text of ["", "null", "[]", "1000", "<html>", '"text"']) {
+    for (const text of ["null", "[]", "1000", '"text"']) {
       assert.deepEqual({ ...nothing, ...readEnvelope(text) }, nothing, text);
     }
+    for (const text of ["", "<html>", '{"status_code":']) assert.deepEqual({ ...nothing, ...readEnvelope(text) }, { ...nothing, json: false }, text);
   });
 
   test("an answer succeeded with a 2xx and a code of the thousands", () => {
