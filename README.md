@@ -134,9 +134,9 @@ See [`logging`](docs/reference/configuration.md#logging) and [Events](docs/refer
 </details>
 
 <details>
-<summary><b>Secure defaults</b>: requests go only to HTTPS URLs on public addresses.</summary>
+<summary><b>Safe in production</b>: with <code>httpsOnly</code>, requests go only to HTTPS URLs on public addresses.</summary>
 
-Bodies have limits on size and depth, every wait has a timeout, and every loop has an end.
+Bodies have limits on size and depth, every wait has a timeout, and every loop has an end. `httpsOnly` is off by default, for local development.
 
 See the [Production checklist](docs/guides/production.md).
 

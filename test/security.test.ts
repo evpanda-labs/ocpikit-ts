@@ -622,12 +622,15 @@ describe("what a platform can make this server fetch", () => {
     return { statuses: await statusesOf(res), message: ((await res.json()) as { status_message: string }).status_message };
   };
 
-  test("an internal address is not called while httpsOnly is on, the default", async () => {
+  test("an internal address is not called while httpsOnly is on", async () => {
     let called = false;
-    const answer = await credentialsFrom(() => {
-      called = true;
-      return new Response("secret");
-    });
+    const answer = await credentialsFrom(
+      () => {
+        called = true;
+        return new Response("secret");
+      },
+      { httpsOnly: true },
+    );
     assert.equal(called, false);
     assert.deepEqual(answer.statuses, [200, 3001]);
   });
@@ -689,7 +692,7 @@ describe("what a platform can make this server fetch", () => {
     }
   });
 
-  test("redirects are not followed while httpsOnly is on, and are when it is off", async () => {
+  test("redirects are not followed while httpsOnly is on, and are when it is off, the default", async () => {
     let redirect = "";
     network((req) => {
       redirect = req.redirect;
@@ -706,7 +709,7 @@ describe("what a platform can make this server fetch", () => {
       await assert.rejects(server.acceptInvite({ versionsUrl: "https://cpo.test/versions", token: "x" }), PlatformError);
       return redirect;
     };
-    assert.deepEqual([await redirectWith(undefined), await redirectWith(false)], ["manual", "follow"]);
+    assert.deepEqual([await redirectWith(true), await redirectWith(false), await redirectWith(undefined)], ["manual", "follow", "follow"]);
   });
 
   test("unsafeUrl refuses http, localhost and private, loopback, link-local and reserved addresses", () => {
@@ -767,7 +770,7 @@ describe("what a platform can make this server fetch", () => {
   });
 
   test("calling a platform at an unsafe URL fails with unsafe_url", async () => {
-    const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emsp], registry: memoryPlatformRegistry() });
+    const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emsp], registry: memoryPlatformRegistry(), httpsOnly: true });
     await assert.rejects(
       server.acceptInvite({ versionsUrl: "https://10.0.0.5/versions", token: "x" }),
       (err: unknown) => err instanceof OcpikitError && err.code === "unsafe_url",
@@ -790,7 +793,11 @@ describe("what a platform can make this server fetch", () => {
         return envelope({ id: "LOC1" });
       });
       const at = (url: string, config: Partial<Setup<"2.2.1">> = {}) =>
-        emspServer(registered([cpo], { endpoints: [{ identifier: "locations", role: "SENDER", url }] }), { blockInvalidResponses: false, ...config });
+        emspServer(registered([cpo], { endpoints: [{ identifier: "locations", role: "SENDER", url }] }), {
+          blockInvalidResponses: false,
+          httpsOnly: true,
+          ...config,
+        });
       const refusedFor = (address: string) => (err: unknown) =>
         err instanceof OcpikitError && err.code === "unsafe_url" && err.message.includes(`its host name resolves to ${address}, a private or reserved address`);
       // A name of its own in each case: what a name resolves to is kept for a minute.
@@ -803,7 +810,7 @@ describe("what a platform can make this server fetch", () => {
         await assert.rejects(at(`https://${host}/ocpi/locations`).party(cpo).locations.getLocation({ location_id: "LOC1" }), refusedFor(address));
       }
       resolving("invite.resolving.test", "192.168.1.20");
-      const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emsp], registry: memoryPlatformRegistry() });
+      const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emsp], registry: memoryPlatformRegistry(), httpsOnly: true });
       await assert.rejects(server.acceptInvite({ versionsUrl: "https://invite.resolving.test/ocpi/versions", token: "x" }), refusedFor("192.168.1.20"));
       assert.equal(fetched, 0);
       assert.deepEqual(looked, ["ten.resolving.test", "unique-local.resolving.test", "mapped.resolving.test", "invite.resolving.test"]);
@@ -912,60 +919,44 @@ describe("size limits", () => {
     assert.match(((await res.json()) as { status_message: string }).status_message, /did not arrive within 50 ms/);
   });
 
-  test("a request body of empty chunks without end is not read: a stream made in code can hand them over forever", async () => {
-    const endless = new ReadableStream<Uint8Array>({
-      pull(c) {
-        c.enqueue(new Uint8Array(0));
-      },
-    });
-    const res = await emspServer(registered([cpo])).fetch(
-      new Request("https://emsp.test/ocpi/2.2.1/locations/IN/ACM/LOC1", {
-        method: "PUT",
-        headers: { Authorization: auth("in") },
-        body: endless,
-        duplex: "half",
-      }),
-    );
-    assert.deepEqual(await statusesOf(res), [413, 2001]);
-  });
-
-  test("a body of more than a million values is not read: they take far more time and memory than their bytes", async () => {
-    const values = (count: number) => `{"id":"LOC1","x":[${"0,".repeat(count)}0]}`;
-    const put = (body: string) =>
-      emspServer(registered([cpo])).fetch(
-        new Request("https://emsp.test/ocpi/2.2.1/locations/IN/ACM/LOC1", { method: "PUT", headers: { Authorization: auth("in") }, body }),
+  test("a request body ends at its first empty chunk: a stream made in code can hand them over forever", async () => {
+    const patch = (body: string) => {
+      let sent = false;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(c) {
+          c.enqueue(sent ? new Uint8Array(0) : new TextEncoder().encode(body));
+          sent = true;
+        },
+      });
+      return emspServer(registered([cpo]), { blockInvalidRequests: false }).fetch(
+        new Request("https://emsp.test/ocpi/2.2.1/locations/IN/ACM/LOC1", {
+          method: "PATCH",
+          headers: { Authorization: auth("in") },
+          body: stream,
+          duplex: "half",
+        }),
       );
-    const refused = await put(values(1_000_001));
-    assert.deepEqual(await statusesOf(refused), [413, 2001]);
-    assert.match(await refused.text(), /holds more than 1000000 values/);
-    assert.deepEqual(await statusesOf(put(values(10_000))), [200, 1000]);
-    network(() => new Response(`{"status_code":1000,"data":${values(1_000_001)}}`));
-    const endpoints = [{ identifier: "locations", role: "SENDER", url: "https://cpo.test/ocpi/locations" }] as const;
-    const many = await outcomeOf(
-      emspServer(registered([cpo], { endpoints: [...endpoints] }))
-        .party(cpo)
-        .locations.getLocation({ location_id: "LOC1" }),
-      "unreadable",
-    );
-    assert.deepEqual(many.issues, [{ path: "", rule: "too_large", message: "the response holds more than 1000000 values" }]);
+    };
+    assert.deepEqual(await statusesOf(patch('{"name":"Acme"}')), [200, 1000]);
+    assert.deepEqual(await statusesOf(patch('{"name":')), [400, 2001]);
   });
 
-  test("a body that nests deeper than the call stack holds is refused before it is parsed, and what a text holds in quotes does not count", async () => {
+  test("a body that nests deeper than 20 levels is refused before it is parsed, and what a text holds in quotes does not count", async () => {
     const nested = (levels: number) => `{"name":"${"[".repeat(500)}\\"${"{".repeat(500)}","x":${"[".repeat(levels)}${"]".repeat(levels)}}`;
     const patch = (body: string) => {
       const server = emspServer(registered([cpo]), { blockInvalidRequests: false });
       return server.fetch(new Request("https://emsp.test/ocpi/2.2.1/locations/IN/ACM/LOC1", { method: "PATCH", headers: { Authorization: auth("in") }, body }));
     };
-    assert.deepEqual(await statusesOf(patch(nested(99))), [200, 1000]);
-    for (const levels of [100, 2000, 100_000]) {
+    assert.deepEqual(await statusesOf(patch(nested(19))), [200, 1000]);
+    for (const levels of [20, 2000, 100_000]) {
       const refused = await patch(nested(levels));
       assert.deepEqual(await statusesOf(refused), [413, 2001]);
-      assert.match(await refused.text(), /nests more than 100 levels deep/);
+      assert.match(await refused.text(), /nests more than 20 levels deep/);
     }
     network(() => new Response(`{"status_code":1000,"data":${nested(2000)}}`));
     const registry = registered([cpo], { endpoints: [{ identifier: "locations", role: "SENDER", url: "https://cpo.test/ocpi/locations" }] });
     const deep = await outcomeOf(emspServer(registry).party(cpo).locations.getLocation({ location_id: "LOC1" }), "unreadable");
-    assert.deepEqual(deep.issues, [{ path: "", rule: "too_large", message: "the response nests more than 100 levels deep" }]);
+    assert.deepEqual(deep.issues, [{ path: "", rule: "too_large", message: "the response nests more than 20 levels deep" }]);
   });
 
   test("a platform that never answers is given up after timeoutMs, also when memory was collected meanwhile", async () => {

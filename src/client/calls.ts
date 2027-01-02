@@ -691,7 +691,7 @@ function pickReply({ httpStatus, ocpiStatus, message, headers }: OcpiResponse): 
 /** Refuses to call a URL that is not safe, unless httpsOnly is false. The tokens are the platform's, the one the call would carry first: the error repeats neither. */
 export async function checkUrl(ctx: Context, url: string, ...tokens: (string | undefined)[]): Promise<void> {
   const unsafe = ctx.config.httpsOnly ? await unsafeHost(url) : undefined;
-  if (unsafe) throw new OcpikitError("unsafe_url", `not calling ${hideTokens(url, ...tokens)}: ${unsafe} (set httpsOnly: false for local development)`);
+  if (unsafe) throw new OcpikitError("unsafe_url", `not calling ${hideTokens(url, ...tokens)}: ${unsafe} (httpsOnly is true)`);
 }
 
 /** A URL without its query, as it is logged. */

@@ -52,7 +52,7 @@ A call's result has these rules for a response that cannot be used. The outcome 
 
 | Rule | When |
 |---|---|
-| `too_large` | The response is larger than [`maxBodyBytes`](configuration.md#maxbodybytes), holds more than one million values, or nests more than 100 levels deep |
+| `too_large` | The response is larger than [`maxBodyBytes`](configuration.md#maxbodybytes), or nests more than 20 levels deep |
 | `not_json` | The body is not JSON, such as an HTML page |
 | `no_envelope` | The body is JSON, but not an OCPI response: it has no `status_code` |
 | `no_data` | The response to a call for one object contains no object |

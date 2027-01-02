@@ -312,7 +312,7 @@ describe("nothing is deleted", () => {
   });
 
   test("nor does one that stops at a credentials URL we do not call", async () => {
-    const { server, registry } = serverAt("emsp.test", [emspEms]);
+    const { server, registry } = serverAt("emsp.test", [emspEms], testRegistry(), { httpsOnly: true });
     const sent: string[] = [];
     network((req) => {
       sent.push(req.method);

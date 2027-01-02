@@ -59,7 +59,6 @@ const server = createOcpiServer({
   identities: [{ country_code: "IN", party_id: "ACM", role: "CPO", business_details: { name: "Acme Charging" } }], // who you are
   registry: memoryPlatformRegistry(), // stores your connections; use your database in production
   handlers: { locations: { sender: locations } },
-  httpsOnly: false, // only because everything is on this machine
 });
 
 createServer(toNodeHandler(server)).listen(port);

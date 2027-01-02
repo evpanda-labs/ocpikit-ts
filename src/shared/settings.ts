@@ -79,12 +79,12 @@ export interface OcpiConfig<V extends VersionNumber = VersionNumber> {
    */
   retry?: { attempts?: number | undefined; delayMs?: number | undefined } | undefined;
   /**
-   * Calls go only to https URLs on public addresses, and redirects are not
-   * followed. Default true; set false for local development, which allows
-   * http, localhost and private addresses.
+   * true: calls go only to https URLs on public addresses, and redirects are
+   * not followed. Default false, which allows http, localhost and private
+   * addresses for local development: set it to true in production.
    */
   httpsOnly?: boolean | undefined;
-  /** The largest body read from a platform, of a request or of an answer, in bytes. Default 10485760 (10 MB). */
+  /** The largest body read from a platform, of a request or of an answer, in bytes. Default 5242880 (5 MB). */
   maxBodyBytes?: number | undefined;
 }
 
@@ -98,8 +98,8 @@ export const SHARED_SETTINGS: Record<keyof OcpiConfig, object> = {
   logging: {},
   timeoutMs: whole(1, 30_000, LONGEST_WAIT),
   retry: { type: "object", default: {}, additionalProperties: false, properties: { attempts: whole(1, 3, 10), delayMs: whole(0, 1000, LONGEST_WAIT) } },
-  httpsOnly: flag(true),
-  maxBodyBytes: whole(1, 10 * 1024 * 1024),
+  httpsOnly: flag(false),
+  maxBodyBytes: whole(1, 5 * 1024 * 1024),
 };
 
 /** What a client and a server both work with, from the configuration of one of them and its settings, already checked. */

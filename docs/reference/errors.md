@@ -139,8 +139,8 @@ The message starts with the host of the URL, with its port if the URL has one. I
 | The response to the list of a hub's parties contains no list | `true` | 1000 | `cpo.example.com answered 1000: a list response must carry a list, not object` |
 | The `Link` header of a list contains no URL | `true` | 1000 | `cpo.example.com answered 1000: the next page in the Link header is not a URL` |
 | The `Link` header leads to a page that was already read | `true` | 1000 | `cpo.example.com answered 1000: the next page in the Link header was already read` |
-| The response is larger than `maxBodyBytes` | `true` | `undefined` | `cpo.example.com answered HTTP 200: the response is larger than 10485760 bytes` |
-| The response has more than one million values, or more than 100 levels of nesting | `true` | `undefined` | `cpo.example.com answered HTTP 200: the response holds more than 1000000 values` |
+| The response is larger than `maxBodyBytes` | `true` | `undefined` | `cpo.example.com answered HTTP 200: the response is larger than 5242880 bytes` |
+| The response has more than 20 levels of nesting | `true` | `undefined` | `cpo.example.com answered HTTP 200: the response nests more than 20 levels deep` |
 | The partner's versions or version details are not usable, during a registration | `true` | 1000 | `cpo.example.com answered 1000: the versions answer carries no list` |
 | The partner could not be reached | `false` | `undefined` | `cpo.example.com did not answer: GET https://cpo.example.com/ocpi/2.2.1/locations/LOC1: fetch failed: getaddrinfo ENOTFOUND cpo.example.com` |
 | The partner did not respond within `timeoutMs` | `false` | `undefined` | `cpo.example.com did not answer: GET https://cpo.example.com/ocpi/2.2.1/locations/LOC1: no answer within 30000 ms` |
@@ -267,7 +267,7 @@ In OCPI, the response to a readable request has HTTP status 200, and its `status
 | 2001 | 400 | The body is missing, is not JSON, or is incomplete. Or a part of the URL cannot be decoded |
 | 2001 | 404 | The owner in the URL is not a party of the platform |
 | 2001 | 404 | `putChargingPreferences`, if you set it to `notImplemented` |
-| 2001 | 413 | The body is larger than `maxBodyBytes`, has more than one million values, or has more than 100 levels of nesting |
+| 2001 | 413 | The body is larger than `maxBodyBytes`, or has more than 20 levels of nesting |
 | 3000 | 200 | Your handler, a hook or a middleware threw an error that is not an `OcpiError` |
 | 3000 | 200 | The result of your handler, or of an `afterHandle` hook, cannot be sent |
 | 3000 | 200 | One of your validators failed |

@@ -703,28 +703,17 @@ export function paramText(v: unknown): string {
 }
 
 /**
- * The most values a body may hold. JSON of nothing but zeros is five million
- * values in 10 MB, which take seconds and gigabytes to read; 10 MB of real
- * objects are fewer than this.
- */
-const VALUE_LIMIT = 1_000_000;
-
-/**
  * The most pages of one list that are read, so that a list always ends: a
  * platform that links one more page forever cannot keep a loop over page.next,
  * or the read of a hub's parties, going. With 100 objects a page, ten million.
  */
 export const MAX_PAGES = 100_000;
 
-/** The most empty chunks a body may have. A network sends none; a stream made in code can send them forever. */
-const EMPTY_CHUNKS = 1_000;
-
-/** How deep a body may nest: OCPI's own objects stay under ten, and thousands of levels are more than the call stack holds. */
-const DEPTH_LIMIT = 100;
+/** How deep a body may nest: a CDR, OCPI's deepest object, is 7 levels, and 9 in a list's envelope. */
+const DEPTH_LIMIT = 20;
 
 /**
- * Reads a body as text, up to limit bytes, VALUE_LIMIT values and DEPTH_LIMIT
- * levels. over says what is too much in it: of one larger than limit, the rest
+ * Reads a body as text, up to limit bytes and DEPTH_LIMIT levels. over says what is too much in it: of one larger than limit, the rest
  * is not read. The signal ends the read, with its reason thrown: a body that
  * stops coming is not waited for.
  */
@@ -739,20 +728,22 @@ export async function readLimited(body: ReadableStream<Uint8Array> | null, limit
   signal?.addEventListener("abort", stop, { once: true });
   const chunks: Uint8Array[] = [];
   let size = 0;
-  let empty = 0;
   try {
-    // Each read adds a byte or an empty chunk, so it ends at limit bytes or EMPTY_CHUNKS, if not at the end or when the signal aborts.
-    for (let reads = 0; reads <= limit + EMPTY_CHUNKS; reads++) {
+    // Each read adds a byte or ends the read, so there are at most limit + 1.
+    for (let reads = 0; reads <= limit; reads++) {
       const { done, value } = await reader.read();
       signal?.throwIfAborted();
       if (done) break;
-      size += value.byteLength;
-      if (value.byteLength === 0) empty += 1;
-      // A stream that hands over empty chunks at once never lets a timer run: the signal alone would not end it.
-      const over = size > limit ? `is larger than ${limit} bytes` : empty > EMPTY_CHUNKS ? `has more than ${EMPTY_CHUNKS} empty chunks` : undefined;
-      if (over) {
+      // A network sends no empty chunk. A stream made in code can send them
+      // forever, and at once, so no timer would run: the first ends the body.
+      if (value.byteLength === 0) {
         await reader.cancel();
-        return { text: "", over };
+        break;
+      }
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        return { text: "", over: `is larger than ${limit} bytes` };
       }
       chunks.push(value);
     }
@@ -765,9 +756,8 @@ export async function readLimited(body: ReadableStream<Uint8Array> | null, limit
   return over ? { text: "", over } : { text };
 }
 
-/** What a JSON text has more of than ocpikit reads, found before it is parsed. Every value but the first comes after a comma, or opens an array or an object. */
+/** What a JSON text has more of than ocpikit reads, found before it is parsed: levels of arrays and objects. */
 function tooMuchIn(text: string): string | undefined {
-  let values = 1;
   let depth = 0;
   let quoted = false;
   for (let i = 0; i < text.length; i++) {
@@ -780,10 +770,7 @@ function tooMuchIn(text: string): string | undefined {
     }
     if (c === '"') quoted = true;
     else if (c === "]" || c === "}") depth--;
-    else if (c === "," || c === "[" || c === "{") {
-      if (++values > VALUE_LIMIT) return `holds more than ${VALUE_LIMIT} values`;
-      if (c !== "," && ++depth > DEPTH_LIMIT) return `nests more than ${DEPTH_LIMIT} levels deep`;
-    }
+    else if ((c === "[" || c === "{") && ++depth > DEPTH_LIMIT) return `nests more than ${DEPTH_LIMIT} levels deep`;
   }
   return undefined;
 }

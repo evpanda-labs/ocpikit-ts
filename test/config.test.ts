@@ -30,15 +30,15 @@ const refused = (settings: Record<string, unknown>, message: RegExp) => {
 const defaults = {
   timeoutMs: 30_000,
   retry: { attempts: 3, delayMs: 1000 },
-  maxBodyBytes: 10_485_760,
-  httpsOnly: true,
+  maxBodyBytes: 5_242_880,
+  httpsOnly: false,
 };
 /** None at its default. */
 const given = {
   timeoutMs: 5000,
   retry: { attempts: 1, delayMs: 0 },
   maxBodyBytes: 1,
-  httpsOnly: false,
+  httpsOnly: true,
 };
 
 describe("the settings a client and a server both have", () => {

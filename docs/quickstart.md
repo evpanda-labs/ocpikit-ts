@@ -111,7 +111,6 @@ const server = createOcpiServer({
   identities: [{ country_code: "IN", party_id: "ACM", role: "CPO", business_details: { name: "Acme Charging" } }], // who you are
   registry: memoryPlatformRegistry(), // stores your connections; use your database in production
   handlers: { locations: { sender: locations } },
-  httpsOnly: false, // only because everything is on this machine
 });
 
 createServer(toNodeHandler(server)).listen(port);
@@ -124,7 +123,8 @@ createServer(toNodeHandler(server)).listen(port);
 | [`identities`](reference/configuration.md#identities) | Your own party: its country code, party id, role and business details. A company with two roles lists two parties |
 | [`registry`](reference/configuration.md#registry) | Stores your connections and their tokens. [`memoryPlatformRegistry()`](reference/platform-registry.md#memoryplatformregistry) loses them when the process ends |
 | [`handlers`](reference/configuration.md#handlers) | Your handlers, by module and side |
-| [`httpsOnly`](reference/configuration.md#httpsonly) | Allows only HTTPS URLs by default. It is turned off here, because both platforms run on `localhost` |
+
+In production, also set [`httpsOnly: true`](reference/configuration.md#httpsonly), so that requests go only to HTTPS URLs on public addresses. It is off by default, which allows `http://localhost`.
 
 This CPO only receives requests, so it needs no client. The eMSP creates one in step 7 to send requests.
 
@@ -221,7 +221,6 @@ const config: OcpiConfig<"2.2.1"> = {
   ocpiVersion: "2.2.1",
   identities: [{ country_code: "IN", party_id: "VLT", role: "EMSP", business_details: { name: "Volt Mobility" } }],
   registry: memoryPlatformRegistry(),
-  httpsOnly: false, // only because everything is on this machine
 };
 
 const server = createOcpiServer({

@@ -7,7 +7,7 @@ Review these lists before you connect to a real partner. ocpikit already handles
 | Check | Details |
 |---|---|
 | [`baseUrl`](../reference/configuration.md#baseurl) is your public `https` address | Partners call it, and every URL that you send them starts with it. [Test it](configure.md#mount-and-start-the-server) from outside your network |
-| Your proxy forwards complete requests | The full path, the `Authorization`, `X-` and `OCPI-` headers, and bodies of up to [`maxBodyBytes`](../reference/configuration.md#maxbodybytes), 10 MB by default |
+| Your proxy forwards complete requests | The full path, the `Authorization`, `X-` and `OCPI-` headers, and bodies of up to [`maxBodyBytes`](../reference/configuration.md#maxbodybytes), 5 MB by default |
 | The server is mounted before any body parser | A parser changes exact numbers. See [Mount and start the server](configure.md#mount-and-start-the-server) |
 | All instances share one platform registry | You can then run several instances behind one `baseUrl` |
 
@@ -16,7 +16,7 @@ Review these lists before you connect to a real partner. ocpikit already handles
 | Check | Details |
 |---|---|
 | The platform registry uses your database, and the tokens are protected | See [Implement the platform registry](platform-registry.md) |
-| [`httpsOnly`](../reference/configuration.md#httpsonly) is on | It is on by default. Turn it off only during development |
+| [`httpsOnly`](../reference/configuration.md#httpsonly) is `true` | It is off by default, for local development. Set it to `true` on both the server and the client |
 | Your firewall blocks calls to your private network | `httpsOnly` refuses private addresses and host names that resolve to one, also when a name changes its address after the check. A firewall rule also covers your own code's requests |
 | Partners read only their own data | Filter sessions and CDRs by partner. See [Return a list](handlers.md#return-a-list) |
 | Invites are sent through a secure channel | Anyone who has an invite can register. See [Create an invite](registration.md#create-an-invite) |

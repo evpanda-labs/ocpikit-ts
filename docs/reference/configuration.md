@@ -42,8 +42,8 @@ const server = createOcpiServer({
   logging: true,
   timeoutMs: 30000,
   retry: { attempts: 3, delayMs: 1000 },
-  httpsOnly: true,
-  maxBodyBytes: 10485760,
+  httpsOnly: false,
+  maxBodyBytes: 5242880,
 });
 ```
 
@@ -79,8 +79,8 @@ const client = createOcpiClient({
   logging: true,
   timeoutMs: 30000,
   retry: { attempts: 3, delayMs: 1000 },
-  httpsOnly: true,
-  maxBodyBytes: 10485760,
+  httpsOnly: false,
+  maxBodyBytes: 5242880,
 });
 ```
 
@@ -108,8 +108,8 @@ A setting applies only to the object that you set it on.
 | [`logging`](#logging) | `Logging` | `true` | One log line for each request |
 | [`timeoutMs`](#timeoutms) | Whole number | `30000` | How long a call waits for a response |
 | [`retry`](#retry) | Object | `{ attempts: 3, delayMs: 1000 }` | How a `GET` request is retried |
-| [`httpsOnly`](#httpsonly) | `boolean` | `true` | Allows only HTTPS URLs on public addresses |
-| [`maxBodyBytes`](#maxbodybytes) | Whole number | `10485760` | The largest body that is read, in bytes |
+| [`httpsOnly`](#httpsonly) | `boolean` | `false` | Allows only HTTPS URLs on public addresses. Set it to `true` in production |
+| [`maxBodyBytes`](#maxbodybytes) | Whole number | `5242880` | The largest body that is read, in bytes |
 
 ### ocpiVersion
 
@@ -222,9 +222,9 @@ How a `GET` request is retried after a network error, a timeout, HTTP 429 or HTT
 ### httpsOnly
 
 - **Type:** `boolean`
-- **Default:** `true`
+- **Default:** `false`
 
-If it is `true`, the client and the server send requests only to HTTPS URLs on public addresses, and do not follow redirects. A URL is refused with an [`OcpikitError`](errors.md#ocpikiterror) with the code `unsafe_url` if:
+Set it to `true` in production. The client and the server then send requests only to HTTPS URLs on public addresses, and do not follow redirects. A partner gives you URLs that ocpikit calls, during a registration and afterwards, so this keeps a partner from pointing your server at an address inside your network. A URL is refused with an [`OcpikitError`](errors.md#ocpikiterror) with the code `unsafe_url` if:
 
 - it does not use HTTPS;
 - it contains a user name or a password;
@@ -234,14 +234,14 @@ If it is `true`, the client and the server send requests only to HTTPS URLs on p
 
 ocpikit also checks the address when it connects: fetch connects through ocpikit's own connection pool, whose lookup refuses a private or reserved address. So a host name that points somewhere else after the first check (DNS rebinding) still reaches no private address. The call is then `unreachable`, with a message that names the address.
 
-Set it to `false` for local development. ocpikit then allows HTTP, `localhost` and private addresses, looks up no host names, uses fetch's own connection pool, and follows the redirects of `GET` requests.
+If it is `false`, the default, ocpikit allows HTTP, `localhost` and private addresses, looks up no host names, uses fetch's own connection pool, and follows the redirects of `GET` requests. This is what local development needs.
 
 > **Note:** with `httpsOnly`, a global dispatcher that you set with undici's `setGlobalDispatcher`, such as a proxy, is not used for ocpikit's requests. If your requests must go through a proxy, set `httpsOnly` to `false` and block private addresses at the proxy.
 
 ### maxBodyBytes
 
 - **Type:** whole number
-- **Default:** `10485760`, which is 10 MB
+- **Default:** `5242880`, which is 5 MB
 - **Limits:** 1 or more.
 
 The largest body that ocpikit reads, in bytes. It applies to the requests that the server receives, and to the responses that the client receives.
@@ -249,7 +249,7 @@ The largest body that ocpikit reads, in bytes. It applies to the requests that t
 - **For a larger request,** the partner receives HTTP 413 with OCPI status 2001.
 - **For a larger response,** the outcome of the call is `unreadable`, or `refused` if its HTTP status is not 2xx. The response is not requested again. The server's own requests, such as a registration, throw a [`PlatformError`](errors.md#platformerror).
 
-Two limits always apply, because such a body needs much more time and memory than its size suggests: a body can have at most one million JSON values, and at most 100 levels of nesting.
+One more limit always applies: a body can have at most 20 levels of nested objects and lists. A CDR, OCPI's deepest object, has 7, and 9 in the response to a list.
 
 ## Settings of the server
 

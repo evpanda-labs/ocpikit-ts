@@ -213,11 +213,11 @@ The server and the client both accept these settings:
 | Setting | Description |
 |---|---|
 | [`validators`](../reference/configuration.md#validators) | Your own validation rules. See [Add your own rules](objects.md#add-your-own-rules) |
-| [`httpsOnly`](../reference/configuration.md#httpsonly) | Allows only HTTPS URLs on public addresses. Set it to `false` to use `http://localhost` during development, and never in production |
+| [`httpsOnly`](../reference/configuration.md#httpsonly) | Allows only HTTPS URLs on public addresses. It is off by default, so that `http://localhost` works during development. Set it to `true` in production |
 | [`logging`](../reference/configuration.md#logging) | One log line for each request. See [Use your own logger](middleware.md#use-your-own-logger) |
 | [`timeoutMs`](../reference/configuration.md#timeoutms) | How long a request that you send waits for a response. The default is 30 seconds |
 | [`retry`](../reference/configuration.md#retry) | How many times a `GET` request is tried, and the delay between attempts. The default is 3 attempts. Other requests are sent once |
-| [`maxBodyBytes`](../reference/configuration.md#maxbodybytes) | The largest body read from a partner, in a request or a response. The default is 10 MB |
+| [`maxBodyBytes`](../reference/configuration.md#maxbodybytes) | The largest body read from a partner, in a request or a response. The default is 5 MB |
 
 A setting applies only to the object that you set it on. [Define the common settings once](#define-the-common-settings-once) shows how to give the same settings to both. The server uses `timeoutMs`, `retry`, `httpsOnly` and `maxBodyBytes` too, for the requests that it sends during registration.
 

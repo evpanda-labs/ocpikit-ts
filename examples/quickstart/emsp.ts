@@ -41,7 +41,6 @@ const config: OcpiConfig<"2.2.1"> = {
   ocpiVersion: "2.2.1",
   identities: [{ country_code: "IN", party_id: "VLT", role: "EMSP", business_details: { name: "Volt Mobility" } }],
   registry: memoryPlatformRegistry(),
-  httpsOnly: false, // only because everything is on this machine
 };
 
 const server = createOcpiServer({

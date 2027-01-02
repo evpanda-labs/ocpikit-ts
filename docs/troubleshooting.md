@@ -58,7 +58,7 @@ If a platform says that it is a hub when it renews its credentials, ocpikit writ
 | The partner receives | Cause | Solution |
 |---|---|---|
 | HTTP 400, OCPI 2001, `A request body is required` | The body is missing | The partner sends the object |
-| HTTP 400, OCPI 2001, `The request body is not valid JSON` | The body is not JSON | The partner corrects its request |
+| HTTP 400, OCPI 2001, `The request body is not valid JSON` | The body is not JSON, or it is a stream made in code that hands over an empty chunk before its end: ocpikit stops reading there | The partner corrects its request, or your code sends the body as text |
 | HTTP 400, OCPI 2001, `The request body could not be read` | The partner did not send the complete body | The partner sends the request again |
 | HTTP 400, OCPI 2001, `is not a valid URL segment` | A part of the URL cannot be decoded | The partner encodes the id in its URL |
 | OCPI 2001, with the issues of an object | The object is invalid, and the server's `blockInvalidRequests` is `true`, the default | The message lists the first ten issues. The `object.flagged` event has all of them |
@@ -68,14 +68,12 @@ If a platform says that it is a hub when it renews its credentials, ocpikit writ
 | OCPI 2001, `The query parameter`, with `must be a date and time` or `must be a whole number` | A value has the wrong type: a date that is not a DateTime, or an `offset` or `limit` that is not a whole number | The partner corrects its request |
 | OCPI 2001, `The query parameter offset must be 0 or more, and limit 1 or more` | An `offset` below 0, or a `limit` below 1 | The partner corrects its request |
 | HTTP 413, OCPI 2001, `The request body is larger than` | The body is larger than [`maxBodyBytes`](reference/configuration.md#maxbodybytes) | Increase `maxBodyBytes`, or the partner sends smaller requests |
-| HTTP 413, OCPI 2001, `The request body holds more than 1000000 values` | The body has more than one million values | The partner sends smaller requests |
-| HTTP 413, OCPI 2001, `The request body nests more than 100 levels deep` | The body has more than 100 levels of nested objects and arrays | The partner sends valid OCPI objects |
-| HTTP 413, OCPI 2001, `The request body has more than 1000 empty chunks` | The body is a stream that hands over empty chunks without end | Send the body as text, or end the stream |
+| HTTP 413, OCPI 2001, `The request body nests more than 20 levels deep` | The body has more than 20 levels of nested objects and arrays | The partner sends valid OCPI objects |
 | HTTP 408, OCPI 2001, `The request body did not arrive within` | The body did not arrive within [`timeoutMs`](reference/configuration.md#timeoutms) | The partner sends the whole body at once, or increase `timeoutMs` |
 
 To turn off a rule, see [Add your own rules](guides/objects.md#add-your-own-rules). [Validation rules](reference/validation.md) lists every rule.
 
-No OCPI object comes near one million values or 100 levels, so these two limits cannot be changed.
+No OCPI object comes near 20 levels, so this limit cannot be changed.
 
 ### Your handler
 
@@ -194,12 +192,11 @@ Each row is the code of an `OcpikitError` that a call throws, or the [outcome](r
 | `invalid_param`, naming `signal`, `toParty` or `identity` | The `signal` option is not an `AbortSignal`, or `toParty` or the `identity` option of `party`, `createInvite` or `acceptInvite` has no `country_code` or `party_id` | Pass an `AbortSignal`, and both codes of the party |
 | `invalid_middleware` | A client middleware called `next()` twice, or returned no response | The message names it, such as `middleware[0]` |
 | `unsafe_url`, `it is not https` | A URL of the partner uses HTTP, and [`httpsOnly`](reference/configuration.md#httpsonly) is on | The partner fixes its URL |
-| `unsafe_url`, `its host is localhost` | A URL of the partner is on `localhost` | For local development, set `httpsOnly: false` |
-| `unsafe_url`, `its address is private or reserved` | A URL of the partner has a private, loopback or link-local address | For local development, set `httpsOnly: false` |
+| `unsafe_url`, `its host is localhost` | A URL of the partner is on `localhost`, and `httpsOnly` is on | For local development, leave `httpsOnly` off |
+| `unsafe_url`, `its address is private or reserved` | A URL of the partner has a private, loopback or link-local address, and `httpsOnly` is on | For local development, leave `httpsOnly` off |
 | `unsafe_url`, `it carries a user name or a password` | A URL of the partner contains a user name or a password | The partner fixes its URL |
 | `unsafe_url`, `it is not a URL` | The partner sent something that is not a URL | The partner fixes its URL |
-| `unreadable`, rule `too_large`, `is larger than` | The partner's response is larger than `maxBodyBytes`. If its HTTP status is not 2xx, the outcome is `refused` | Increase `maxBodyBytes`, or read the list in smaller pages: `{ limit: 50 }` |
-| `unreadable`, rule `too_large`, `holds more than 1000000 values` | The partner's response has more than one million values | Read the list in smaller pages: `{ limit: 50 }` |
+| `unreadable`, rule `too_large`, `is larger than` | The partner's response is larger than `maxBodyBytes`. If its HTTP status is not 2xx, the outcome is `refused` | Increase `maxBodyBytes`, or read the list in smaller pages: `{ limit: 10 }` |
 | `unreadable`, rule `not_json` | The partner's response is not JSON, such as an HTML page | Check the partner's endpoint |
 | `unreadable`, rule `no_envelope` | The partner's response is JSON, but not in OCPI's format | Check the partner's endpoint |
 | `unreadable`, rule `no_data` | The partner returned a success without the requested object | Check the partner's endpoint |
