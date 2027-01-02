@@ -229,7 +229,7 @@ Set it to `true` in production. The client and the server then send requests onl
 - it does not use HTTPS;
 - it contains a user name or a password;
 - its host is `localhost` or ends in `.localhost`;
-- its host is a private, loopback, link-local or reserved IPv4 or IPv6 address;
+- its host is a private, loopback, link-local or reserved IPv4 or IPv6 address, the ranges set aside for documentation included;
 - its host name resolves to such an address. ocpikit looks the name up before the request, and keeps the answer for a minute.
 
 ocpikit also checks the address when it connects: fetch connects through ocpikit's own connection pool, whose lookup refuses a private or reserved address. So a host name that points somewhere else after the first check (DNS rebinding) still reaches no private address. The call is then `unreachable`, with a message that names the address.

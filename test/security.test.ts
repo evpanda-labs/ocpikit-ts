@@ -713,7 +713,9 @@ describe("what a platform can make this server fetch", () => {
   });
 
   test("unsafeUrl refuses http, localhost and private, loopback, link-local and reserved addresses", () => {
-    for (const url of ["https://cpo.example.com/ocpi/versions", "https://8.8.8.8/x", "https://[2001:db8::1]/x"]) assert.equal(unsafeUrl(url), undefined, url);
+    for (const url of ["https://cpo.example.com/ocpi/versions", "https://8.8.8.8/x", "https://[2606:4700::1111]/x", "https://[2001:db9::1]/x"]) {
+      assert.equal(unsafeUrl(url), undefined, url);
+    }
     for (const url of [
       "http://cpo.example.com/x",
       "https://localhost/x",
@@ -738,10 +740,18 @@ describe("what a platform can make this server fetch", () => {
       "https://[ff02::1]/x",
       "https://[fd00::1]/x",
       "https://[fe80::1]/x",
+      "https://[2001:db8::1]/x",
+      "https://[2001:0DB8:0:0::1]/x",
+      "https://[3fff::1]/x",
+      "https://[3fff:0fff:ffff::1]/x",
       "https://user:password@cpo.example.com/x",
     ]) {
       assert.ok(unsafeUrl(url), url);
     }
+  });
+
+  test("the IPv6 range 3fff::/20, for documentation, ends where it ends", () => {
+    for (const host of ["[3ffe:ffff::1]", "[3fff:1000::]", "[3fff:abcd::1]"]) assert.equal(unsafeUrl(`https://${host}/x`), undefined, host);
   });
 
   test("each reserved range of IPv4 ends where it ends: the addresses next to it are public", () => {
@@ -753,8 +763,12 @@ describe("what a platform can make this server fetch", () => {
       ["169.254.0.0", "169.254.255.255"],
       ["172.16.0.0", "172.31.255.255"],
       ["192.0.0.0", "192.0.0.255"],
+      ["192.0.2.0", "192.0.2.255"],
+      ["192.88.99.0", "192.88.99.255"],
       ["192.168.0.0", "192.168.255.255"],
       ["198.18.0.0", "198.19.255.255"],
+      ["198.51.100.0", "198.51.100.255"],
+      ["203.0.113.0", "203.0.113.255"],
       ["224.0.0.0", "255.255.255.255"],
     ];
     const number = (address: string) => address.split(".").reduce((sum, part) => sum * 256 + Number(part), 0);

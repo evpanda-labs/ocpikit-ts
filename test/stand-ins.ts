@@ -71,10 +71,11 @@ export function standIns(): void {
       written[level].push(String(line));
     };
   }
-  // No test looks a host name up: ocpikit's check of what a name resolves to gets the stand-in's answer.
+  // No test looks a host name up: ocpikit's check of what a name resolves to gets the stand-in's answer, a public address.
+  // Not one of the ranges for documentation, such as 203.0.113.0/24: httpsOnly refuses those.
   Object.assign(dns, {
     lookup: async (host: string) => {
-      const address = resolved.get(host) ?? "203.0.113.10";
+      const address = resolved.get(host) ?? "8.8.8.8";
       return [{ address, family: address.includes(":") ? 6 : 4 }];
     },
   });

@@ -840,12 +840,26 @@ function isReserved({ address, family }: LookupAddress): boolean {
   return family === 6 ? reservedV6(`[${address.toLowerCase()}]`) : reservedV4(address);
 }
 
-/** An IPv6 address that is not public: those are 2000::/3, but for 2002::/16, which carries an IPv4 address of any kind. */
+/**
+ * An IPv6 address that is not public: those are 2000::/3, but for 2002::/16,
+ * which carries an IPv4 address of any kind, and 2001:db8::/32 and 3fff::/20,
+ * set aside for documentation. A URL and a lookup write an address in short
+ * form, so 2001:0db8:: is 2001:db8:: here, and an address in 3fff::/20 has at
+ * most three digits in its second group.
+ */
 function reservedV6(host: string): boolean {
-  return host.startsWith("[") && (!/^\[[23][0-9a-f]{3}:/.test(host) || host.startsWith("[2002:"));
+  return (
+    host.startsWith("[") &&
+    (!/^\[[23][0-9a-f]{3}:/.test(host) || host.startsWith("[2002:") || host.startsWith("[2001:db8:") || /^\[3fff:(:|[0-9a-f]{1,3}[:\]])/.test(host))
+  );
 }
 
-/** An IPv4 address, which a URL always holds as four numbers, that is not public. */
+/**
+ * An IPv4 address, which a URL always holds as four numbers, that is not
+ * public: private, loopback, link-local, shared, multicast and the rest of
+ * IANA's special ranges, those for documentation (TEST-NET-1 to 3) and the
+ * retired 6to4 relay range 192.88.99.0/24 among them.
+ */
 function reservedV4(host: string): boolean {
   if (!/^[0-9]+(\.[0-9]+){3}$/.test(host)) return false;
   const [a = 0, b = 0, c = 0] = host.split(".").map(Number);
@@ -858,8 +872,11 @@ function reservedV4(host: string): boolean {
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
-    (a === 192 && b === 0 && c === 0) ||
-    (a === 198 && (b === 18 || b === 19))
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113)
   );
 }
 
