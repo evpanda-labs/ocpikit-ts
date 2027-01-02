@@ -158,6 +158,8 @@ The first connection keeps the party. If you joined a hub first, a party behind 
 
 To move a party to another platform, [end its current connection](../guides/registration.md#end-a-connection) first. If the party is behind a hub, set only that party to `SUSPENDED` in your platform registry instead.
 
+Ending a direct connection does not bring its party back to a hub that lists it. ocpikit skipped the party for the hub, and the hub sends the Hub Client Info of a party again only when something about it changes. After you end the direct connection, call [`server.syncParties(platformId)`](../reference/server.md#syncparties) with the hub's platform id. The hub's list is then read again, and the party is saved for the hub.
+
 ## Mapping to OCPI terms
 
 OCPI has no name for some of these terms, and uses other names for the rest:
