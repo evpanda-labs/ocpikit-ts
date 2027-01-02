@@ -618,12 +618,15 @@ export class Validator {
         if (!validate.call(finds, part, at)) {
           const path = pathOf(pointer);
           const issues = new Map<string, Issue>();
+          // A value of the wrong type fails its field's other rules too, such as its list of values: only the type is said.
+          const mistyped = new Set<string>();
           for (const e of validate.errors ?? []) {
             const issue = issueOf(e, e.instancePath === pointer ? path : pathOf(e.instancePath));
             if (issue) issues.set(`${issue.path}\u0000${issue.rule}`, withValue(issue, e, inside));
+            if (issue && e.keyword === "type") mistyped.add(issue.path);
           }
           for (const issue of issues.values()) {
-            if (!wanted(issue, inside)) continue;
+            if ((issue.rule !== "type" && mistyped.has(issue.path)) || !wanted(issue, inside)) continue;
             finds.issues.push(issue);
             for (let o = inside; o && !o.wrong; o = o.inside) o.wrong = true;
           }

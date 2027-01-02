@@ -11,6 +11,16 @@
       "name": "a PATCH does not take the last connector away",
       "input": {"connectors": [], "last_updated": "2026-12-21T10:00:00Z"},
       "issues": [{"path": "connectors", "rule": "min_items"}]
+    },
+    {
+      "name": "a status of null is of the wrong type: one issue, not also one for the list of values",
+      "input": {"status": null, "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": [{"path": "status", "rule": "type"}]
+    },
+    {
+      "name": "and so is a number",
+      "input": {"status": 3, "last_updated": "2026-12-21T10:00:00Z"},
+      "issues": [{"path": "status", "rule": "type"}]
     }
   ]
 }

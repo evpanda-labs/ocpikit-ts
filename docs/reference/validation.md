@@ -108,7 +108,7 @@ The rules for single fields, from OCPI's definitions.
 | Rule | Meaning |
 |---|---|
 | `required` | A required field is missing |
-| `type` | The wrong JSON type. `null` in an optional field counts as a missing field, and is not an issue. In a `PATCH`, `null` clears the field, so it is an issue in a field that the object requires |
+| `type` | The wrong JSON type. `null` in an optional field counts as a missing field, and is not an issue. In a `PATCH`, `null` clears the field, so it is an issue in a field that the object requires. A field of the wrong type has this issue only, not also one for its length or its list of values |
 | `min_items` | A list has too few items |
 | `min_length` | Text is too short |
 | `max_length` | Text is too long |
