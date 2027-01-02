@@ -33,19 +33,7 @@ const identities: Party[] = [
 ];
 ```
 
-You define your identities in the [configuration](../guides/configure.md#define-your-identities), and ocpikit never stores them. Parties with the same codes are one company. Most applications have one company. Its roles determine which of your modules partners can access.
-
-### Supported setups
-
-| Your company | Identities | Connections |
-|---|---|---|
-| A CPO | One party, with the role `CPO` | One for each eMSP or hub |
-| An eMSP | One party, with the role `EMSP` | One for each CPO or hub |
-| A company that is both | Two parties with the same codes, with the roles `CPO` and `EMSP` | One for each partner, whatever its roles |
-| A charging management system (CMS) that hosts several CPOs | One party for each CPO | Separate connections for each CPO, each with its own tokens |
-| A hub | One party, with the role `HUB` | One for each platform that it connects |
-
-One client and one server are enough for each of these setups. In a CMS, the token of a request determines which CPO the request is for. See [Host several CPOs](../guides/configure.md#host-several-cpos).
+You define your identities in the [configuration](../guides/configure.md#define-your-identities), and ocpikit never stores them. Parties with the same codes are one company. Most applications have one company. Its roles determine which of your modules partners can access. [Topologies](#topologies) shows the identities of each kind of company, with the platforms and parties that it gets.
 
 ## Platforms
 
@@ -159,6 +147,149 @@ The first connection keeps the party. If you joined a hub first, a party behind 
 To move a party to another platform, [end its current connection](../guides/registration.md#end-a-connection) first. If the party is behind a hub, set only that party to `SUSPENDED` in your platform registry instead.
 
 Ending a direct connection does not bring its party back to a hub that lists it. ocpikit skipped the party for the hub, and the hub sends the Hub Client Info of a party again only when something about it changes. After you end the direct connection, call [`server.syncParties(platformId)`](../reference/server.md#syncparties) with the hub's platform id. The hub's list is then read again, and the party is saved for the hub.
+
+## Topologies
+
+Every topology uses the same server, client and platform registry. What differs is the identities in your configuration, and the platforms and parties that registration saves. On your side, a connection belongs to one company of yours. On the partner's side, it can carry several parties.
+
+| Topology | Your identities | Platforms | Parties of a platform |
+|---|---|---|---|
+| [A CPO and an eMSP](#a-cpo-and-an-emsp) | One party, with the role `CPO` or `EMSP` | One for each partner | The partner's party |
+| [A company that is both](#a-company-that-is-both) | Two parties with the same codes, with the roles `CPO` and `EMSP` | One for each partner, whatever its roles | The partner's parties, in each of its roles |
+| [A partner with several parties](#a-partner-with-several-parties) | Any of these | One for the partner | Every party in its credentials |
+| [A CMS that hosts several CPOs](#a-cms-that-hosts-several-cpos) | One party for each CPO | One for each CPO and partner | The partner's party |
+| [Through a hub](#through-a-hub) | Any of these | One for the hub | The hub, and the parties behind it |
+| [A hub of yours](#a-hub-of-yours) | One party, with the role `HUB` | One for each platform that it connects | The platform's own parties |
+| [Both OCPI versions](#both-ocpi-versions) | The same identities | One for each partner, in the registry of its version | As in the other topologies |
+
+One server and one client for each OCPI version are enough for each topology. The tables below show the records that your [platform registry](../reference/platform-registry.md) holds: a platform, with its `identity` and `hub` fields, and its parties. The ids, such as `p1`, are examples.
+
+### A CPO and an eMSP
+
+```text
+ Your identity                          Platform p1
+ IN-ACM  CPO  <──── one connection ────>  NL-EMS  EMSP
+```
+
+| Platform | `identity` | `hub` | Parties |
+|---|---|---|---|
+| `p1` | IN-ACM | `false` | NL-EMS `EMSP` |
+
+The operation decides the side: your CPO sends `putLocation` and receives `putToken`. You never name your own party, because you have one, and `client.party(emsp)` finds `p1`. An eMSP is the same, with each module on the other side.
+
+### A company that is both
+
+```text
+ Your identities                        Platform p1
+ IN-ACM  CPO   ──┐
+                 ├── one connection ────>  NL-VLT  CPO
+ IN-ACM  EMSP  ──┘                         NL-VLT  EMSP
+```
+
+| Platform | `identity` | `hub` | Parties |
+|---|---|---|---|
+| `p1` | IN-ACM | `false` | NL-VLT `CPO`, NL-VLT `EMSP` |
+
+- Your two parties have the same codes, so they are one company, with one connection to each partner.
+- The operation decides which of your roles speaks: `putLocation` is sent as your CPO, and `putToken` as your eMSP. A request to your Tokens receiver is for your CPO, and [`req.toParty.role`](../reference/request.md#toparty) says so.
+- If the partner is also both, its two parties are on one platform, as above, or on two, if it registered each role on its own.
+- An operation that both sides have, such as `getLocation`, needs the role of a partner that is both: `client.party({ ...volt, role: "CPO" })` reads its location, and `role: "EMSP"` reads its copy of yours. Without the role, the call throws `missing_party`. See [Select the partner](../guides/send-requests.md#select-the-partner).
+
+### A partner with several parties
+
+A partner's credentials can list several parties, such as the eMSP brands of one group. It is one platform, with a record for each party:
+
+```text
+ Your identity                          Platform p1
+ IN-ACM  CPO  <──── one connection ────>  NL-EMS  EMSP
+                                          NL-FLT  EMSP
+```
+
+| Platform | `identity` | `hub` | Parties |
+|---|---|---|---|
+| `p1` | IN-ACM | `false` | NL-EMS `EMSP`, NL-FLT `EMSP` |
+
+In a handler, [`req.fromParty`](../reference/request.md#fromparty) is the party that sent the request. A call names the party that it is for, and ocpikit sends it to `p1`, with that party in the routing headers.
+
+### A CMS that hosts several CPOs
+
+A charging management system (CMS) lists one party for each CPO that it hosts. Each CPO registers with each partner on its own, with its own invite and tokens:
+
+```text
+ Your identities                        Platforms
+ IN-ACM  CPO  <──── connection p1 ─────>  NL-EMS  EMSP
+ IN-ZAP  CPO  <──── connection p2 ─────>  NL-EMS  EMSP
+```
+
+| Platform | `identity` | `hub` | Parties |
+|---|---|---|---|
+| `p1` | IN-ACM | `false` | NL-EMS `EMSP` |
+| `p2` | IN-ZAP | `false` | NL-EMS `EMSP` |
+
+- The same partner party is on one platform for each CPO of yours. This is why [`getPlatformByParty(party, identity)`](../reference/platform-registry.md#getplatformbyparty) takes the identity: NL-EMS with IN-ACM is `p1`, and with IN-ZAP it is `p2`.
+- `createInvite`, `acceptInvite` and `client.party` take the CPO as the `identity` option, and throw `missing_identity` without it. See [Host several CPOs](../guides/configure.md#host-several-cpos).
+- In a handler, `req.toParty` is the CPO that the request is for, the identity of the platform that the token belongs to. A list handler returns only the objects of that CPO.
+
+### Through a hub
+
+When you connect to a hub, the hub is one platform. Its parties are the hub itself and the parties behind it, from its credentials and its Hub Client Info:
+
+```text
+ Your identity                          Platform p1, a hub
+ IN-ACM  CPO  <──── one connection ────>  NL-HBX  HUB    the hub itself
+                                          NL-EMS  EMSP   behind the hub
+                                          NL-FLT  EMSP   behind the hub
+```
+
+| Platform | `identity` | `hub` | Parties |
+|---|---|---|---|
+| `p1` | IN-ACM | `true` | NL-HBX `HUB`, NL-EMS `EMSP`, NL-FLT `EMSP` |
+
+- You send a request to a party behind the hub as to any other party. To reach every party at once, you send it to the hub itself. See [Connect through a hub](../guides/registration.md#connect-through-a-hub).
+- ocpikit keeps the parties up to date from the hub's pushes, and [`syncParties`](../reference/server.md#syncparties) reads the hub's whole list again.
+- You can join several hubs. Each one is a platform of its own.
+
+### Direct and through a hub
+
+For one company of yours, a partner party is reached one way only, so that every call has one destination. A hub that lists a party that you are connected to directly is skipped for that party. Another company of yours can still reach the party through the hub:
+
+```text
+ IN-ACM  ──── direct, p1 ─────────── NL-EMS   p1 keeps NL-EMS
+ IN-ACM  ──── hub NL-HBX, p2 ─────── NL-EMS   skipped for p2: p1 has it
+ IN-ZAP  ──── hub NL-HBX, p3 ─────── NL-EMS   saved for p3: another company of yours
+```
+
+[One platform for each party](#one-platform-for-each-party) lists every case, and how to move a party to another connection.
+
+### A hub of yours
+
+Your hub is one party with the role `HUB`, and no other role. Each platform that registers with it is a regular platform, with its own parties:
+
+```text
+ Platform p1                 Your identity                 Platform p2
+ IN-CPO  CPO  <──── p1 ────>  DE-HUB  HUB  <──── p2 ────>  NL-EMS  EMSP
+```
+
+| Platform | `identity` | `hub` | Parties | Connected clients |
+|---|---|---|---|---|
+| `p1` | DE-HUB | `false` | IN-CPO `CPO` | NL-EMS `EMSP` |
+| `p2` | DE-HUB | `false` | NL-EMS `EMSP` | IN-CPO `CPO` |
+
+- `hub` is `false` on both records. It says whether the partner is a hub, and neither platform is one.
+- ocpikit does not store the connected clients. Your registry's `listConnectedClients` returns them, from the parties that it already holds and from rules of your own, such as agreements between parties. See [Decide who reaches whom](../guides/hub.md#decide-who-reaches-whom).
+- Each platform sees your hub as in [Through a hub](#through-a-hub): one platform, with the hub and the parties that it reaches.
+- [Your own hub](#your-own-hub) explains the two sets of parties, and [Act as a hub](../guides/hub.md) what your code does.
+
+### Both OCPI versions
+
+A server and a client each use one OCPI version. To support partners on 2.2.1 and on 2.3.0, create a second server and client with the same identities, and with their own base URL and platform registry. A partner registers on one version, so its platform is in the registry of that version. Each topology above applies in each registry. See [Support both OCPI versions](../guides/configure.md#support-both-ocpi-versions).
+
+### Not supported
+
+ocpikit does not support two topologies that OCPI allows or does not describe:
+
+- **One connection for several companies of yours.** OCPI lets one set of credentials list several parties in the same role, for example when a CPO provides white-label services for other CPOs. In ocpikit, a connection belongs to one company of yours, so a CMS registers each CPO with each partner. A partner's credentials can still list several parties, as in [A partner with several parties](#a-partner-with-several-parties).
+- **A hub of yours connected to another hub.** ocpikit is built for a hub whose platforms are CPOs, eMSPs and other parties, not other hubs.
 
 ## Mapping to OCPI terms
 

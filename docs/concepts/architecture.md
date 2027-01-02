@@ -75,6 +75,7 @@ Some decisions depend on your business, and ocpikit leaves them to you:
 ## Out of scope
 
 - **Routing for a hub.** ocpikit can act as a hub: it registers platforms, serves Hub Client Info and checks what each platform sends and reaches. Forwarding, broadcasting and merging lists are your code. See [Act as a hub](../guides/hub.md).
+- **Two topologies.** One connection for several companies of yours, and a hub of yours connected to another hub. See [Not supported](platforms-and-parties.md#not-supported).
 - **OCPP.** Communication with chargers is a separate protocol.
 - **OCPI 2.1.1 and earlier.** The supported versions are 2.2.1 and 2.3.0.
 

@@ -31,7 +31,7 @@ A request from a platform comes from one of its own parties. It is for a party t
 
 ## What you do
 
-- Decide which platforms reach which parties, and return them from `listConnectedClients`.
+- Decide which platforms reach which parties, and return them from `listConnectedClients`. See [Decide who reaches whom](#decide-who-reaches-whom).
 - Forward a request to the platform of the party it is for, and return the answer.
 - Send a push for the hub itself on to every platform that should receive it.
 - Tell each platform when a party that it reaches changes, with `putClientInfo`.
@@ -62,6 +62,51 @@ const hubRegistry: PlatformRegistry = {
 ```
 
 ocpikit calls it for requests and calls that name another party than the hub, for a list or a push of the hub itself that contains the objects of other parties, for Hub Client Info, and for the credentials in OCPI 2.3.0. Keep it quick.
+
+## Decide who reaches whom
+
+ocpikit does not store which platform reaches which party. `listConnectedClients(platformId)` works it out from the records that your registry already holds, with rules of your own where you need them, and ocpikit uses only what it returns.
+
+For example, two platforms are registered with your hub: `p1` for the CPO IN-CPO, and `p2` for the eMSP NL-EMS. [A hub of yours](../concepts/platforms-and-parties.md#a-hub-of-yours) shows their records. When every platform reaches the parties of all the others, as with `memoryPlatformRegistry`, the method reads the parties of the hub's other platforms that are not `SUSPENDED`. Each party keeps its own status:
+
+```sql
+-- The column names are examples: platforms.identity holds your hub's codes.
+SELECT pa.*
+FROM parties pa
+JOIN platforms pl ON pl.id = pa.platform_id
+WHERE pl.identity = (SELECT identity FROM platforms WHERE id = :platformId)
+  AND pl.status <> 'SUSPENDED'
+  AND pa.platform_id <> :platformId;
+```
+
+| Platform | Its parties | Connected clients |
+|---|---|---|
+| `p1` | IN-CPO `CPO` | NL-EMS `EMSP` |
+| `p2` | NL-EMS `EMSP` | IN-CPO `CPO` |
+
+When a party reaches only the partners that it has an agreement with, keep the agreements in a table of your own, with one row for each platform and each party that it reaches. An agreement in both directions is two rows:
+
+| `platform_id` | `country_code` | `party_id` | `role` |
+|---|---|---|---|
+| `p1` | NL | EMS | `EMSP` |
+| `p2` | IN | CPO | `CPO` |
+
+Then join it in the same query:
+
+```sql
+SELECT pa.*
+FROM parties pa
+JOIN platforms pl ON pl.id = pa.platform_id
+JOIN agreements ag ON ag.platform_id = :platformId
+  AND ag.country_code = pa.country_code
+  AND ag.party_id = pa.party_id
+  AND ag.role = pa.role
+WHERE pl.identity = (SELECT identity FROM platforms WHERE id = :platformId)
+  AND pl.status <> 'SUSPENDED'
+  AND pa.platform_id <> :platformId;
+```
+
+The agreements are your hub's own data, and ocpikit never reads them. When one changes, tell the platforms that it concerns, as [Tell a platform of a change](#tell-a-platform-of-a-change) shows.
 
 ## Forward a request
 

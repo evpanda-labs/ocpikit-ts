@@ -16,7 +16,7 @@ The documentation of ocpikit for TypeScript, in reading order: how to build a CP
 |---|---|
 | [OCPI overview](concepts/ocpi-overview.md) | Roles, modules, a typical charging session, and the message format |
 | [Architecture and scope](concepts/architecture.md) | Where ocpikit sits in your stack, what it handles and what it does not |
-| [Platforms, parties and identities](concepts/platforms-and-parties.md) | How ocpikit models companies, connections, registration and hubs |
+| [Platforms, parties and identities](concepts/platforms-and-parties.md) | How ocpikit models companies, connections, registration and hubs, and each topology |
 | [Request lifecycle](concepts/request-lifecycle.md) | Every step of a request, with authentication and validation |
 
 ## Guides

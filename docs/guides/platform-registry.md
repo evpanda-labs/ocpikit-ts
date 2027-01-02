@@ -36,7 +36,7 @@ It stores two types of records:
 | [Platform](../reference/platform-registry.md#platform) | Connection to a partner | Status, a token for each direction, OCPI version, endpoints |
 | [Party](../reference/platform-registry.md#party) | Company and role on a platform, such as the eMSP `IN-VLT` | Status, business details |
 
-ocpikit creates and updates these records when you [register with a partner](registration.md). You only provide the methods that read and save them. [Platforms, parties and identities](../concepts/platforms-and-parties.md) explains the two terms, and the reference lists every field of each record.
+ocpikit creates and updates these records when you [register with a partner](registration.md). You only provide the methods that read and save them. [Platforms, parties and identities](../concepts/platforms-and-parties.md) explains the two terms, and its [Topologies](../concepts/platforms-and-parties.md#topologies) show the records of each setup, from a single CPO to a hub. The reference lists every field of each record.
 
 The registry stores connections and nothing else. Locations, sessions and CDRs stay in your own tables, which your [handlers](handlers.md) use. Your identities are part of the [configuration](configure.md#define-your-identities).
 

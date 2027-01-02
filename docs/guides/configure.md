@@ -132,7 +132,7 @@ await server.createInvite({ name: "Volt Mobility", identity: zap });
 await client.party(volt, { identity: zap }).locations.putLocation(location);
 ```
 
-If your CPOs are stored in a database, `identities` can also be [a function](../reference/configuration.md#identities).
+If your CPOs are stored in a database, `identities` can also be [a function](../reference/configuration.md#identities). [A CMS that hosts several CPOs](../concepts/platforms-and-parties.md#a-cms-that-hosts-several-cpos) shows the platforms that each CPO gets.
 
 ### Mount and start the server
 
