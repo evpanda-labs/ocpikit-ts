@@ -69,7 +69,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome check --error-on-warnings .",
     "fix": "biome check --write .",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-exclude=\"src/gen/**\" --test-coverage-lines=99 --test-coverage-branches=97 --test-coverage-functions=99 \"test/**/*.test.ts\"",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "prepare": "npm run generate",

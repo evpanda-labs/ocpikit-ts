@@ -79,7 +79,9 @@ jobs:
       - run: npm run typecheck
 
       # Includes the validator's cases in test/cases/ and the check that
-      # the handler interfaces name every operation of the documents.
+      # the handler interfaces name every operation of the documents. It
+      # measures the coverage of src/ with Node's test runner and fails below
+      # the floor in package.json.
       - run: npm test
 
       # The two example apps, run against each other from an invite to a

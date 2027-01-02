@@ -25,7 +25,7 @@ npm run check
 |---|---|
 | `npm run check` | Runs the lint, the type check, every test and the build. It must pass before every pull request |
 | `npm run fix` | Fixes the formatting and the lint findings that can be fixed automatically |
-| `npm test` | Runs the tests, including the test of the documentation |
+| `npm test` | Runs the tests, including the test of the documentation, and measures the coverage of `src/` with Node's test runner. It fails below 99 % of lines, 97 % of branches or 99 % of functions |
 | `npm run generate` | Generates `src/gen/` again after a change in `openapi/` |
 | `npm run spec:audit -- <version> <checkout>` | Compares `openapi/` with the specification's tables, after a change to the definitions |
 | `npm run costs:compare -- <checkout>` | Compares `calculateCost` with ocpi-tariffs, after a change to `src/pricing/` |

@@ -39,6 +39,7 @@ The cross-language design is `design/framework.md`; how OCPI is described in Ope
 
 - Node 22.18 or later for everything here: the tests, the scripts and the examples run as TypeScript directly. The published package needs Node 22.
 - `npm run check`: lint, typecheck, tests, build. Run it before every commit.
+- `npm test`: the tests, with the coverage of `src/` measured by Node's own test runner (`src/gen/` left out, no other tool). It fails below 99 % of lines, 97 % of branches or 99 % of functions, the floor set in package.json. A change that falls below it needs tests, not a lower floor.
 - `npm run fix`: Biome formats the code, sorts imports and applies safe lint fixes (`biome.json`; TypeScript, JavaScript and the root JSON files only, not Markdown or YAML). `npm run lint` checks the same without changing anything, and fails on a warning as on an error.
 - `npm run examples`: the two example apps against each other, on localhost ports 4100 and 4200. It needs MongoDB at `localhost:27017` (`docker compose -f examples/emsp/compose.yaml up -d`; CI has a service container). `CPO_PORT`, `EMSP_PORT` and `MONGODB_URL` change the three.
 - `npm run generate`: after changing `openapi/`; runs in Node. `npm ci` and `npm install` run it too (the prepare script). CI installs with `npm ci --ignore-scripts`, then runs it.
