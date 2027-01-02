@@ -46,7 +46,7 @@ Report in each period the dimensions that the tariffs price:
 | MIN_CURRENT, MAX_CURRENT | An element has `min_current` or `max_current` |
 | MIN_POWER, MAX_POWER | An element has `min_power` or `max_power` |
 
-The times, dates and days in a tariff are local to the charger, so `calculateCost` reads them in `timeZone`, with its daylight saving.
+The times, dates and days in a tariff are local to the charger, so `calculateCost` reads the start of each period in `timeZone`, with its daylight saving. See [Clock changes](#clock-changes).
 
 > **Note:** An eMSP reads the time zone from the CPO's Location, as a CDR's location has none.
 
@@ -54,7 +54,9 @@ For `decimals`, use the minor units of the currency: 2 for EUR, USD and INR, 0 f
 
 ## How the cost is calculated
 
-The rules are the specification's where it is clear, and those of EVPanda's hub where it is not, so that both give the same price for the same periods. [Assumptions](#assumptions) lists the places that the steps do not cover.
+The rules are the specification's where it is clear, and those of EVPanda's hub where it is not. [Assumptions](#assumptions) lists the places that the steps do not cover.
+
+Each period is priced as things are at its start. OCPI requires the CPO to start a new period each time another price becomes active: "When an energy changes in price after 17:00. The CPO has to start a new Charging Period at 17:00." A period that runs past such a moment is priced at the price of its start, and `calculateCost` does not split it.
 
 ```text
   tariffs, periods, end, timeZone, decimals   (2.2.1 or 2.3.0 objects)
@@ -63,13 +65,12 @@ The rules are the specification's where it is clear, and those of EVPanda's hub 
    1. Check the input ──── not valid ──▶ throws
    2. Pick the tariff of each period
    3. Read each period: energy, charging, parking and reservation time
-   4. Cut periods where a price can change inside them
-   5. For each piece and each dimension, find the element that prices it
-   6. Cost each piece: volume × price, and each FLAT once
-   7. Apply step_size once for the session
-   8. Add the taxes of each item
-   9. Apply min_price and max_price, for each tariff
-  10. Round each item once: every total is the sum of its items
+   4. For each period and each dimension, find the element that prices it
+   5. Cost each period: volume × price, and each FLAT once
+   6. Apply step_size once for the session
+   7. Add the taxes of each item
+   8. Apply min_price and max_price, for each tariff
+   9. Round each item once: every total is the sum of its items
         │  written as the version's Price
         ▼
   totals, issues
@@ -87,21 +88,17 @@ A period's `tariff_id` names its tariff, case-insensitively. A period without on
 
 A period lasts until the next period starts, or until `end`, and its time runs in this order: reservation, charging, then parking. ENERGY, or ENERGY_IMPORT when there is no ENERGY, is the energy charged. TIME, PARKING_TIME and RESERVATION_TIME are hours. The current and the power are kept for the restrictions.
 
-### 4. Cut where a price can change
+### 4. Find the element
 
-A period is cut where a price can change inside it, and each piece is priced on its own, with the energy spread evenly over the charging time. It is cut at each `start_time` and `end_time` of the tariff, at midnight when an element restricts dates or days, at each clock change of `timeZone`, and at each `min_duration`, `max_duration`, `min_kwh` and `max_kwh`.
-
-### 5. Find the element
-
-Each dimension, on its own, is priced by the first element that has a component of it and whose restrictions all hold at the start of the piece. When none matches, the dimension is free for the piece. In an element with two components of one dimension, only the first is used. Every minimum is inclusive and every maximum exclusive: `min_kwh` 10 holds at 10 kWh, and `max_kwh` 10 does not.
+Each dimension, on its own, is priced by the first element that has a component of it and whose restrictions all hold at the start of the period. When none matches, the dimension is free for the period. In an element with two components of one dimension, only the first is used. Every minimum is inclusive and every maximum exclusive: `min_kwh` 10 holds at 10 kWh, and `max_kwh` 10 does not.
 
 | Restriction | How it is read |
 |---|---|
-| `start_time`, `end_time` | The local time. An `end_time` before the `start_time` runs past midnight, and `00:00` as `end_time` is the end of the day |
-| `start_date`, `end_date` | The local date |
-| `day_of_week` | The local day |
-| `min_kwh`, `max_kwh` | The energy charged before the piece |
-| `min_duration`, `max_duration` | The seconds since charging started |
+| `start_time`, `end_time` | The local time at the start of the period. An `end_time` before the `start_time` runs past midnight, and `00:00` as `end_time` is the end of the day |
+| `start_date`, `end_date` | The local date at the start of the period |
+| `day_of_week` | The local day at the start of the period |
+| `min_kwh`, `max_kwh` | The energy charged before the period |
+| `min_duration`, `max_duration` | The seconds from the start of charging to the start of the period |
 | `min_current`, `max_current` | The period's MIN_CURRENT for a minimum and MAX_CURRENT for a maximum, or else its CURRENT |
 | `min_power`, `max_power` | The same, with MIN_POWER, MAX_POWER and POWER |
 | `reservation` | Applies only to reservation time, as the next table shows |
@@ -115,15 +112,15 @@ Reservation time is priced only by the elements with a `reservation` restriction
 | RESERVATION_TIME, with nothing after it | The `RESERVATION_EXPIRES` elements first, then the `RESERVATION` elements |
 | RESERVATION_EXPIRES, 2.3.0 only | The same as an expired reservation |
 
-### 6. Cost each piece
+### 5. Cost each period
 
-Each piece costs its volume times the price. The pieces of one period that follow each other at the same component are added into one item, and a piece that no element prices ends the item before it. A FLAT is charged once for each tariff: for charging, in `total_fixed_cost`; for parking, from an element that prices only PARKING_TIME and FLAT, in `total_parking_cost`; and for a reservation, in `total_reservation_cost`.
+Each dimension of a period costs its volume times the price, as one item. A FLAT is charged once for each tariff: for charging, in `total_fixed_cost`; for parking, from an element that prices only PARKING_TIME and FLAT, in `total_parking_cost`; and for a reservation, in `total_reservation_cost`.
 
-### 7. step_size
+### 6. step_size
 
 OCPI applies `step_size` once for each session, to what was billed, and the extra goes on the last item. The energy is rounded up, in Wh, to the `step_size` of the last ENERGY item. Of TIME and PARKING_TIME, only the one billed last is rounded, in seconds, as OCPI's example of 21 minutes of charging and 7 of parking shows. A reservation's time is rounded on its own. A `step_size` of 0 does not round, and negative energy is not rounded.
 
-### 8. Taxes
+### 7. Taxes
 
 | `tax_included` | With `vat` | Without `vat` |
 |---|---|---|
@@ -133,7 +130,7 @@ OCPI applies `step_size` once for each session, to what was billed, and the extr
 
 In 2.3.0, a Price lists its taxes, one entry for each rate. In 2.2.1, it has `excl_vat` and `incl_vat`.
 
-### 9. Limits
+### 8. Limits
 
 For each tariff, the total of its items, reservation included, is raised to its `min_price` or lowered to its `max_price`, before and after taxes each on its own. The items stay as they are, and only `total_cost` changes, by the difference between the rounded limit and the rounded sum of the items. See [min_price and max_price](../reference/pricing.md#min_price-and-max_price).
 
@@ -165,13 +162,30 @@ Where OCPI does not say how to price, and the steps above do not say, `calculate
 | A period that does not report the current or power | The element that restricts it does not apply, with the issue `current_unknown` or `power_unknown` |
 | An empty `day_of_week` | Every day, as OCPI reads an empty list as a missing field |
 | `start_time` equal to `end_time` | The whole day |
-| A local time that a clock change skips | It does not occur that day. A time that occurs twice is in the restriction both times |
 | A period without TIME | Its charging time is its length, less its parking and reservation time, with the issue `time_derived` |
 | TIME and PARKING_TIME | Read to the whole second, so 0.6667 hours is 40 minutes |
 | RESERVATION_OVERTIME, in 2.3.0 | Priced as charging or parking time, with the issue `reservation_overtime`. The reservation before it has not expired |
 | A limit with only its amount before taxes | Moves the amount after taxes at the session's own rate, or at the tariff's one rate when the session cost nothing |
 | Several tariffs, and no `tariff_id` | The first tariff valid when the session starts, or the first tariff if none is valid, with the issue `tariff_assumed` |
 | A period outside its tariff's dates | Still priced by that tariff, with the issue `tariff_not_valid` |
+
+## Clock changes
+
+A period's start is a moment in UTC, and a moment in UTC has one local time, also on a day the clock changes. `calculateCost` reads that local time once for each period, and needs no other rule for daylight saving. In Amsterdam, a tariff of 0.40 for each kWh from 08:00 to 20:00, and 0.25 at other times, prices a night of charging like this:
+
+| Period starts, UTC | Local time | Price |
+|---|---|---|
+| 27 March 2027, 18:00 | 19:00 | 0.40 |
+| 27 March 2027, 19:00 | 20:00 | 0.25 |
+| 28 March 2027, 01:00, as the clock moves forward | 03:00 | 0.25 |
+| 28 March 2027, 06:00 | 08:00 | 0.40 |
+
+The two cases that are special on a clock change follow from this:
+
+- **The clock moves forward:** no period starts in the hour that is skipped, so a `start_time` of `02:30` applies from the first period that starts after the change.
+- **The clock moves back:** the hour from 02:00 to 03:00 occurs twice, so a period that starts in either of them is in a restriction from `02:00` to `03:00`. OCPI cannot say "only the first 02:30", as its tariffs have times of day and not moments.
+
+The time zone is not in a CDR: its `cdr_location` has none, in 2.2.1 and in 2.3.0. Take it from the Location, whose `time_zone` OCPI requires.
 
 ## Examples
 
@@ -194,15 +208,23 @@ This tariff charges 18 INR for each kWh, 24 INR between 18:00 and 22:00, and 60 
 }
 ```
 
-A driver charges 15 kWh from 17:30 to 18:30, India time, and stays 22 minutes more. The CPO reports one period for the charging, and one for the parking:
+A driver charges 15 kWh from 17:30 to 18:30, India time, and stays 22 minutes more. The price changes at 18:00, so the CPO starts a new period there, and one more for the parking:
 
 ```ts
 const periods: ocpi.ChargingPeriod[] = [
   {
     start_date_time: DateTime.of("2026-12-30T12:00:00Z"),
     dimensions: [
-      { type: "ENERGY", volume: Decimal.of("15") },
-      { type: "TIME", volume: Decimal.of("1") },
+      { type: "ENERGY", volume: Decimal.of("7.5") },
+      { type: "TIME", volume: Decimal.of("0.5") },
+    ],
+    tariff_id: CiString.of("AC-22"),
+  },
+  {
+    start_date_time: DateTime.of("2026-12-30T12:30:00Z"),
+    dimensions: [
+      { type: "ENERGY", volume: Decimal.of("7.5") },
+      { type: "TIME", volume: Decimal.of("0.5") },
     ],
     tariff_id: CiString.of("AC-22"),
   },
@@ -226,7 +248,7 @@ total_parking_cost {"excl_vat":25.00,"incl_vat":29.50}
 total_cost {"excl_vat":340.00,"incl_vat":401.20}
 ```
 
-The first period runs past 18:00, where the price changes, so it is cut there: half its energy at 18 INR, 135.00, and half at 24 INR, 180.00. The parking is billed per 5 minutes, so its 22 minutes are billed as 25, at 60 INR an hour. The total after taxes, 401.20, is the sum of the energy and the parking, so an invoice can list them as its lines.
+The first period starts at 17:30, so its 7.5 kWh cost 18 INR each, 135.00. The second starts at 18:00, so its 7.5 kWh cost 24 INR each, 180.00. Had the CPO sent one period from 17:30, all 15 kWh would cost 18 INR each. The parking is billed per 5 minutes, so its 22 minutes are billed as 25, at 60 INR an hour. The total after taxes, 401.20, is the sum of the energy and the parking, so an invoice can list them as its lines.
 
 ### Rounding each item
 
@@ -384,7 +406,7 @@ Every issue is listed in [Issues](../reference/pricing.md#issues). Fix the perio
 
 ## Compared with ocpi-tariffs
 
-[A script](https://github.com/evpanda-labs/ocpikit-ts/blob/master/scripts/compare-costs.ts) also prices the OCPI 2.2.1 test data of [ocpi-tariffs](https://codeberg.org/tandemdrive/ocpi-tariffs), TandemDrive's cost calculator in Rust, at commit `65c9daa`. The data has 15 CDRs with their totals, and 100 generated sessions with the totals expected, each within a tolerance, mostly 0.10. 10 of the CDRs agree to the cent, and 92 of the sessions agree within their tolerance. The others differ for these reasons:
+[A script](https://github.com/evpanda-labs/ocpikit-ts/blob/master/scripts/compare-costs.ts) also prices the OCPI 2.2.1 test data of [ocpi-tariffs](https://codeberg.org/tandemdrive/ocpi-tariffs), TandemDrive's cost calculator in Rust, at commit `65c9daa`. The data has 15 CDRs with their totals, and 100 generated sessions with the totals expected, each within a tolerance, mostly 0.10. The script starts a new period in each session wherever a price can change, as a CPO must and as TandemDrive's generator does. 10 of the CDRs agree to the cent, and 92 of the sessions agree within their tolerance. The others differ for these reasons:
 
 | Cases | ocpi-tariffs | `calculateCost` |
 |---|---|---|

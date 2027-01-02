@@ -1,8 +1,9 @@
 // The cost calculation, written once for every OCPI version: src/pricing/cost.ts
 // reads a version's tariffs and charging periods into the form below, and
-// writes the result as that version's Price. docs/reference/pricing.md
-// describes each step; the rule is the specification's where it is clear, and
-// that of EVPanda's hub where it is not, so both give the same price.
+// writes the result as that version's Price. docs/guides/costs.md describes
+// each step; the rule is the specification's where it is clear, and that of
+// EVPanda's hub where it is not. A period is priced as things are at its
+// start: OCPI has the CPO start a new period wherever a price changes.
 //
 // Every number is exact (Fraction). A volume is read to the whole second, as
 // step_size counts it, and money is rounded once per item, at the end.
@@ -187,12 +188,14 @@ interface Piece {
   /** Milliseconds. */
   start: Fraction;
   length: Fraction;
+  /** The start of its period, where it is priced, in milliseconds. */
+  pricedAt: Fraction;
   kwh: Fraction;
   current: Measure;
   power: Measure;
-  /** The energy used before the piece, in kWh. */
+  /** The energy used before its period, in kWh. */
   kwhBefore: Fraction;
-  /** Seconds since charging, or the reservation, began. */
+  /** Seconds from the start of charging, or of the reservation, to the start of its period: 0 when that is later. */
   since: Fraction;
 }
 
@@ -212,16 +215,6 @@ interface Item {
   stepUp: Fraction;
 }
 
-/** The moments where a tariff's restrictions change. */
-interface Changes {
-  /** Minutes of the day. */
-  clock: number[];
-  /** Seconds since charging began. */
-  durations: number[];
-  /** Energy used, in kWh. */
-  kwh: Fraction[];
-}
-
 export const hours = (ms: Fraction): Fraction => ms.over(HOUR_MS);
 
 /** OCPI's hours, read to the whole second, as milliseconds: 0.6667 hours is 40 minutes. */
@@ -234,7 +227,7 @@ const validAt = (tariff: TariffIn, ms: number): boolean =>
 export function calculate(input: CalculationIn): CalculationOut {
   const issues = new Issues();
   const tariffOf = periodTariffs(input, issues);
-  const pieces = cut(placed(read(input, tariffOf, issues)), input.zone);
+  const pieces = placed(read(input, tariffOf, issues));
   const items = priced(pieces, input.zone, issues);
   stepUp(items);
   const out = items.map((item): ItemOut => {
@@ -373,6 +366,7 @@ function read(input: CalculationIn, tariffOf: (TariffIn | undefined)[], issues: 
         expired: false,
         start: at,
         length: ms,
+        pricedAt: start,
         kwh: Fraction.ZERO,
         current: IDLE,
         power: IDLE,
@@ -399,83 +393,25 @@ function read(input: CalculationIn, tariffOf: (TariffIn | undefined)[], issues: 
   return pieces;
 }
 
-/** Each piece with the energy used before it, and the seconds since charging (or the reservation) began. */
+/** Each piece with the energy used before its period, and the seconds from the start of charging (or of the reservation) to its period's start. */
 function placed(pieces: Piece[]): Piece[] {
   const charging = pieces.find((p) => p.kind !== "reservation")?.start ?? Fraction.ZERO;
   const reservation = pieces.find((p) => p.kind === "reservation")?.start ?? Fraction.ZERO;
   let kwh = Fraction.ZERO;
+  let period = -1;
+  let before = Fraction.ZERO;
   return pieces.map((piece) => {
-    const base = piece.kind === "reservation" ? reservation : charging;
-    const kwhBefore = piece.kind === "reservation" ? Fraction.ZERO : kwh;
+    if (piece.period !== period) {
+      period = piece.period;
+      before = kwh;
+    }
     if (piece.kind !== "reservation") kwh = kwh.plus(piece.kwh);
-    return { ...piece, kwhBefore, since: piece.start.minus(base).over(SECOND_MS) };
+    const since = piece.pricedAt.minus(piece.kind === "reservation" ? reservation : charging).over(SECOND_MS);
+    return { ...piece, kwhBefore: piece.kind === "reservation" ? Fraction.ZERO : before, since: since.sign() < 0 ? Fraction.ZERO : since };
   });
 }
 
-// Step 4: cut each piece where a restriction of its tariff changes.
-
-function changesOf(tariff: TariffIn): Changes {
-  const clock = new Set<number>();
-  const durations = new Set<number>();
-  const kwh: Fraction[] = [];
-  for (const { restrictions: r } of tariff.elements) {
-    if (!r) continue;
-    if (r.startTime !== undefined) clock.add(r.startTime);
-    if (r.endTime !== undefined) clock.add(r.endTime % 1440);
-    // A date or a day changes at midnight.
-    if (r.startDate !== undefined || r.endDate !== undefined || r.dayOfWeek !== undefined) clock.add(0);
-    if (r.minDuration !== undefined) durations.add(r.minDuration);
-    if (r.maxDuration !== undefined) durations.add(r.maxDuration);
-    for (const k of [r.minKwh, r.maxKwh]) if (k && !kwh.some((x) => x.equals(k))) kwh.push(k);
-  }
-  return { clock: [...clock], durations: [...durations], kwh };
-}
-
-function cut(pieces: Piece[], zone: Zone): Piece[] {
-  const known = new Map<TariffIn, Changes>();
-  return pieces.flatMap((piece) => {
-    const { tariff } = piece;
-    if (!tariff) return [piece];
-    const changes = known.get(tariff) ?? changesOf(tariff);
-    known.set(tariff, changes);
-    // Where to cut, as shares of the piece: those inside it.
-    const at: Fraction[] = [];
-    const add = (f: Fraction) => {
-      if (f.sign() > 0 && f.compare(Fraction.ONE) < 0) at.push(f);
-    };
-    if (piece.length.sign() > 0) {
-      const end = piece.start.plus(piece.length);
-      if (changes.clock.length > 0) {
-        for (const ms of zone.changes(Math.floor(piece.start.toNumber()), Math.ceil(end.toNumber()), changes.clock)) {
-          add(Fraction.of(ms).minus(piece.start).over(piece.length));
-        }
-      }
-      for (const seconds of changes.durations) add(Fraction.of(seconds).minus(piece.since).times(SECOND_MS).over(piece.length));
-    }
-    if (piece.kind === "charging" && piece.kwh.sign() > 0) {
-      for (const kwh of changes.kwh) add(kwh.minus(piece.kwhBefore).over(piece.kwh));
-    }
-    if (at.length === 0) return [piece];
-    at.sort((a, b) => a.compare(b));
-    // Each once: two restrictions can change at the same moment.
-    const once = at.filter((f, i) => i === 0 || !f.equals(at[i - 1] as Fraction));
-    const bounds = [Fraction.ZERO, ...once, Fraction.ONE];
-    return bounds.slice(1).map((high, i): Piece => {
-      const low = bounds[i] ?? Fraction.ZERO;
-      const share = high.minus(low);
-      return {
-        ...piece,
-        start: piece.start.plus(piece.length.times(low)),
-        length: piece.length.times(share),
-        kwh: piece.kwh.times(share),
-        kwhBefore: piece.kwhBefore.plus(piece.kwh.times(low)),
-        since: piece.since.plus(piece.length.times(low).over(SECOND_MS)),
-      };
-    });
-  });
-}
-
-// Steps 5 and 6: the element of each dimension, and its cost.
+// Steps 4 and 5: the element of each dimension, and its cost.
 
 interface Found {
   element: number;
@@ -483,13 +419,13 @@ interface Found {
   price: ComponentIn;
 }
 
-/** Where the piece is priced: its tariff, and the local time at its start. */
+/** Where the piece is priced: its tariff, and the local time at the start of its period. */
 interface At {
   tariff: TariffIn;
   local: LocalTime;
 }
 
-/** The first element with a component of the dimension whose restrictions all hold at the start of the piece. */
+/** The first element with a component of the dimension whose restrictions all hold at the start of the piece's period. */
 function find(piece: Piece, at: At, type: Dimension, issues: Issues): Found | undefined {
   const wants: (string | undefined)[] = piece.kind !== "reservation" ? [undefined] : piece.expired ? ["RESERVATION_EXPIRES", "RESERVATION"] : ["RESERVATION"];
   for (const want of wants) {
@@ -568,13 +504,11 @@ function parkingAlone(element: ElementIn | undefined): boolean {
 
 /**
  * For each tariff, its charging and parking together, and its reservation:
- * whether the FLAT of charging and that of parking are charged, each once, and
- * the last item of each dimension, which a later piece at the same price adds to.
+ * whether the FLAT of charging and that of parking are charged, each once.
  */
 interface Group {
   flatCharging: boolean;
   flatParking: boolean;
-  last: Map<Dimension, Item>;
 }
 
 function priced(pieces: Piece[], zone: Zone, issues: Issues): Item[] {
@@ -585,9 +519,9 @@ function priced(pieces: Piece[], zone: Zone, issues: Issues): Item[] {
     if (!tariff) continue;
     const reservation = piece.kind === "reservation";
     const key = `${tariff.index} ${reservation}`;
-    const group = groups.get(key) ?? { flatCharging: false, flatParking: false, last: new Map<Dimension, Item>() };
+    const group = groups.get(key) ?? { flatCharging: false, flatParking: false };
     groups.set(key, group);
-    const at: At = { tariff, local: zone.local(piece.start.toNumber()) };
+    const at: At = { tariff, local: zone.local(piece.pricedAt.toNumber()) };
     const end = piece.start.plus(piece.length);
     const item = (found: Found, type: Dimension, partOf: CostPart, used: Fraction): Item => ({
       period: piece.period,
@@ -615,22 +549,7 @@ function priced(pieces: Piece[], zone: Zone, issues: Issues): Item[] {
     }
     const bill = (type: Dimension, volume: Fraction, partOf: CostPart) => {
       const found = find(piece, at, type, issues);
-      // A piece that no element prices ends the item before it: the next one starts a new item.
-      if (!found) {
-        group.last.delete(type);
-        return;
-      }
-      if (volume.sign() === 0) return;
-      const last = group.last.get(type);
-      // The same price, in the same period and without a gap: one item.
-      if (last && last.period === piece.period && last.element === found.element && last.component === found.component) {
-        last.used = last.used.plus(volume);
-        last.end = end;
-        return;
-      }
-      const added = item(found, type, partOf, volume);
-      items.push(added);
-      group.last.set(type, added);
+      if (found && volume.sign() !== 0) items.push(item(found, type, partOf, volume));
     };
     const time = hours(piece.length);
     if (piece.kind === "charging") {
@@ -645,7 +564,7 @@ function priced(pieces: Piece[], zone: Zone, issues: Issues): Item[] {
   return items;
 }
 
-// Step 7: step_size, once for the session's energy, once for its time, and once for the reservation's time.
+// Step 6: step_size, once for the session's energy, once for its time, and once for the reservation's time.
 
 function stepUp(items: Item[]): void {
   const lasts = new Map<string, Item>();
@@ -665,7 +584,7 @@ function stepUp(items: Item[]): void {
   }
 }
 
-// Steps 8 and 10: the taxes of each item, each amount rounded once.
+// Steps 7 and 9: the taxes of each item, each amount rounded once.
 
 function itemMoney(item: Item, input: CalculationIn, issues: Issues): Money {
   const places = input.decimals;
@@ -695,7 +614,7 @@ function itemMoney(item: Item, input: CalculationIn, issues: Issues): Money {
   }
 }
 
-// Step 9: each tariff's min_price, then its max_price.
+// Step 8: each tariff's min_price, then its max_price.
 
 /** The VAT rate of every price component of the tariff, when there is one. */
 function singleRate(tariff: TariffIn, noVatMeansNone: boolean): { rate: Fraction; text?: Decimal | undefined } | undefined {

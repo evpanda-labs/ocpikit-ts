@@ -15,7 +15,6 @@ import { describe, test } from "node:test";
 import { CiString, DateTime, Decimal, type Issue, OcpikitError, v221, v230 } from "../src/index.ts";
 import { costDetailIn } from "../src/pricing/cost.ts";
 import type { CostDetailOf } from "../src/pricing/types.ts";
-import { Zone } from "../src/pricing/zone.ts";
 
 type Version = "2.2.1" | "2.3.0";
 type Tariff = v221.Tariff | v230.Tariff;
@@ -522,13 +521,20 @@ describe("calculateCost: where OCPI does not say how to price", () => {
     }
   });
 
-  test("a period is cut where a price changes inside it", () => {
+  test("a period is priced as things are at its start: a price that changes inside it applies from the next period", () => {
     for (const version of VERSIONS) {
       const byKwh = tariff(version, [
         { price_components: [{ type: "ENERGY", price: 0.3, step_size: 1 }], restrictions: { max_kwh: 10 } },
         { price_components: [{ type: "ENERGY", price: 0.2, step_size: 1 }] },
       ]);
-      const kwh = cost(version, { tariffs: [byKwh], periods: [period(at(T0), { ENERGY: 15, TIME: 1 })], end: at(T0, 60) });
+      // One period: its 15 kWh at the price of its start, when none had been charged.
+      assertTotal(cost(version, { tariffs: [byKwh], periods: [period(at(T0), { ENERGY: 15, TIME: 1 })], end: at(T0, 60) }), "4.50", "4.50", "one period");
+      // The CPO starts a new period at 10 kWh, as OCPI asks.
+      const kwh = cost(version, {
+        tariffs: [byKwh],
+        periods: [period(at(T0), { ENERGY: 10, TIME: 40 / 60 }), period(at(T0, 40), { ENERGY: 5, TIME: 20 / 60 })],
+        end: at(T0, 60),
+      });
       assertTotal(kwh, "4.00", "4.00", "at 10 kWh");
       assert.deepEqual(
         kwh.items.map((i) => [i.start, i.end, i.volume.toString(), i.elementIndex]),
@@ -537,24 +543,27 @@ describe("calculateCost: where OCPI does not say how to price", () => {
           ["2026-10-20T08:40:00Z", "2026-10-20T09:00:00Z", "5", 1],
         ],
       );
-      // 6.4 kWh in 40 minutes: the first 30 are free, and 1.6 kWh is charged in the last 10.
+      // The first 30 minutes are free: 4.8 kWh in them, and 1.6 kWh in the period after.
+      const tariffs = [example(version, "tariffrestriction_example_max_duration")];
+      assertTotal(cost(version, { tariffs, periods: [period(at(T0), { ENERGY: 6.4 })], end: at(T0, 40) }), "0.00", "0.00", "one period, free at its start");
       const byDuration = cost(version, {
-        tariffs: [example(version, "tariffrestriction_example_max_duration")],
-        periods: [period(at(T0), { ENERGY: 6.4 })],
+        tariffs,
+        periods: [period(at(T0), { ENERGY: 4.8 }), period(at(T0, 30), { ENERGY: 1.6 })],
         end: at(T0, 40),
       });
       assertTotal(byDuration, "0.40", "0.48", "at 30 minutes");
       const days = (list: string[]) => tariff(version, [{ price_components: [{ type: "TIME", price: 2, step_size: 1 }], restrictions: { day_of_week: list } }]);
-      const night = [period(at("2026-10-20T21:00:00Z"), { TIME: 2 })];
-      const both = cost(version, { tariffs: [days(["TUESDAY", "WEDNESDAY"])], periods: night, end: at("2026-10-20T23:00:00Z") });
+      // 23:00 on Tuesday to 01:00 on Wednesday, in Amsterdam.
+      const night = { periods: [period(at("2026-10-20T21:00:00Z"), { TIME: 2 })], end: at("2026-10-20T23:00:00Z") };
+      const both = cost(version, { tariffs: [days(["TUESDAY", "WEDNESDAY"])], ...night });
       assertTotal(both, "4.00", "4.00", "past midnight, the same price");
       assert.equal(both.items.length, 1);
-      assertTotal(
-        cost(version, { tariffs: [days(["TUESDAY"])], periods: night, end: at("2026-10-20T23:00:00Z") }),
-        "2.00",
-        "2.00",
-        "past midnight, into a free day",
-      );
+      assertTotal(cost(version, { tariffs: [days(["TUESDAY"])], ...night }), "4.00", "4.00", "past midnight in one period: Tuesday's price");
+      const split = {
+        periods: [period(at("2026-10-20T21:00:00Z"), { TIME: 1 }), period(at("2026-10-20T22:00:00Z"), { TIME: 1 })],
+        end: at("2026-10-20T23:00:00Z"),
+      };
+      assertTotal(cost(version, { tariffs: [days(["TUESDAY"])], ...split }), "2.00", "2.00", "a new period at midnight, into a free day");
     }
   });
 
@@ -754,26 +763,30 @@ describe("calculateCost: times, dates and days", () => {
       { price_components: [{ type: "TIME", price: 0, step_size: 1 }] },
     ]);
 
-  test("the clock going back: 02:00 to 03:00 comes twice", () => {
+  test("the clock going back: a period that starts at 02:30 twice is in 02:00 to 03:00 both times", () => {
     for (const version of VERSIONS) {
-      // 25 October 2026: 03:00 summer time is 02:00 winter time, at 01:00 UTC. 23:00 to 03:00 UTC is 01:00 to 04:00 local, four hours.
-      const result = cost(version, {
-        tariffs: [byHour(version, { start_time: "02:00", end_time: "03:00" })],
-        periods: [period(at("2026-10-24T23:00:00Z"), { TIME: 4 })],
-        end: at("2026-10-25T03:00:00Z"),
-      });
+      // 25 October 2026: 03:00 summer time is 02:00 winter time, at 01:00 UTC. Hourly periods from 23:00 UTC start at 01:00, 02:00, 02:00 and 03:00 local.
+      const tariffs = [byHour(version, { start_time: "02:00", end_time: "03:00" })];
+      const hourly = ["2026-10-24T23:00:00Z", "2026-10-25T00:00:00Z", "2026-10-25T01:00:00Z", "2026-10-25T02:00:00Z"].map((t) => period(at(t), { TIME: 1 }));
+      const result = cost(version, { tariffs, periods: hourly, end: at("2026-10-25T03:00:00Z") });
       assertTotal(result, "2.00", "2.00", version);
       assert.deepEqual(
         result.items.filter((i) => i.elementIndex === 0).map((i) => [i.start, i.end]),
-        [["2026-10-25T00:00:00Z", "2026-10-25T02:00:00Z"]],
+        [
+          ["2026-10-25T00:00:00Z", "2026-10-25T01:00:00Z"],
+          ["2026-10-25T01:00:00Z", "2026-10-25T02:00:00Z"],
+        ],
       );
+      // One period for all four hours is priced at its start, 01:00.
+      const whole = cost(version, { tariffs, periods: [period(at("2026-10-24T23:00:00Z"), { TIME: 4 })], end: at("2026-10-25T03:00:00Z") });
+      assertTotal(whole, "0.00", "0.00", "one period");
     }
   });
 
-  test("the clock going forward: 02:00 to 03:00 does not come", () => {
+  test("the clock going forward: no period starts between 02:00 and 03:00", () => {
     for (const version of VERSIONS) {
-      // 29 March 2026: 02:00 winter time is 03:00 summer time, at 01:00 UTC.
-      const periods = [period(at("2026-03-29T00:00:00Z"), { TIME: 2 })];
+      // 29 March 2026: 02:00 winter time is 03:00 summer time, at 01:00 UTC. The two periods start at 01:00 and 03:00 local.
+      const periods = [period(at("2026-03-29T00:00:00Z"), { TIME: 1 }), period(at("2026-03-29T01:00:00Z"), { TIME: 1 })];
       const end = at("2026-03-29T02:00:00Z");
       assertTotal(cost(version, { tariffs: [byHour(version, { start_time: "02:00", end_time: "03:00" })], periods, end }), "0.00", "0.00", "the skipped hour");
       assertTotal(cost(version, { tariffs: [byHour(version, { start_time: "01:00", end_time: "04:00" })], periods, end }), "2.00", "2.00", "around it");
@@ -783,53 +796,34 @@ describe("calculateCost: times, dates and days", () => {
 
   test("times of day: past midnight, 00:00 as the end, and the same start and end", () => {
     for (const version of VERSIONS) {
-      // 21:00 to 23:00 local.
-      const evening = { periods: [period(local("21:00"), { TIME: 2 })], end: local("21:00", 120) };
+      // 21:00 and 22:00 local.
+      const evening = { periods: [period(local("21:00"), { TIME: 1 }), period(local("22:00"), { TIME: 1 })], end: local("23:00") };
       assertTotal(cost(version, { tariffs: [byHour(version, { start_time: "22:00", end_time: "06:00" })], ...evening }), "1.00", "1.00", "22:00 to 06:00");
-      // 23:00 to 01:00 local.
-      const midnight = { periods: [period(local("23:00"), { TIME: 2 })], end: local("23:00", 120) };
+      // 23:00 and 00:00 local.
+      const midnight = { periods: [period(local("23:00"), { TIME: 1 }), period(local("23:00", 60), { TIME: 1 })], end: local("23:00", 120) };
       assertTotal(cost(version, { tariffs: [byHour(version, { start_time: "18:00", end_time: "00:00" })], ...midnight }), "1.00", "1.00", "18:00 to 00:00");
+      assertTotal(cost(version, { tariffs: [byHour(version, { start_time: "22:00", end_time: "06:00" })], ...midnight }), "2.00", "2.00", "past midnight");
       assertTotal(cost(version, { tariffs: [byHour(version, { start_time: "08:00", end_time: "08:00" })], ...evening }), "2.00", "2.00", "all day");
     }
   });
 
-  test("a piece that no element prices ends the item before it", () => {
+  test("each period is its own item, and one that no element prices costs nothing", () => {
     for (const version of VERSIONS) {
       const night = tariff(version, [
         { price_components: [{ type: "PARKING_TIME", price: 1, step_size: 1 }], restrictions: { start_time: "22:00", end_time: "07:00" } },
       ]);
-      // Parked from 06:00 to 23:00: an hour before 07:00 and an hour after 22:00, and free in between.
-      const result = cost(version, { tariffs: [night], periods: [period(local("06:00"), { PARKING_TIME: 17 })], end: local("23:00") });
+      // Parked from 06:00 to 23:00, with new periods at 07:00 and 22:00: an hour at each end, free in between.
+      const periods = [period(local("06:00"), { PARKING_TIME: 1 }), period(local("07:00"), { PARKING_TIME: 15 }), period(local("22:00"), { PARKING_TIME: 1 })];
+      const result = cost(version, { tariffs: [night], periods, end: local("23:00") });
       assertTotal(result, "2.00", "2.00", version);
       assert.deepEqual(
-        result.items.map((i) => [i.start, i.end, i.volume.toString()]),
+        result.items.map((i) => [i.periodIndex, i.start, i.end, i.volume.toString()]),
         [
-          ["2026-10-20T04:00:00Z", "2026-10-20T05:00:00Z", "1"],
-          ["2026-10-20T20:00:00Z", "2026-10-20T21:00:00Z", "1"],
+          [0, "2026-10-20T04:00:00Z", "2026-10-20T05:00:00Z", "1"],
+          [2, "2026-10-20T20:00:00Z", "2026-10-20T21:00:00Z", "1"],
         ],
       );
     }
-  });
-
-  test("times of day are looked for in the first ten years of a piece, in every time zone", () => {
-    const from = Date.parse("2026-01-01T10:00:00Z");
-    const to = Date.parse("2226-01-01T00:00:00Z");
-    for (const name of ["UTC", "Asia/Kolkata", "Europe/Amsterdam"]) {
-      const midnights = new Zone(name).changes(from, to, [0]);
-      const last = midnights.at(-1) ?? from;
-      assert.ok(midnights.length >= 3660 && last < from + 3661 * 86_400_000, `${name}: ${midnights.length}, the last ${new Date(last).toISOString()}`);
-    }
-  });
-
-  test("the search for changes of offset ends, whatever the clock says", () => {
-    class Broken extends Zone {
-      override offset(): number {
-        return Number.NaN;
-      }
-    }
-    const from = Date.parse("2026-01-01T00:00:00Z");
-    const changes = new Broken("UTC").changes(from, from + 30 * 86_400_000, [0]);
-    assert.ok(changes.length <= 1000, String(changes.length));
   });
 
   test("each bound: a start is in, an end is out", () => {
@@ -845,8 +839,16 @@ describe("calculateCost: times, dates and days", () => {
       assert.equal(priced({ min_kwh: 0 }), "1.00");
       assert.equal(priced({ max_kwh: 0 }), "0.00");
       assert.equal(priced({ min_duration: 0 }), "1.00");
-      assert.equal(priced({ max_duration: 1800 }), "0.50");
-      assert.equal(priced({ min_duration: 1800 }), "0.50");
+      assert.equal(priced({ max_duration: 1800 }), "1.00");
+      assert.equal(priced({ min_duration: 1800 }), "0.00");
+      // With a new period at 30 minutes, it starts where max_duration ends and min_duration begins.
+      const halves = { periods: [period(local("10:00"), { ENERGY: 5, TIME: 0.5 }), period(local("10:30"), { ENERGY: 5, TIME: 0.5 })], end: local("11:00") };
+      const byHalves = (restrictions: Record<string, unknown>) =>
+        amounts(cost(version, { tariffs: [byHour(version, restrictions)], ...halves }).totals.total_cost).before;
+      assert.equal(byHalves({ max_duration: 1800 }), "0.50");
+      assert.equal(byHalves({ min_duration: 1800 }), "0.50");
+      assert.equal(byHalves({ min_kwh: 5 }), "0.50");
+      assert.equal(byHalves({ max_kwh: 5 }), "0.50");
       assert.equal(priced({ day_of_week: ["TUESDAY"] }), "1.00");
       assert.equal(priced({ day_of_week: ["MONDAY"] }), "0.00");
       // An empty list is every day: "it might be null, [] or the field might be omitted".
@@ -992,23 +994,37 @@ describe("calculateCost: periods", () => {
     }
   });
 
-  test("periods split by the CPO cost the same as the periods it cuts", () => {
+  test("periods added in between, where no price changes, do not change the cost", () => {
     const random = seeded(7);
     for (const version of VERSIONS) {
+      // Prices at which every amount is exact to 4 places, so that rounding each item cannot tell one item from two.
+      const tariffs = [
+        tariff(version, [
+          {
+            price_components: [
+              { type: "TIME", price: 6, step_size: 300 },
+              { type: "ENERGY", price: 0.3, step_size: 100 },
+            ],
+          },
+        ]),
+      ];
       for (let n = 0; n < 40; n++) {
-        const start = Math.floor(random() * 300); // minutes after 15:00
-        const length = 1 + Math.floor(random() * 300);
-        const split = 120 - start; // 17:00
-        if (split <= 0 || split >= length) continue;
-        const from = local("15:00", start);
-        const tariffs = [example(version, "tariff_14_step_size")];
-        const whole = cost(version, { tariffs, periods: [period(from, { TIME: length / 60 })], end: at(from, length) });
+        const from = local("15:00", Math.floor(random() * 300));
+        const length = 2 + Math.floor(random() * 300);
+        const split = 1 + Math.floor(random() * (length - 1));
+        const kwh = Math.round(random() * 5000) / 100;
+        const whole = cost(version, { tariffs, periods: [period(from, { ENERGY: kwh, TIME: length / 60 })], end: at(from, length), decimals: 4 });
+        const share = Math.round((kwh * split * 100) / length) / 100;
         const parts = cost(version, {
           tariffs,
-          periods: [period(from, { TIME: split / 60 }), period(local("17:00"), { TIME: (length - split) / 60 })],
+          periods: [
+            period(from, { ENERGY: share, TIME: split / 60 }),
+            period(at(from, split), { ENERGY: Math.round((kwh - share) * 100) / 100, TIME: (length - split) / 60 }),
+          ],
           end: at(from, length),
+          decimals: 4,
         });
-        assert.deepEqual(amounts(whole.totals.total_cost), amounts(parts.totals.total_cost), `${start} ${length}`);
+        assert.deepEqual(amounts(whole.totals.total_cost), amounts(parts.totals.total_cost), `${length} ${split} ${kwh}`);
       }
     }
   });

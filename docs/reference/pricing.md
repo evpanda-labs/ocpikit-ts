@@ -30,7 +30,7 @@ It returns a [`CostResult`](#costresult), and throws when the input is not valid
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `tariffs` | Tariff list | Required | Every tariff that the periods name in `tariff_id`. All in one currency |
-| `periods` | ChargingPeriod list | Required | The session's charging periods, in order. Each ends where the next starts |
+| `periods` | ChargingPeriod list | Required | The session's charging periods, in order. Each ends where the next starts, and is priced as things are at its start |
 | `end` | `DateTime` | Required | When the last period ends: the CDR's `end_date_time`, or `DateTime.now()` for a running session |
 | `timeZone` | `string` | Required | The location's `time_zone`, such as `Europe/Amsterdam`. Times, dates and days in the tariffs are read in it |
 | `decimals` | `number` | `2` | Places for money, from 0 to 20: 0 for JPY, 3 for KWD |
@@ -239,7 +239,7 @@ The calculation is the same for both versions. Only these differ:
 | Difference | OCPI 2.2.1 | OCPI 2.3.0 |
 |---|---|---|
 | Prices | Always without tax | As `tax_included` says: YES, NO or N/A |
-| A component without `vat` | No VAT, so the amount after taxes is the amount before | See [Taxes](../guides/costs.md#8-taxes) |
+| A component without `vat` | No VAT, so the amount after taxes is the amount before | See [Taxes](../guides/costs.md#7-taxes) |
 | A Price | `excl_vat` and `incl_vat` | `before_taxes`, and `taxes` with one entry for each rate |
 | `min_price`, `max_price` | `excl_vat`, `incl_vat` | `before_taxes`, `after_taxes` |
 | Bookings | Do not exist | An element with a `booking` restriction does not apply |

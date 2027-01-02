@@ -18,7 +18,9 @@
 //   TandemDrive's generator makes from a start, an end, a power and the energy
 //   asked for, with the totals expected and their tolerances. The script makes
 //   the same session: it charges at that power, at the current given, until
-//   the energy is delivered or the session ends, then parks until the end.
+//   the energy is delivered or the session ends, then parks until the end. It
+//   starts a new period wherever a price can change, as a CPO must and as
+//   TandemDrive's generator does: calculateCost prices a period at its start.
 //
 // TandemDrive names three totals differently: total_charging_time_cost is
 // total_time_cost, total_idle_time is total_parking_time, and total_idle_cost
@@ -312,6 +314,53 @@ const at = (ms: number) => DateTime.of(new Date(ms).toISOString().replace(".000Z
 const hoursOf = (ms: number) => Decimal.of((ms / 3_600_000).toFixed(9));
 const dimension = (type: v221.CdrDimensionType, volume: unknown) => ({ type, volume: Decimal.of(String(volume)) });
 
+const MINUTE_MS = 60_000;
+
+/**
+ * The moments inside a session where a price of the tariff can change: each
+ * start_time and end_time, midnight when an element restricts dates or days,
+ * each min_duration and max_duration after the start, and each min_kwh and
+ * max_kwh while charging. calculateCost prices a period as things are at its
+ * start, so a session is cut there into periods, as a CPO must. The local
+ * clock is read once a minute: a time the clock skips splits where it jumps,
+ * and a time that comes twice splits twice.
+ */
+function splits(tariff: v221.Tariff, s: { start: number; end: number; chargingEnd: number; kw: number; timeZone: string }): number[] {
+  const clock = new Set<number>();
+  const out: number[] = [];
+  const minute = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
+  for (const { restrictions: r } of tariff.elements) {
+    if (!r || r.reservation) continue;
+    if (r.start_time) clock.add(minute(r.start_time) % 1440);
+    if (r.end_time) clock.add(minute(r.end_time) % 1440);
+    if (r.start_date || r.end_date || (r.day_of_week && r.day_of_week.length > 0)) clock.add(0);
+    for (const d of [r.min_duration, r.max_duration]) if (d !== undefined && d !== null) out.push(s.start + Number(d) * 1000);
+    for (const k of [r.min_kwh, r.max_kwh]) {
+      const t = s.start + Math.round((Number(String(k)) / s.kw) * 3_600_000);
+      if (k !== undefined && k !== null && s.kw > 0 && t < s.chargingEnd) out.push(t);
+    }
+  }
+  if (clock.size > 0) {
+    const format = new Intl.DateTimeFormat("en-US", { timeZone: s.timeZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
+    const local = (t: number) => {
+      const p = Object.fromEntries(format.formatToParts(t).map((x) => [x.type, x.value]));
+      return Number(p.hour) * 60 + Number(p.minute);
+    };
+    const first = Math.ceil(s.start / MINUTE_MS) * MINUTE_MS;
+    let before = local(first - MINUTE_MS);
+    // One step a minute, from the start to the end of the session.
+    for (let t = first; t < s.end; t += MINUTE_MS) {
+      const now = local(t);
+      const ahead = (now - before + 1440) % 1440;
+      // A jump forward splits if a time in the minutes it skips is one of the tariff's.
+      const skipped = ahead > 1 && ahead < 720 && [...clock].some((m) => (m - before + 1440) % 1440 > 0 && (m - before + 1440) % 1440 <= ahead);
+      if (t > s.start && (clock.has(now) || skipped)) out.push(t);
+      before = now;
+    }
+  }
+  return out;
+}
+
 function runCase(root: string, folder: string, file: string): Case {
   const name = `popular/${folder}/${file.replace(/\.json$/, "")}`;
   const dir = join(root, "ocpi-tariffs/test_data/popular", folder);
@@ -328,24 +377,35 @@ function runCase(root: string, folder: string, file: string): Case {
     const charging = Math.min(full, end - start);
     const energy = full <= end - start ? input.requested_kwh : ((kw * charging) / 3_600_000).toFixed(4);
     const id = CiString.of(tariff.id);
-    const periods: v221.ChargingPeriod[] = [
-      {
-        start_date_time: at(start),
-        dimensions: [
-          dimension("ENERGY", energy),
-          { type: "TIME", volume: hoursOf(charging) },
-          dimension("MIN_CURRENT", input.max_current_supply_amp),
-          dimension("MAX_CURRENT", input.max_current_supply_amp),
-          dimension("MIN_POWER", input.max_power_supply_kw),
-          dimension("MAX_POWER", input.max_power_supply_kw),
-        ],
-        tariff_id: id,
-      },
-    ];
-    if (end - start > charging) {
-      periods.push({ start_date_time: at(start + charging), dimensions: [{ type: "PARKING_TIME", volume: hoursOf(end - start - charging) }], tariff_id: id });
-    }
     const timeZone = String(input.timezone);
+    // A new period wherever a price can change, as OCPI asks of a CPO and as TandemDrive's generator does.
+    const bounds = splits(tariff, { start, end, chargingEnd: start + charging, kw, timeZone });
+    const microKwh = Math.round(Number(energy) * 1_000_000);
+    const delivered = (t: number) => (charging === 0 ? 0 : Math.round((microKwh * (Math.min(t, start + charging) - start)) / charging));
+    const periods: v221.ChargingPeriod[] = [];
+    const edges = [...new Set([start, ...bounds, start + charging, end])].filter((t) => t >= start && t <= end).sort((a, b) => a - b);
+    for (let i = 0; i + 1 < edges.length; i++) {
+      const from = edges[i] as number;
+      const to = edges[i + 1] as number;
+      if (to === from) continue;
+      if (from < start + charging) {
+        periods.push({
+          start_date_time: at(from),
+          dimensions: [
+            dimension("ENERGY", ((delivered(to) - delivered(from)) / 1_000_000).toFixed(6)),
+            { type: "TIME", volume: hoursOf(to - from) },
+            dimension("MIN_CURRENT", input.max_current_supply_amp),
+            dimension("MAX_CURRENT", input.max_current_supply_amp),
+            dimension("MIN_POWER", input.max_power_supply_kw),
+            dimension("MAX_POWER", input.max_power_supply_kw),
+          ],
+          tariff_id: id,
+        });
+      } else {
+        periods.push({ start_date_time: at(from), dimensions: [{ type: "PARKING_TIME", volume: hoursOf(to - from) }], tariff_id: id });
+      }
+    }
+    if (periods.length === 0) periods.push({ start_date_time: at(start), dimensions: [dimension("ENERGY", 0)], tariff_id: id });
     return { name, input: { tariffs: [tariff], periods, end: at(end), timeZone }, expected, notes: [], charging: BigInt(charging) };
   } catch (err) {
     return { name, unreadable: (err as Error).message, expected: [], notes: [] };
