@@ -163,6 +163,18 @@ OCPI 2.3.0 only. The sender is a PTP, a payment terminal provider.
 | Read a financial advice confirmation | `GET` | `getFinancialAdviceConfirmation` | `getFinancialAdviceConfirmation` |
 | Send a financial advice confirmation | `POST` | | `postFinancialAdviceConfirmation` |
 
+## Invoice Reconciliation
+
+OCPI 2.3.0 only. The sender is the party that sends the invoice: the CPO with direct billing, the eMSP with reverse billing.
+
+| Operation | HTTP | Sender (CPO or eMSP) | Receiver (the other) |
+|---|---|---|---|
+| Read the list of records | `GET` | `listInvoiceReconciliationRecords` | |
+| Read a record | `GET` | | `getInvoiceReconciliationRecord` |
+| Send a new record | `POST` | | `postInvoiceReconciliationRecord` |
+| Replace a record | `PUT` | | `putInvoiceReconciliationRecord` |
+| Delete a record | `DELETE` | | `deleteInvoiceReconciliationRecord` |
+
 ## Versions and Credentials
 
 These two configuration modules are built in. You write no handlers for them, and use these methods of the server:

@@ -312,9 +312,10 @@ export function ownerOf(object: unknown): PartyKey | undefined {
 }
 
 /**
- * Whose a request is that does not say it in its URL: a CDR's owner, the eMSP
- * a booking request is for, and the eMSP whose token starts or reserves
- * something ("SHALL only use Tokens that are owned by this eMSP").
+ * Whose a request is that does not say it in its URL: a CDR's owner, an
+ * invoice reconciliation record's, the eMSP a booking request is for, and the
+ * eMSP whose token starts or reserves something ("SHALL only use Tokens that
+ * are owned by this eMSP").
  */
 export function senderOf(op: OperationRule, body: unknown): PartyKey | undefined {
   const owned = OWNED_BY_BODY[op.name];
@@ -324,6 +325,7 @@ export function senderOf(op: OperationRule, body: unknown): PartyKey | undefined
 /** Where the body of these operations says whose they are: their URL does not, so the body must. */
 export const OWNED_BY_BODY: Readonly<Record<string, (body: unknown) => unknown>> = {
   postCdr: (cdr) => cdr,
+  postInvoiceReconciliationRecord: (record) => record,
   postBooking: (booking) => booking,
   sendStartSession: (command) => (command as { token?: unknown } | undefined)?.token,
   sendReserveNow: (command) => (command as { token?: unknown } | undefined)?.token,

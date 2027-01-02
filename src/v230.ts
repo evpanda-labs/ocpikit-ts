@@ -198,6 +198,26 @@ export interface HubClientInfoReceiver {
   putClientInfo: Handle<{ country_code: CiString; party_id: CiString }, m.ClientInfo, void>;
 }
 
+// InvoiceReconciliation
+
+/** InvoiceReconciliation, sender side (CPO, EMSP). */
+export interface InvoiceReconciliationSender {
+  /** Get list of InvoiceReconciliationRecords. */
+  listInvoiceReconciliationRecords: Handle<None, never, Page<m.InvoiceReconciliationRecord>, PageQuery>;
+}
+
+/** InvoiceReconciliation, receiver side (CPO, EMSP). */
+export interface InvoiceReconciliationReceiver {
+  /** Retrieve an existing InvoiceReconciliationRecord. */
+  getInvoiceReconciliationRecord: Handle<{ country_code: CiString; party_id: CiString; id: CiString }, never, m.InvoiceReconciliationRecord>;
+  /** Send a new InvoiceReconciliationRecord. */
+  postInvoiceReconciliationRecord: Handle<None, m.InvoiceReconciliationRecord, void>;
+  /** Update an existing InvoiceReconciliationRecord. */
+  putInvoiceReconciliationRecord: Handle<{ country_code: CiString; party_id: CiString; id: CiString }, m.InvoiceReconciliationRecord, void>;
+  /** Delete an existing InvoiceReconciliationRecord. */
+  deleteInvoiceReconciliationRecord: Handle<{ country_code: CiString; party_id: CiString; id: CiString }, never, void>;
+}
+
 // Locations
 
 /** Locations, sender side (CPO, NAP). */
@@ -355,6 +375,10 @@ export interface Modules {
   hubclientinfo: {
     sender: HubClientInfoSender;
     receiver: HubClientInfoReceiver;
+  };
+  invoicereconciliation: {
+    sender: InvoiceReconciliationSender;
+    receiver: InvoiceReconciliationReceiver;
   };
   locations: {
     sender: LocationsSender;

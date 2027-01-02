@@ -223,6 +223,11 @@ OCPI 2.3.0 has all calls above, and these:
 | `payments.getFinancialAdviceConfirmation` | `financial_advice_confirmation_id` | | `FinancialAdviceConfirmation` |
 | `payments.postTerminal` | | `Terminal` | `undefined` |
 | `payments.postFinancialAdviceConfirmation` | | `FinancialAdviceConfirmation` | `undefined` |
+| `invoicereconciliation.listInvoiceReconciliationRecords` | A list's | | `InvoiceReconciliationRecord[]`, one page |
+| `invoicereconciliation.getInvoiceReconciliationRecord` | `id` | | `InvoiceReconciliationRecord` |
+| `invoicereconciliation.postInvoiceReconciliationRecord` | | `InvoiceReconciliationRecord` | `undefined` |
+| `invoicereconciliation.putInvoiceReconciliationRecord` | | `InvoiceReconciliationRecord` | `undefined` |
+| `invoicereconciliation.deleteInvoiceReconciliationRecord` | `id` | | `undefined` |
 
 [OCPI 2.2.1 modules](modules-2.2.1.md) and [OCPI 2.3.0 modules](modules-2.3.0.md) describe each operation, with its HTTP method and path.
 

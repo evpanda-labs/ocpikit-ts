@@ -162,13 +162,17 @@ async function heldByAnother(ctx: Context, platform: Platform, party: PartyKey, 
   return holders.find((id) => id !== undefined);
 }
 
+/** The modules whose objects each role OCPI names owns: a CPO and an eMSP both send invoice reconciliation records. */
+const EVERY_ROLE_OWNS: ReadonlySet<string> = new Set(["invoicereconciliation"]);
+
 /**
  * Why a party is not one a platform may speak for, or nothing when it is. What
  * a platform pushes and what it lists must be of its own parties, in the role
  * that has such objects: a party of another company with the same codes in
  * another role owns none of them. side is the platform's own side of the
  * module, the one with those objects. Only the first role OCPI names there is
- * that of the usual owner (a CPO has locations), so a party in another one,
+ * that of the usual owner (a CPO has locations; each role has invoice
+ * reconciliation records), so a party in another one,
  * such as a national access point, owns them unless a platform of its own has
  * the usual owner. A hub speaks for the parties behind it, but not for one we
  * are connected with another way, nor for us.
@@ -188,7 +192,7 @@ export async function notTheirs(
     const roles = sideRoles(ocpiVersion, module, side);
     const owners = theirs.filter((p) => sameParty(p, party) && onSide([p.role], ocpiVersion, module, side));
     if (owners.length === 0) return `${partyText(party)} is not a party of ${called}${roles.length > 0 ? ` with the role ${roles.join(" or ")}` : ""}`;
-    if (roles.length === 0 || owners.some((p) => p.role === roles[0])) return undefined;
+    if (roles.length === 0 || owners.some((p) => p.role === roles[0] || (EVERY_ROLE_OWNS.has(module) && roles.includes(p.role)))) return undefined;
   }
   const heldBy = await heldByAnother(ctx, platform, party, module, side);
   return heldBy === undefined ? undefined : `${partyText(party)} is already connected another way`;

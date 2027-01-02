@@ -2,7 +2,7 @@
 
 This page lists every module of OCPI 2.3.0 that ocpikit supports, its two sides, and every operation of each side. As in 2.2.1, you write one handler method for each operation, and ocpikit serves its URL, checks the token and validates the body before the method runs.
 
-ocpikit does not support Invoice Reconciliation, which the second edition of 2.3.0 added. A client and a server use one version: set `ocpiVersion: "2.3.0"`, and import the types from `@evpanda/ocpikit/v230`.
+It follows the second edition of 2.3.0, which added Invoice Reconciliation. A client and a server use one version: set `ocpiVersion: "2.3.0"`, and import the types from `@evpanda/ocpikit/v230`.
 
 The tables have the same format as on the page for 2.2.1. [How to read this page](modules-2.2.1.md#how-to-read-this-page) explains the columns, the lists and the calls.
 
@@ -12,7 +12,7 @@ The eight modules of 2.2.1 keep every operation, with the same paths. OCPI 2.3.0
 
 | Change | In 2.3.0 |
 |---|---|
-| New modules | [Bookings](#bookings) and [Payments](#payments), with 26 operations between them |
+| New modules | [Bookings](#bookings), [Payments](#payments) and [Invoice Reconciliation](#invoice-reconciliation), with 31 operations between them |
 | New role in a module | The sender of Payments is a payment terminal provider, `PTP`, which has no `Role` value. See [Roles](../concepts/ocpi-overview.md#roles) for the role a PTP registers with |
 | Hubs | `Role` no longer has `HUB`. A hub identifies itself with `hub_party_id` in its `Credentials`, and is still the sender of Hub Client Info |
 | `Price` | `before_taxes` and `taxes` replace `excl_vat` and `incl_vat` |
@@ -69,6 +69,7 @@ Every module in this table is a functional module, implemented with handlers, ex
 | [Hub Client Info](#hub-client-info), a configuration module | `hubclientinfo` | `HubClientInfoSender`, for `HUB` | `HubClientInfoReceiver`, for `CPO`, `EMSP`, `NAP`, `NSP`, `OTHER`, `SCSP` |
 | [Bookings](#bookings) | `bookings` | `BookingsSender`, for `CPO` | `BookingsReceiver`, for `EMSP` |
 | [Payments](#payments) | `payments` | `PaymentsSender`, for `PTP` | `PaymentsReceiver`, for `CPO` |
+| [Invoice Reconciliation](#invoice-reconciliation) | `invoicereconciliation` | `InvoiceReconciliationSender`, for `CPO`, `EMSP` | `InvoiceReconciliationReceiver`, for `CPO`, `EMSP` |
 
 ## Versions and credentials
 
@@ -356,3 +357,26 @@ The receiver side, implemented by `CPO`. Add it to the server as `handlers: { pa
 | `postTerminal` | POST | `/terminals` | `Terminal` | nothing | required | Create a Terminal. |
 | `getFinancialAdviceConfirmation` | GET | `/financial-advice-confirmations/{financial_advice_confirmation_id}` | none | `FinancialAdviceConfirmation` | required | Retrieve a Financial Advice Confirmation. |
 | `postFinancialAdviceConfirmation` | POST | `/financial-advice-confirmations` | `FinancialAdviceConfirmation` | nothing | required | Create a Financial Advice Confirmation. |
+
+## Invoice Reconciliation
+
+ModuleID `invoicereconciliation`, at the URL `{baseUrl}/2.3.0/invoicereconciliation`. A record names an invoice and the CDRs that it bills, so that the party that receives the invoice can check its amounts against those CDRs. The party that sends the invoice is the sender: the CPO with direct billing, the eMSP with reverse billing. A record is its sender's own, so a posted record must name one of the caller's parties in its `country_code` and `party_id`.
+
+### InvoiceReconciliationSender
+
+The sender side, implemented by `CPO`, `EMSP`. Add it to the server as `handlers: { invoicereconciliation: { sender: yourHandler } }`.
+
+| Operation | Method | Path | Request body | Result | Need | Description |
+|---|---|---|---|---|---|---|
+| `listInvoiceReconciliationRecords` | GET | `/` | none | list of `InvoiceReconciliationRecord`, in pages | required | Get list of InvoiceReconciliationRecords. |
+
+### InvoiceReconciliationReceiver
+
+The receiver side, implemented by `CPO`, `EMSP`. Add it to the server as `handlers: { invoicereconciliation: { receiver: yourHandler } }`.
+
+| Operation | Method | Path | Request body | Result | Need | Description |
+|---|---|---|---|---|---|---|
+| `getInvoiceReconciliationRecord` | GET | `/{country_code}/{party_id}/{id}` | none | `InvoiceReconciliationRecord` | required | Retrieve an existing InvoiceReconciliationRecord. |
+| `postInvoiceReconciliationRecord` | POST | `/` | `InvoiceReconciliationRecord` | nothing | required | Send a new InvoiceReconciliationRecord. |
+| `putInvoiceReconciliationRecord` | PUT | `/{country_code}/{party_id}/{id}` | `InvoiceReconciliationRecord` | nothing | required | Update an existing InvoiceReconciliationRecord. |
+| `deleteInvoiceReconciliationRecord` | DELETE | `/{country_code}/{party_id}/{id}` | none | nothing | required | Delete an existing InvoiceReconciliationRecord. |

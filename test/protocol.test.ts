@@ -88,8 +88,11 @@ describe("whose a request is", () => {
     }
   });
 
-  test("a CDR says it itself, a start and a reservation by their token, and nothing else does", () => {
+  test("a CDR and an invoice reconciliation record say it themselves, a start and a reservation by their token, and nothing else does", () => {
     assert.deepEqual(senderOf(operation("cdrs", "postCdr"), key), key);
+    const post = TABLES["2.3.0"].invoicereconciliation?.receiver?.operations.find((op) => op.name === "postInvoiceReconciliationRecord");
+    assert.ok(post);
+    assert.deepEqual(senderOf(post, key), key);
     for (const name of ["sendStartSession", "sendReserveNow"]) {
       const op = operation("commands", name);
       assert.deepEqual(senderOf(op, { token: key }), key, name);

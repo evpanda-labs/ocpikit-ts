@@ -1994,6 +1994,126 @@ describe("OCPI 2.3.0 modules", () => {
     );
   });
 
+  test("OCPI 2.3.0: invoice reconciliation records go both ways, and each is its sender's own", async () => {
+    const record = (country_code: string, party_id: string, id: string) =>
+      ({
+        country_code,
+        party_id,
+        id,
+        invoice_id: "INV-3",
+        cdrs: ["CDR-1", "CDR-2"],
+        last_updated: "2027-04-01T09:00:00Z",
+      }) as unknown as v230.InvoiceReconciliationRecord;
+    const kept = new Map<string, v230.InvoiceReconciliationRecord>();
+    const receiver: v230.InvoiceReconciliationReceiver = {
+      getInvoiceReconciliationRecord: (req) => {
+        const found = kept.get(req.params.id);
+        if (!found) throw OcpiError.notFound();
+        return found;
+      },
+      postInvoiceReconciliationRecord: (_req, r) => void kept.set(r.id, r),
+      putInvoiceReconciliationRecord: (req, r) => void kept.set(req.params.id, r),
+      deleteInvoiceReconciliationRecord: (req) => void kept.delete(req.params.id),
+    };
+    const url = "https://platform.test/ocpi/invoicereconciliation";
+    const endpoints = [
+      { identifier: "invoicereconciliation", role: "SENDER", url },
+      { identifier: "invoicereconciliation", role: "RECEIVER", url },
+    ] as const;
+    const server = ocpi({
+      baseUrl: "https://emsp.test/ocpi",
+      ocpiVersion: "2.3.0",
+      identities: [emspUs],
+      registry: connected("platform", emspUs, [cpoThem], { version: "2.3.0", endpoints: [...endpoints] }),
+      handlers: { invoicereconciliation: { receiver } },
+    });
+    const at = (path: string, method = "GET", body?: unknown) =>
+      server.fetch(
+        new Request(`https://emsp.test/ocpi/2.3.0/invoicereconciliation${path}`, {
+          method,
+          headers: byPlatform,
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      );
+    const { data } = (await (await server.fetch(new Request("https://emsp.test/ocpi/2.3.0", { headers: byPlatform }))).json()) as {
+      data: { endpoints: Endpoint[] };
+    };
+    assert.ok(data.endpoints.some((e) => e.identifier === "invoicereconciliation" && e.role === "RECEIVER"));
+    // Direct billing: the CPO sends the record of its invoice.
+    assert.deepEqual(await statusesOf(at("", "POST", record("IN", "CPO", "IRR-1"))), [200, 1000]);
+    assert.deepEqual(await statusesOf(at("", "POST", record("NL", "OTH", "IRR-2"))), [200, 2001]);
+    assert.deepEqual([...kept.keys()], ["IRR-1"]);
+    assert.deepEqual(await statusesOf(at("/IN/CPO/IRR-1", "PUT", { ...record("IN", "CPO", "IRR-1"), invoice_id: "INV-4" })), [200, 1000]);
+    const got = (await (await at("/IN/CPO/IRR-1")).json()) as { data: { invoice_id: string } };
+    assert.equal(got.data.invoice_id, "INV-4");
+    assert.deepEqual(await statusesOf(at("/IN/CPO/IRR-1", "DELETE")), [200, 1000]);
+    assert.equal(kept.size, 0);
+    // Reverse billing: the eMSP sends its own, and pulls the CPO's.
+    const asked: string[] = [];
+    network((req) => {
+      asked.push(`${req.method} ${req.url}`);
+      return envelope(req.method === "GET" ? [record("IN", "CPO", "IRR-1")] : undefined, { headers: { "X-Total-Count": "1" } });
+    });
+    const calls = server.party(cpoThem).invoicereconciliation;
+    await readOf(calls.putInvoiceReconciliationRecord(record("NL", "EMS", "IRR-9")));
+    await assert.rejects(
+      calls.postInvoiceReconciliationRecord(record("NL", "OTH", "IRR-8")),
+      (err: unknown) => err instanceof OcpikitError && err.code === "foreign_party",
+    );
+    const { data: items } = await readOf(calls.listInvoiceReconciliationRecords());
+    assert.deepEqual(
+      items?.map((r) => r.id),
+      ["IRR-1"],
+    );
+    assert.deepEqual(asked, [`PUT ${url}/NL/EMS/IRR-9`, `GET ${url}?limit=20`]);
+  });
+
+  test("OCPI 2.3.0: an eMSP's invoice reconciliation record is its own, though its company's CPO is on another platform", async () => {
+    const at = "2027-01-02T10:00:00Z";
+    const platform = (id: string): Platform => ({
+      id,
+      identity: { country_code: "NL", party_id: "EMS" },
+      hub: false,
+      status: "REGISTERED",
+      version: "2.3.0",
+      endpoints: [],
+      incomingToken: `from-${id}`,
+      outgoingToken: `to-${id}`,
+      last_updated: at,
+    });
+    const acme = { country_code: "IN", party_id: "ACM", status: "CONNECTED", last_updated: at } as const;
+    const kept: string[] = [];
+    const server = ocpi({
+      baseUrl: "https://emsp.test/ocpi",
+      ocpiVersion: "2.3.0",
+      identities: [emspUs, { ...emspUs, role: "CPO" }],
+      registry: memoryPlatformRegistry([platform("cpo-side"), platform("emsp-side")], {
+        "cpo-side": [{ ...acme, role: "CPO" }],
+        "emsp-side": [{ ...acme, role: "EMSP" }],
+      }),
+      handlers: {
+        invoicereconciliation: {
+          receiver: {
+            getInvoiceReconciliationRecord: unused,
+            postInvoiceReconciliationRecord: (_req: unknown, r: v230.InvoiceReconciliationRecord) => void kept.push(r.id),
+            putInvoiceReconciliationRecord: unused,
+            deleteInvoiceReconciliationRecord: unused,
+          },
+        },
+      },
+    });
+    const record = { country_code: "IN", party_id: "ACM", id: "IRR-1", invoice_id: "INV-1", cdrs: ["CDR-1"], last_updated: at };
+    const res = await server.fetch(
+      new Request("https://emsp.test/ocpi/2.3.0/invoicereconciliation", {
+        method: "POST",
+        headers: { Authorization: auth("from-emsp-side") },
+        body: JSON.stringify(record),
+      }),
+    );
+    assert.deepEqual(await statusesOf(res), [200, 1000]);
+    assert.deepEqual(kept, ["IRR-1"]);
+  });
+
   test("OCPI 2.3.0: a payment terminal provider has no role in OCPI, so any party may be one", async () => {
     const terminals = { identifier: "payments", role: "SENDER", url: "https://platform.test/ocpi/payments" } as const;
     const sender = Object.fromEntries(

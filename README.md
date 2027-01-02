@@ -27,7 +27,7 @@ Supports OCPI 2.2.1 and 2.3.0. Requires Node.js 22 or later.
 | OCPI version | Modules |
 |---|---|
 | 2.2.1 | Locations, Sessions, CDRs, Tariffs, Tokens, Commands, Charging Profiles and Hub Client Info |
-| 2.3.0 | The modules of 2.2.1, Bookings (the Booking 1.1 extension) and Payments. Not Invoice Reconciliation |
+| 2.3.0 | The modules of 2.2.1, Bookings (the Booking 1.1 extension), Payments and Invoice Reconciliation |
 
 - **Roles:** you act as a CPO, an eMSP, an NAP, an NSP, an SCSP or `OTHER`, and one company can have several roles. ocpikit connects to hubs, but does not act as one.
 - **Closed enums:** ocpikit accepts only the values that OCPI lists, also in the 13 enums that OCPI 2.3.0 leaves open to new values, so that both platforms exchange only values that they both know. See [Closed enums](docs/reference/validation.md#closed-enums).

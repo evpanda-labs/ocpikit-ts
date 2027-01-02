@@ -581,6 +581,7 @@ export const PUT_IDS = {
   putCalendar: "calendar_id",
   putBooking: "booking_id",
   putTerminal: "terminal_id",
+  putInvoiceReconciliationRecord: "id",
 } as const;
 type PutIds = typeof PUT_IDS;
 

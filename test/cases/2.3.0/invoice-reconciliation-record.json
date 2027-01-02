@@ -1,0 +1,31 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "InvoiceReconciliationRecord",
+  "cases": [
+    {
+      "name": "an invoice with the two CDRs it bills",
+      "input": {"country_code": "NL", "party_id": "EXA", "id": "IRR-2027-03", "invoice_id": "INV-2027-0003", "cdrs": ["CDR-1001", "CDR-1002"], "last_updated": "2027-04-01T09:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "a record names at least one CDR",
+      "input": {"country_code": "NL", "party_id": "EXA", "id": "IRR-2027-03", "invoice_id": "INV-2027-0003", "cdrs": [], "last_updated": "2027-04-01T09:00:00Z"},
+      "issues": [{"path": "cdrs", "rule": "min_items"}]
+    },
+    {
+      "name": "a CDR is named by its id, of at most 36 characters",
+      "input": {"country_code": "NL", "party_id": "EXA", "id": "IRR-2027-03", "invoice_id": "INV-2027-0003", "cdrs": ["CDR-1001", "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"], "last_updated": "2027-04-01T09:00:00Z"},
+      "issues": [{"path": "cdrs[1]", "rule": "max_length"}]
+    },
+    {
+      "name": "the invoice id has at most 255 characters",
+      "input": {"country_code": "NL", "party_id": "EXA", "id": "IRR-2027-03", "invoice_id": "IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII", "cdrs": ["CDR-1001", "CDR-1002"], "last_updated": "2027-04-01T09:00:00Z"},
+      "issues": [{"path": "invoice_id", "rule": "max_length"}]
+    },
+    {
+      "name": "every field is required",
+      "input": {"country_code": "NL", "party_id": "EXA"},
+      "issues": [{"path": "cdrs", "rule": "required"}, {"path": "id", "rule": "required"}, {"path": "invoice_id", "rule": "required"}, {"path": "last_updated", "rule": "required"}]
+    }
+  ]
+}

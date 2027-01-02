@@ -77,7 +77,6 @@ Some decisions depend on your business, and ocpikit leaves them to you:
 - **Acting as a hub.** ocpikit connects to hubs, but does not implement one.
 - **OCPP.** Communication with chargers is a separate protocol.
 - **OCPI 2.1.1 and earlier.** The supported versions are 2.2.1 and 2.3.0.
-- **Invoice Reconciliation.** This module was added in the second edition of OCPI 2.3.0.
 
 ## Design principles
 

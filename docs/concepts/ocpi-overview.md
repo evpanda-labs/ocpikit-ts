@@ -65,6 +65,7 @@ These are the functional modules:
 | Charging Profiles | Limits for smart charging | eMSP, SCSP | CPO |
 | Bookings (2.3.0) | Reservations of chargers for a time slot | CPO | eMSP |
 | Payments (2.3.0) | Payment terminals at stations | PTP | CPO |
+| Invoice Reconciliation (2.3.0) | The CDRs that each invoice bills | CPO or eMSP, whoever sends the invoice | The other |
 
 An EVSE is the part of a station that charges one vehicle at a time. A location has one or more EVSEs, and an EVSE has one or more connectors.
 

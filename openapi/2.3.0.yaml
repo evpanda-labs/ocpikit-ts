@@ -105,6 +105,22 @@ tags:
       - NSP
       - OTHER
       - SCSP
+  - name: invoicereconciliation-sender
+    description: InvoiceReconciliation, sender side. Records that link an invoice to the CDRs it bills.
+    x-ocpi-module: invoicereconciliation
+    x-ocpi-module-name: InvoiceReconciliation
+    x-ocpi-side: sender
+    x-ocpi-roles:
+      - CPO
+      - EMSP
+  - name: invoicereconciliation-receiver
+    description: InvoiceReconciliation, receiver side. Records that link an invoice to the CDRs it bills.
+    x-ocpi-module: invoicereconciliation
+    x-ocpi-module-name: InvoiceReconciliation
+    x-ocpi-side: receiver
+    x-ocpi-roles:
+      - CPO
+      - EMSP
   - name: locations-sender
     description: Locations, sender side. Locations, EVSEs, Connectors and Parking.
     x-ocpi-module: locations
@@ -1230,6 +1246,160 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ClientInfo"
+      responses:
+        "200":
+          description: "Success: the data of the OCPI response envelope"
+  /sender/invoicereconciliation:
+    get:
+      tags:
+        - invoicereconciliation-sender
+      operationId: senderListInvoiceReconciliationRecords
+      summary: Get list of InvoiceReconciliationRecords
+      x-ocpi-operation: listInvoiceReconciliationRecords
+      x-ocpi-paginated: true
+      parameters:
+        - name: date_from
+          in: query
+          description: Only return InvoiceReconciliationRecords that have last_updated after or equal to this Date/Time (inclusive).
+          schema:
+            $ref: "#/components/schemas/DateTime"
+        - name: date_to
+          in: query
+          description: Only return InvoiceReconciliationRecords that have last_updated up to this Date/Time, but not including (exclusive).
+          schema:
+            $ref: "#/components/schemas/DateTime"
+        - name: offset
+          in: query
+          description: The offset of the first object returned. Default is 0.
+          schema:
+            type: integer
+            minimum: 0
+        - name: limit
+          in: query
+          description: Maximum number of objects to GET.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: "Success: the data of the OCPI response envelope"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InvoiceReconciliationRecord"
+  /receiver/invoicereconciliation:
+    post:
+      tags:
+        - invoicereconciliation-receiver
+      operationId: receiverPostInvoiceReconciliationRecord
+      summary: Send a new InvoiceReconciliationRecord
+      x-ocpi-operation: postInvoiceReconciliationRecord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceReconciliationRecord"
+      responses:
+        "200":
+          description: "Success: the data of the OCPI response envelope"
+  /receiver/invoicereconciliation/{country_code}/{party_id}/{id}:
+    get:
+      tags:
+        - invoicereconciliation-receiver
+      operationId: receiverGetInvoiceReconciliationRecord
+      summary: Retrieve an existing InvoiceReconciliationRecord
+      x-ocpi-operation: getInvoiceReconciliationRecord
+      parameters:
+        - name: country_code
+          in: path
+          description: Country code of the party that 'owns' this record (ISO-3166 alpha-2).
+          required: true
+          schema:
+            $ref: "#/components/schemas/CountryCode"
+        - name: party_id
+          in: path
+          description: Party ID (Provider ID) of the party that 'owns' this record (following the ISO-15118 standard).
+          required: true
+          schema:
+            $ref: "#/components/schemas/PartyId"
+        - name: id
+          in: path
+          description: InvoiceReconciliationRecord.id of the InvoiceReconciliationRecord object.
+          required: true
+          schema:
+            $ref: "#/components/schemas/CiString"
+            maxLength: 36
+      responses:
+        "200":
+          description: "Success: the data of the OCPI response envelope"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceReconciliationRecord"
+    put:
+      tags:
+        - invoicereconciliation-receiver
+      operationId: receiverPutInvoiceReconciliationRecord
+      summary: Update an existing InvoiceReconciliationRecord
+      x-ocpi-operation: putInvoiceReconciliationRecord
+      parameters:
+        - name: country_code
+          in: path
+          description: Country code of the party that 'owns' this record (ISO-3166 alpha-2).
+          required: true
+          schema:
+            $ref: "#/components/schemas/CountryCode"
+        - name: party_id
+          in: path
+          description: Party ID (Provider ID) of the party that 'owns' this record (following the ISO-15118 standard).
+          required: true
+          schema:
+            $ref: "#/components/schemas/PartyId"
+        - name: id
+          in: path
+          description: InvoiceReconciliationRecord.id of the InvoiceReconciliationRecord object.
+          required: true
+          schema:
+            $ref: "#/components/schemas/CiString"
+            maxLength: 36
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceReconciliationRecord"
+      responses:
+        "200":
+          description: "Success: the data of the OCPI response envelope"
+    delete:
+      tags:
+        - invoicereconciliation-receiver
+      operationId: receiverDeleteInvoiceReconciliationRecord
+      summary: Delete an existing InvoiceReconciliationRecord
+      x-ocpi-operation: deleteInvoiceReconciliationRecord
+      parameters:
+        - name: country_code
+          in: path
+          description: Country code of the party that 'owns' this record (ISO-3166 alpha-2).
+          required: true
+          schema:
+            $ref: "#/components/schemas/CountryCode"
+        - name: party_id
+          in: path
+          description: Party ID (Provider ID) of the party that 'owns' this record (following the ISO-15118 standard).
+          required: true
+          schema:
+            $ref: "#/components/schemas/PartyId"
+        - name: id
+          in: path
+          description: InvoiceReconciliationRecord.id of the InvoiceReconciliationRecord object.
+          required: true
+          schema:
+            $ref: "#/components/schemas/CiString"
+            maxLength: 36
       responses:
         "200":
           description: "Success: the data of the OCPI response envelope"
@@ -4609,6 +4779,7 @@ components:
         - tariffs
         - tokens
         - bookings
+        - invoicereconciliation
         - payments
       x-enum-descriptions:
         - CDRs module
@@ -4621,6 +4792,7 @@ components:
         - Tariffs module
         - Tokens module
         - Bookings module
+        - Invoice Reconciliation module
         - Payments module
       x-ocpi-open: true
     ParkingDirection:
@@ -4994,7 +5166,7 @@ components:
           description: Language Code ISO 639-1.
           $ref: "#/components/schemas/Language"
         text:
-          description: Text to be displayed to an end user. No markup, html etc. allowed.
+          description: Plain text to be displayed to an end user.
           type: string
           maxLength: 512
     Image:
@@ -6370,6 +6542,41 @@ components:
           $ref: "#/components/schemas/ConnectionStatus"
         last_updated:
           description: Timestamp when this ClientInfo object was last updated.
+          $ref: "#/components/schemas/DateTime"
+    InvoiceReconciliationRecord:
+      description: Represents a record used for reconciling invoices, containing an identifier for the invoice and the associated CDRs.
+      type: object
+      required:
+        - country_code
+        - party_id
+        - id
+        - invoice_id
+        - cdrs
+        - last_updated
+      properties:
+        country_code:
+          description: ISO-3166 alpha-2 country code of the party that 'owns' this record.
+          $ref: "#/components/schemas/CountryCode"
+        party_id:
+          description: ID of the party that 'owns' this record.
+          $ref: "#/components/schemas/PartyId"
+        id:
+          description: Uniquely identifies an InvoiceReconciliationRecord.
+          $ref: "#/components/schemas/CiString"
+          maxLength: 36
+        invoice_id:
+          description: An identifier identifying an invoice sent by the party issuing this Invoice Reconciliation Record.
+          $ref: "#/components/schemas/CiString"
+          maxLength: 255
+        cdrs:
+          description: The unique identifiers of the CDRs that are invoiced by the invoice identified by the value of the invoice_id field.
+          type: array
+          items:
+            $ref: "#/components/schemas/CiString"
+            maxLength: 36
+          minItems: 1
+        last_updated:
+          description: Timestamp at which this Invoice Reconciliation Record was issued.
           $ref: "#/components/schemas/DateTime"
     Location:
       description: |-

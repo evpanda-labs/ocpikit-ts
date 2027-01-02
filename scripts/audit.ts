@@ -29,7 +29,7 @@ import { parse } from "yaml";
 export const AUDITED: Record<string, { branch: string; commit: string }[]> = {
   "2.2.1": [{ branch: "release-2.2.1-bugfixes", commit: "ca8c04c5c8cc10ad1be2a82f61b19377d98e2a67" }],
   "2.3.0": [
-    { branch: "release-2.3.0-bugfixes", commit: "9ed1e39c24f5b84cb1e4008939f47bea838f9b25" },
+    { branch: "v2.3.0-ed2", commit: "32a74ae78daac5ab257ddf502c6b04a817902722" },
     { branch: "2.3.0/release/bookings", commit: "6ad981f428eac2f2f5ebfabe68f85d9d9675e021" },
     { branch: "2.3.0/release/payments", commit: "5a961c25a99d90695a9927ad35aba72beab06561" },
   ],
@@ -40,15 +40,13 @@ const KNOWN_IN_BOTH: Record<string, string> = {
   "commands receiver sendCancelReservation/sendReserveNow/sendStartSession/sendStopSession/sendUnlockConnector: command in the specification (CommandType required), not in the document":
     "Each command has a path of its own, /commands/START_SESSION, because each has a request body of its own: the command is in the path, not a parameter.",
   "sessions sender listSessions: date_from: the specification says DateTime required, the document DateTime optional":
-    "On purpose: a call may leave date_from out, and the client then sends 1970-01-01T00:00:00Z, the beginning (src/client/calls.ts); a server also answers a platform that leaves it out.",
+    "On purpose: a server answers a platform that leaves it out. The client requires it, as OCPI does (listSessions in src/client/calls.ts).",
   "cdrs receiver getCdr at /{cdr_id}: the document has parameters (cdr_id), the specification has no table of them":
     "OCPI leaves the URL of a stored CDR to the eMSP, which gives it in the Location header of its answer to the POST, so it has no table. The path is the id alone, as OCPI's example has it.",
   "cdrs receiver getCdr at /{country_code}/{party_id}/{cdr_id}: the document has parameters (country_code, party_id, cdr_id), the specification has no table of them":
     "A second path of getCdr, which is not in OCPI: some platforms ask for a CDR with its owner before its id, as for every other object (receiverGetCdrByOwner).",
 };
 
-const NO_INVOICE_RECONCILIATION =
-  "ocpikit does not implement the Invoice Reconciliation module yet (docs/reference/modules-2.3.0.md). The second edition of 2.3.0 adds it (the payments branch's changelog), and mod_invoice_reconciliation.asciidoc defines it; only that branch's ModuleID table leaves it out.";
 const NO_CALENDAR_ROW =
   "The Receiver Interface's endpoint structure definition has /{calendar_id} after {booking_location_id}, and the sender's table gives calendar_id as CiString(36); the receiver's tables leave out its row.";
 const BOOKING_ID =
@@ -62,8 +60,6 @@ const KNOWN: Record<string, Record<string, string>> = {
     "Calendar.available_timeslots: the specification says TimeSlot +, the document Timeslot +": "The link text misspells the object: its heading is Timeslot.",
     "BookingRequest.tokens: the specification says BookingTokens *, the document BookingToken *":
       "The link text misspells the object: its heading is BookingToken.",
-    "object InvoiceReconciliationRecord: in the specification, not in the document": NO_INVOICE_RECONCILIATION,
-    "module invoicereconciliation: in the specification, not in the document": NO_INVOICE_RECONCILIATION,
     "payments sender deactivateTerminal at /terminals/{terminal_id}/deactivate: the document has parameters (terminal_id), the specification has no table of them":
       "The Deactivate Terminal method has no table, but its endpoint structure definition, {payments_endpoint_url}/terminals/{terminal_id}/deactivate, names terminal_id, which the tables of the other terminal methods give as CiString(36).",
     "bookings receiver getBookingLocation/getCalendar: calendar_id in the document (CiString(36) optional), not in the specification": NO_CALENDAR_ROW,
