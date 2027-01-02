@@ -4216,13 +4216,13 @@ components:
         - Sum of the minimum current over all phases, reached during this ChargingPeriod, when negative, current has flowed from the EV to the grid. Defined in A (Ampere).
         - "Maximum power reached during this ChargingPeriod: defined in kW (Kilowatt)."
         - "Minimum power reached during this ChargingPeriod: defined in kW (Kilowatt), when negative, the power has flowed from the EV to the grid."
-        - "Time during this ChargingPeriod not charging: defined in hours, default step_size multiplier is 1 second."
+        - Time in this ChargingPeriod during which the vehicle is not requesting power. Defined in hours, default step_size multiplier is 1 second.
         - "(Session Only) Average power during this ChargingPeriod: defined in kW (Kilowatt). When negative, the power is flowing from the EV to the grid."
-        - Time during this ChargingPeriod the Charge Point has been reserved time, defined in hours default step_size multiplier is 1 second.
+        - "Time in this ChargingPeriod during which the EVSE has been reserved and not yet been in use for this customer: defined in hours, default step_size multiplier is 1 second. The Bookings module uses it for the whole reserved time, and RESERVATION_EXPIRES for the reserved time not yet in use."
         - "Time during this ChargingPeriod Charge Point has been reserved and not yet been in use for this customer: defined in hours, default step_size multiplier is 1 second."
         - Time after the reservation during a ChargingPeriod that the session continues after the reserved time slot, defined in hours, default step_size multiplier is 1 second.
         - "(Session Only) Current state of charge of the EV, in percentage, values allowed: 0 to 100."
-        - "Time charging during this ChargingPeriod: defined in hours, default step_size multiplier is 1 second."
+        - Time charging in this ChargingPeriod. Defined in hours, default step_size multiplier is 1 second.
     ChargingPreferencesResponse:
       description: An enum with possible responses to a PUT Charging Preferences request.
       type: string
@@ -7285,6 +7285,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CiString"
+            minLength: 1
+            maxLength: 255
           minItems: 1
         capture_status_code:
           description: Code that identifies the financial advice status.
@@ -7292,6 +7294,8 @@ components:
         capture_status_message:
           description: Message about any error at the financial advice.
           $ref: "#/components/schemas/CiString"
+          minLength: 1
+          maxLength: 255
         last_updated:
           description: Timestamp when this financial advice confirmation was last updated (or created).
           $ref: "#/components/schemas/DateTime"
@@ -7305,11 +7309,11 @@ components:
       properties:
         terminal_id:
           description: Unique ID that identifies a terminal. Optional for activation as it will be set by the PTP.
-          type: string
+          $ref: "#/components/schemas/CiString"
           maxLength: 36
         customer_reference:
           description: This reference will be used to link the terminal to a CSMS. The reference might also be provided via the order process.
-          type: string
+          $ref: "#/components/schemas/CiString"
           maxLength: 36
         party_id:
           description: This is an alternative to the customer reference which can be used.
@@ -7319,19 +7323,19 @@ components:
           $ref: "#/components/schemas/CountryCode"
         address:
           description: Street/block name and house number if available.
-          type: string
+          $ref: "#/components/schemas/CiString"
           maxLength: 45
         city:
           description: City or town.
-          type: string
+          $ref: "#/components/schemas/CiString"
           maxLength: 45
         postal_code:
           description: Postal code of the terminal, may only be omitted when the terminal has no postal code.
-          type: string
+          $ref: "#/components/schemas/CiString"
           maxLength: 10
         state:
           description: State or province of the location, only to be used when relevant.
-          type: string
+          $ref: "#/components/schemas/CiString"
           maxLength: 20
         country:
           description: ISO 3166-1 alpha-3 code for the country of this location.
@@ -7347,19 +7351,19 @@ components:
           $ref: "#/components/schemas/InvoiceCreator"
         reference:
           description: Mapping value as issued by the PTP(e.g serial number).
-          type: string
+          $ref: "#/components/schemas/CiString"
           maxLength: 36
         location_ids:
           description: List of all locations assigned to that terminal.
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
         evse_uids:
           description: List of all EVSEs assigned to that terminal.
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/CiString"
             maxLength: 36
         last_updated:
           description: Timestamp when this Terminal was last updated (or created).

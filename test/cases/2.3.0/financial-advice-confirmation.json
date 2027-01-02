@@ -1,0 +1,21 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "FinancialAdviceConfirmation",
+  "cases": [
+    {
+      "name": "a captured payment",
+      "input": {"id": "FA1", "authorization_reference": "AUTH1", "total_costs": {"before_taxes": 10.0000}, "currency": "EUR", "eft_data": ["RECEIPT 1"], "capture_status_code": "SUCCESS", "last_updated": "2027-01-02T00:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "each eft_data entry has 1 to 255 characters",
+      "input": {"id": "FA1", "authorization_reference": "AUTH1", "total_costs": {"before_taxes": 10.0000}, "currency": "EUR", "eft_data": ["", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"], "capture_status_code": "SUCCESS", "last_updated": "2027-01-02T00:00:00Z"},
+      "issues": [{"path": "eft_data[0]", "rule": "min_length"}, {"path": "eft_data[1]", "rule": "max_length"}]
+    },
+    {
+      "name": "and so does capture_status_message",
+      "input": {"id": "FA1", "authorization_reference": "AUTH1", "total_costs": {"before_taxes": 10.0000}, "currency": "EUR", "eft_data": ["RECEIPT 1"], "capture_status_code": "SUCCESS", "last_updated": "2027-01-02T00:00:00Z", "capture_status_message": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+      "issues": [{"path": "capture_status_message", "rule": "max_length"}]
+    }
+  ]
+}

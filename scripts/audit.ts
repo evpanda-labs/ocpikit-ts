@@ -161,7 +161,7 @@ function readSpec(dirs: string[]): Spec {
 function readType(cell: string): { type: string; max?: number } {
   const linked = LINK.exec(cell)?.[1] ?? cell.split(/[\s(]/)[0] ?? "";
   const type = linked === "String" ? "string" : linked;
-  const max = /[([](\d+)[)\]]/.exec(cell.replace(/<<[^>]*>>/g, ""))?.[1]; // string(36), sometimes CiString[36]
+  const max = /[([](?:\d+\.\.)?(\d+)[)\]]/.exec(cell.replace(/<<[^>]*>>/g, ""))?.[1]; // string(36), sometimes CiString[36] or CiString[1..255]
   return { type, ...(max ? { max: Number(max) } : {}) };
 }
 

@@ -1,0 +1,16 @@
+{
+  "ocpi_version": "2.3.0",
+  "object": "TerminalActivation",
+  "cases": [
+    {
+      "name": "an activation may leave terminal_id to the PTP",
+      "input": {"reference": "SN-0042", "last_updated": "2027-01-02T00:00:00Z"},
+      "issues": []
+    },
+    {
+      "name": "its text fields are CiString, as in a Terminal",
+      "input": {"reference": "SN-00é42", "city": "Köln", "last_updated": "2027-01-02T00:00:00Z"},
+      "issues": [{"path": "city", "rule": "charset"}, {"path": "reference", "rule": "charset"}]
+    }
+  ]
+}
