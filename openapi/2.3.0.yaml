@@ -903,6 +903,7 @@ paths:
         - chargingprofiles-sender
       operationId: senderPostChargingProfileResult
       summary: Receive asynchronous charging profile result
+      description: "OCPI gives this interface no URL of its own: the CPO POSTs each result to the response_url given in the request. A response_url that this side gives points at this path, followed by a reference."
       x-ocpi-operation: postChargingProfileResult
       requestBody:
         required: true
@@ -1039,6 +1040,7 @@ paths:
         - commands-sender
       operationId: senderPostCommandResult
       summary: Receive asynchronous command result
+      description: "OCPI gives this interface no URL of its own: the CPO POSTs each CommandResult to the response_url given in the command request. A response_url that this side gives points at this path, followed by a reference."
       x-ocpi-operation: postCommandResult
       requestBody:
         required: true
@@ -6663,7 +6665,7 @@ components:
           items:
             $ref: "#/components/schemas/EVSE"
         parking_places:
-          description: List of parking places at this location. New in OCPI 2.3.0.
+          description: "List of parking places that can be used by vehicles charging at this Location. New in OCPI 2.3.0."
           type: array
           items:
             $ref: "#/components/schemas/Parking"
@@ -6772,7 +6774,7 @@ components:
           items:
             $ref: "#/components/schemas/EVSE"
         parking_places:
-          description: List of parking places at this location. New in OCPI 2.3.0.
+          description: "List of parking places that can be used by vehicles charging at this Location. New in OCPI 2.3.0."
           type: array
           items:
             $ref: "#/components/schemas/Parking"
@@ -6888,12 +6890,12 @@ components:
           items:
             $ref: "#/components/schemas/ParkingRestriction"
         parking:
-          description: List of parking place references for this EVSE. New in OCPI 2.3.0.
+          description: "References to the parking space or spaces that can be used by vehicles charging at this EVSE. New in OCPI 2.3.0."
           type: array
           items:
             $ref: "#/components/schemas/EVSEParking"
         accepted_service_providers:
-          description: List of service provider identifiers accepted at this EVSE. New in OCPI 2.3.0.
+          description: "A list of the names of the eMSPs offering contract-based payment options that are accepted at this EVSE. Note that this field is added specifically to allow European CPOs to comply with a regulatory requirement to provide this data to National Access Points (NAPs). When this requirement does not apply, this field can be left out. New in OCPI 2.3.0."
           type: array
           items:
             type: string
@@ -6960,12 +6962,12 @@ components:
           items:
             $ref: "#/components/schemas/ParkingRestriction"
         parking:
-          description: List of parking place references for this EVSE. New in OCPI 2.3.0.
+          description: "References to the parking space or spaces that can be used by vehicles charging at this EVSE. New in OCPI 2.3.0."
           type: array
           items:
             $ref: "#/components/schemas/EVSEParking"
         accepted_service_providers:
-          description: List of service provider identifiers accepted at this EVSE. New in OCPI 2.3.0.
+          description: "A list of the names of the eMSPs offering contract-based payment options that are accepted at this EVSE. Note that this field is added specifically to allow European CPOs to comply with a regulatory requirement to provide this data to National Access Points (NAPs). When this requirement does not apply, this field can be left out. New in OCPI 2.3.0."
           type: array
           items:
             type: string
@@ -7101,57 +7103,57 @@ components:
         - reservation_required
       properties:
         id:
-          description: Unique identifier of the parking place.
+          description: "The identifier for this parking space. The value of this field MUST be unique among all Parking objects in the same Location object."
           $ref: "#/components/schemas/CiString"
           maxLength: 36
         physical_reference:
-          description: Physical reference (e.g. parking spot number).
+          description: "A string identifier for the parking place that is physically visible on-site to drivers using the parking space. This could be a short identifier painted on the surface of a parking place in a parking garage for example."
           type: string
           maxLength: 12
         vehicle_types:
-          description: Types of vehicles that can use this parking place.
+          description: "The vehicle types that the parking is designed to accommodate."
           type: array
           items:
             $ref: "#/components/schemas/VehicleType"
           minItems: 1
         max_vehicle_weight:
-          description: Maximum vehicle weight in kg.
+          description: "The maximum vehicle weight that can park at the EVSE, in kilograms. A value for this field should be provided unless the value of the `vehicle_types` field contains no values other than `PERSONAL_VEHICLE` or `MOTORCYCLE`."
           $ref: "#/components/schemas/Decimal"
         max_vehicle_height:
-          description: Maximum vehicle height in centimeters.
+          description: "The maximum vehicle height that can park at the EVSE, in centimeters. A value for this field should be provided unless the value of the `vehicle_types` field contains no values other than `PERSONAL_VEHICLE` or `MOTORCYCLE`."
           $ref: "#/components/schemas/Decimal"
         max_vehicle_length:
-          description: Maximum vehicle length in centimeters.
+          description: "The maximum vehicle length that can park at the EVSE, in centimeters. A value for this field should be provided unless the value of the `vehicle_types` field contains no values other than `PERSONAL_VEHICLE` or `MOTORCYCLE`."
           $ref: "#/components/schemas/Decimal"
         max_vehicle_width:
-          description: Maximum vehicle width in centimeters.
+          description: "The maximum vehicle width that can park at the EVSE, in centimeters. A value for this field should be provided unless the value of the `vehicle_types` field contains no values other than `PERSONAL_VEHICLE` or `MOTORCYCLE`."
           $ref: "#/components/schemas/Decimal"
         parking_space_length:
-          description: Length of the parking space in centimeters.
+          description: "The length of the parking space, in centimeters. A value for this field should be provided unless the value of the `vehicle_types` field contains no values other than `PERSONAL_VEHICLE` or `MOTORCYCLE`."
           $ref: "#/components/schemas/Decimal"
         parking_space_width:
-          description: Width of the parking space in centimeters.
+          description: "The width of the parking space, in centimeters. A value for this field should be provided unless the value of the `vehicle_types` field contains no values other than `PERSONAL_VEHICLE` or `MOTORCYCLE`."
           $ref: "#/components/schemas/Decimal"
         dangerous_goods_allowed:
-          description: Whether dangerous goods are allowed.
+          description: "Whether vehicles loaded with dangerous substances are allowed to park at the EVSE. A value for this field should be provided unless the value of the `vehicle_types` field contains no values other than `PERSONAL_VEHICLE` or `MOTORCYCLE`."
           type: boolean
         direction:
-          description: Parking direction/orientation.
+          description: "The direction in which the vehicle is to be parked next to the EVSE."
           $ref: "#/components/schemas/ParkingDirection"
         drive_through:
-          description: Whether drive-through is possible.
+          description: "Whether a vehicle can stop, charge, and proceed without reversing into or out of a parking space. This should only be set to true if driving through is possible for all vehicle types listed in the `vehicle_types` field."
           type: boolean
         restricted_to_type:
-          description: Whether access is restricted to specific vehicle types.
+          description: "Whether it is forbidden for vehicles of a type not listed in `vehicle_types` to park at the EVSE, even if they can physically park there safely."
           type: boolean
         reservation_required:
-          description: Whether reservation is required.
+          description: "Whether a reservation is required for parking at the EVSE."
           type: boolean
         time_limit:
-          description: Maximum parking duration in minutes.
+          description: "A time limit. If this field is present, vehicles may not park in this parking longer than this number of minutes."
           $ref: "#/components/schemas/Decimal"
         roofed:
-          description: Whether the parking place is roofed.
+          description: "Whether the vehicle will be parked under a roof while charging."
           type: boolean
         images:
           description: Photos of the parking space at the EVSE. At least one photograph should be provided if the value of `vehicle_types` includes the `DISABLED` vehicle type.
@@ -7159,13 +7161,13 @@ components:
           items:
             $ref: "#/components/schemas/Image"
         lighting:
-          description: Whether the parking place has lighting.
+          description: "Whether the parking space for the EVSE is lit by artificial lighting."
           type: boolean
         refrigeration_outlet:
-          description: Whether a refrigeration outlet is available.
+          description: "Whether a power outlet is available to power a transport truck's load refrigeration while the vehicle is parked."
           type: boolean
         standards:
-          description: A list of standards that the parking space conforms to, e.g. PAS 1899.
+          description: "A list of standards that the parking space conforms to, e.g. PAS 1899 for parking for people with disabilities."
           type: array
           items:
             $ref: "#/components/schemas/CiString"
@@ -7174,17 +7176,17 @@ components:
           description: Reference to an Alliance for Parking Data Standards (APDS) element describing this parking. The referenced element may be a Place, Space or other hierarchy element defined by APDS.
           $ref: "#/components/schemas/CiString"
     EVSEParking:
-      description: Reference to a parking place from an EVSE. New in OCPI 2.3.0.
+      description: "A link between an EVSE and a Parking object. The presence of an EVSEParking object in an EVSE indicates that a certain parking space can be used when charging at that EVSE. New in OCPI 2.3.0."
       type: object
       required:
         - parking_id
       properties:
         parking_id:
-          description: Reference to Parking.id.
+          description: "The ID of the Parking. The string in this field refers to a Parking object from the containing Location's `parking_places` field by its `id` field."
           $ref: "#/components/schemas/CiString"
           maxLength: 36
         evse_position:
-          description: Position of the EVSE relative to the parking place.
+          description: "The position of the EVSE relative to the parking space."
           $ref: "#/components/schemas/EVSEPosition"
     AdditionalGeoLocation:
       description: This class defines an additional geo location that is relevant for the Charge Point. The geodetic system to be used is WGS 84.
