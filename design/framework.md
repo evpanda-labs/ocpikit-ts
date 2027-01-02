@@ -357,20 +357,17 @@ OCPI leaves three URLs to the other party, and the client takes them as given, o
  no next: GET the first page with the filters
  next:    GET that page, on the platform's host; not a page of this list ..> invalid_param
    |
- X-Total-Count dropped since the page before? ask again that much earlier,
-   |      in place of this answer, and carry on
-   |
  each object read by itself: with issues it stays in items, and one of
    |    another company goes to rejected
    |
- Link? .. page.next, a text that holds all the next call needs
+ Link, and the page not empty? .. page.next, a text that holds all the next call needs
 ```
 
 **There is one way to read a list: a page at a time** (decided 2026-12-25). The loop is the user's own code, so storing a page in a transaction, waiting, stopping and going on after a restart need nothing from the framework. An iterator that hides the pages, and a loop of the framework's over many platforms with options for each of those, were both left out: two ways to do one thing, and the second a program inside the framework.
 
 A page is read one object at a time. An object with issues stays in the page, as it came, like any answer to a call (decided 2026-12-29): the platform has done its part, so there is nothing left to refuse, and the caller sees what it sent. An `object.flagged` event says which have issues. Only an object of a company the platform does not speak for is taken out and handed over beside the page (`rejected`). So a server has two settings, for the requests it gets and the answers it gives, and a client one, for the requests it sends.
 
-The filters (`date_from`, `date_to`, `limit`, and the booking locations list's `timeslot_from` and `timeslot_to`) are sent exactly as given, under OCPI's names. Sessions always get a `date_from`, which OCPI requires there. The framework keeps no state between calls.
+The filters (`date_from`, `date_to`, `limit`, and the booking locations list's `timeslot_from` and `timeslot_to`) are sent exactly as given, under OCPI's names. Sessions need a `date_from` on the first page, which OCPI requires there: the caller gives it (decided 2027-01-02). The framework keeps no state between calls.
 
 ### 4.10 The handshake
 

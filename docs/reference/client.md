@@ -234,7 +234,7 @@ A list call reads one page. It takes these optional parameters. Its result has t
 |---|---|---|
 | `date_from` | `DateTime` | Only objects that changed at this time or later |
 | `date_to` | `DateTime` | Only objects that changed before this time |
-| `limit` | Whole number | The most objects on a page. The partner can return fewer |
+| `limit` | Whole number | The most objects on a page: 20 if you set none. The partner can return fewer |
 | `offset` | Whole number | The number of objects to skip |
 | `next` | `string` | The page to read: `page.next` of the previous page. It already contains the filters |
 
@@ -249,9 +249,8 @@ do {
 ```
 
 - **Issues of a page** each have `item`, the index in `data` of the object that the issue is in, and a `path` in that object. The outcome is `invalid` if any object in `data` has issues.
-- **Every list ends.** A loop over `page.next` stops at the last page, or when the list is `unreadable`: a `Link` header that leads back to a page already read (`link_loop`), 100 empty pages in a row (`empty_pages`), or more than 100,000 pages (`too_many_pages`).
-- **If `X-Total-Count` decreases** between two pages, objects were removed from the list while you read it, and the following objects moved forward. ocpikit then requests the page again, starting that many objects earlier, up to three times for one page. An object can appear twice, but none is skipped.
-- **Sessions** are the only list for which OCPI requires `date_from`. If you do not set it, ocpikit sends `1970-01-01T00:00:00Z`, which requests every session.
+- **Every list ends.** A loop over `page.next` stops at the last page: a page without a `Link` header, or an empty page, even if it links one more. It also stops when the list is `unreadable`: a `Link` header that leads back to a page already read (`link_loop`), or more than 10,000 pages (`too_many_pages`).
+- **Sessions** are the only list for which OCPI requires `date_from`, so `listSessions` requires it on the first page. Without it, the call throws `invalid_param` and sends nothing. To read every session, pass `DateTime.of("1970-01-01T00:00:00Z")`.
 - **Each page is a separate call**, with its own retries, log line and correlation id. Set `correlationId` to use one id for all pages.
 
 | Error or outcome | Cause |

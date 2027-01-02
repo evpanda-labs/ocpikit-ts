@@ -705,9 +705,10 @@ export function paramText(v: unknown): string {
 /**
  * The most pages of one list that are read, so that a list always ends: a
  * platform that links one more page forever cannot keep a loop over page.next,
- * or the read of a hub's parties, going. With 100 objects a page, ten million.
+ * or the read of a hub's parties, going. With 20 objects a page, 200,000; with
+ * 100, a million.
  */
-export const MAX_PAGES = 100_000;
+export const MAX_PAGES = 10_000;
 
 /** How deep a body may nest: a CDR, OCPI's deepest object, is 7 levels, and 9 in a list's envelope. */
 const DEPTH_LIMIT = 20;

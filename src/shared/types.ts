@@ -609,6 +609,12 @@ type CallParams<K, P, Q> = K extends keyof PutIds ? PathParams<Omit<P, PutIds[K]
 /** The params as an argument: none when the call has none, and optional when nothing in them is required. */
 type ParamsArgument<T> = unknown extends T ? [] : Record<never, never> extends T ? [params?: T] : [params: T];
 
+/** A list call's params: the filters, or page.next of the page before. Sessions need a date_from on the first page, as OCPI requires. */
+type ListParams<Q> = Optional<Q> & { /** The next page: page.next of the one before. */ next?: string | undefined };
+
+/** The params of a list call as an argument: optional, but for listSessions, which needs date_from or next. */
+type ListArgument<K, Q> = K extends "listSessions" ? [params: ListParams<Q> & ({ date_from: DateTime } | { next: string })] : [params?: ListParams<Q>];
+
 /** The results of a command or a charging profile request: posted to the response_url the request came with. */
 type ResultPost = "postCommandResult" | "postChargingProfileResult";
 
@@ -627,10 +633,7 @@ type DataOf<R> = R extends void ? undefined : R;
 type CallOf<K, H> =
   Exclude<H, NotImplemented> extends (req: OcpiRequest<infer P, infer Q>, ...body: infer B) => infer R
     ? Awaited<R> extends Page<infer T>
-      ? (
-          params?: Optional<Q> & { /** The next page: page.next of the one before. */ next?: string | undefined },
-          options?: CallOptions,
-        ) => Promise<ClientResult<T[], ListPage<T>>>
+      ? (...args: [...ListArgument<K, Q>, options?: CallOptions]) => Promise<ClientResult<T[], ListPage<T>>>
       : K extends "getCdr"
         ? (url: string, options?: CallOptions) => Promise<ClientResult<DataOf<Awaited<R>>>>
         : K extends ResultPost

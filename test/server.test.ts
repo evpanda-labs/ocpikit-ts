@@ -564,7 +564,7 @@ describe("lists", () => {
     await registry.saveParties("two", [{ ...cpoThem, status: "CONNECTED", last_updated: one.last_updated }]);
     const { party } = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [ours, theirs], registry });
     const reached = globalThis.fetch;
-    const answer = JSON.stringify({ status_code: 1000, data: [] });
+    const answer = JSON.stringify({ status_code: 1000, data: [location("LOC1")] });
     const link = { Link: '<https://platform.test/locations?offset=2>; rel="next"' };
     network((req) => new Response(answer, { headers: req.url.includes("offset") ? {} : link }));
     const first = await readOf(party(cpoThem, { identity: ours }).locations.listLocations());
@@ -576,8 +576,8 @@ describe("lists", () => {
     assert.deepEqual(sent, []);
   });
 
-  test("an empty page that links a page after it is not the end", async () => {
-    // A platform that filters after it pages: its second page is empty and still links a third.
+  test("an empty page is the last, also when it links one more", async () => {
+    // A platform that filters after it pages: its second page is empty and still links a third, which is not asked for.
     const registry = connected("cpo", emspUs, [cpoThem], { endpoints: [{ identifier: "locations", role: "SENDER", url: "https://cpo.test/ocpi/locations" }] });
     const server = ocpi({ baseUrl: "https://emsp.test/ocpi", ocpiVersion: "2.2.1", identities: [emspUs], registry });
     const page = (items: unknown[], next?: number) =>
@@ -589,8 +589,8 @@ describe("lists", () => {
       if (offset === "0") return page([location("LOC1"), location("LOC2")], 2);
       return offset === "2" ? page([], 4) : page([location("LOC3")]);
     });
-    assert.deepEqual(await everyId(server.party(cpoThem).locations.listLocations), ["LOC1", "LOC2", "LOC3"]);
-    assert.deepEqual(asked, ["0", "2", "4"]);
+    assert.deepEqual(await everyId(server.party(cpoThem).locations.listLocations), ["LOC1", "LOC2"]);
+    assert.deepEqual(asked, ["0", "2"]);
     // This platform says neither how many there are nor how many a page has.
     const { page: last } = await readOf(server.party(cpoThem).locations.listLocations());
     assert.deepEqual([last.total, last.limit], [undefined, undefined]);
@@ -621,64 +621,7 @@ describe("lists", () => {
     assert.equal(first.headers.get("Link"), '<https://cpo.test/ocpi/2.2.1/locations?date_from=2026-10-26T10%3A00%3A00Z&offset=1&limit=1>; rel="next"');
   });
 
-  test("when X-Total-Count drops, the client asks again one offset earlier, and no object is lost", async () => {
-    const url = "https://platform.test/ocpi/2.2.1/locations";
-    const next = (to: string) => `<${to}>; rel="next"`;
-    // A leaves the list after the first page: the second page starts at D, and C would be stepped over.
-    const once = ["A", "B", "C", "D", "E"].map((id) => location(id));
-    assert.deepEqual(
-      await listedBy(
-        platformList(url, once, next, (call) => void (call === 2 && once.shift())),
-        url,
-      ),
-      ["A", "B", "C", "D", "E"],
-    );
-    // Two objects leave, one before each of two requests in a row.
-    const twice = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].map((id) => location(id));
-    const ids = await listedBy(
-      platformList(url, twice, next, (call) => void ((call === 3 || call === 4) && twice.shift())),
-      url,
-    );
-    assert.deepEqual([...new Set(ids)].sort(), ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]);
-    // Three leave at once.
-    const many = ["A", "B", "C", "D", "E", "F", "G", "H"].map((id) => location(id));
-    const rest = await listedBy(
-      platformList(url, many, next, (call) => void (call === 3 && many.splice(0, 3))),
-      url,
-    );
-    assert.deepEqual([...new Set(rest)].sort(), ["A", "B", "C", "D", "E", "F", "G", "H"]);
-  });
-
-  test("a platform whose X-Total-Count drops with every answer does not keep a call busy: a limit ends it, and so does the call's signal", async () => {
-    let calls = 0;
-    const stop = new AbortController();
-    const server = ocpi({
-      baseUrl: "https://emsp.test/ocpi",
-      ocpiVersion: "2.2.1",
-      identities: [emspUs],
-      registry: connected("platform", emspUs, [cpoThem], {
-        endpoints: [{ identifier: "locations", role: "SENDER", url: "https://platform.test/ocpi/locations" }],
-      }),
-    });
-    network(() => {
-      calls += 1;
-      if (calls === 7) stop.abort();
-      return envelope([location(`LOC${calls}`)], {
-        headers: { Link: '<https://platform.test/ocpi/locations?offset=1000000>; rel="next"', "X-Total-Count": String(2_000_000 - calls) },
-      });
-    });
-    const { listLocations } = server.party(cpoThem).locations;
-    const first = await readOf(listLocations());
-    assert.equal(calls, 1);
-    const second = await readOf(listLocations({ next: first.page.next }));
-    // Asked for again three times, then read as it is.
-    assert.equal(calls, 5);
-    assert.deepEqual([second.data.length, second.page.total], [1, 2_000_000 - 5]);
-    await assert.rejects(listLocations({ next: second.page.next }, { signal: stop.signal }), { name: "AbortError" });
-    assert.equal(calls, 7);
-  });
-
-  test("sessions are always listed with a date_from, which OCPI requires: the beginning when none is given", async () => {
+  test("sessions are listed from the date_from you give, which OCPI requires: without one the call is refused, and nothing is sent", async () => {
     const asked: string[] = [];
     const server = ocpi({
       baseUrl: "https://emsp.test/ocpi",
@@ -697,81 +640,39 @@ describe("lists", () => {
       return envelope([]);
     });
     const { sessions, locations } = server.party(cpoThem);
-    await readOf(sessions.listSessions());
-    await readOf(sessions.listSessions({ date_to: DateTime.of("2026-12-22T00:00:00Z") }));
+    const refused = (err: unknown) => hasCode("invalid_param")(err) && /listSessions: date_from is required/.test(err.message);
+    await assert.rejects(sessions.listSessions(undefined as never), refused);
+    await assert.rejects(sessions.listSessions({ date_to: DateTime.of("2026-12-22T00:00:00Z") } as never), refused);
+    assert.deepEqual(asked, []);
     await readOf(sessions.listSessions({ date_from: DateTime.of("2026-12-01T00:00:00Z") }));
     // Every other list is asked as it was: OCPI makes its date_from optional.
     await readOf(locations.listLocations());
-    assert.deepEqual(asked, [
-      "sessions 1970-01-01T00:00:00Z null",
-      "sessions 1970-01-01T00:00:00Z 2026-12-22T00:00:00Z",
-      "sessions 2026-12-01T00:00:00Z null",
-      "locations null null",
-    ]);
+    assert.deepEqual(asked, ["sessions 2026-12-01T00:00:00Z null", "locations null null"]);
   });
 
-  test("a list ends also when X-Total-Count counts something else, or a Link is always sent", async () => {
+  test("a list ends at a page without a Link, or at an empty page, also when a Link is always sent", async () => {
     const url = "https://platform.test/ocpi/locations";
     const all = ["A", "B", "C", "D", "E", "F"].map((id) => location(id));
     let calls = 0;
-    // Two a page. total and link say what the platform writes for a page that starts at offset and has n objects.
-    const platform = (total: (offset: number, n: number) => number | undefined, link: (offset: number, n: number) => boolean) => (req: Request) => {
+    // Two a page. link says whether the platform links one more after a page that starts at offset and has n objects.
+    const platform = (link: (offset: number, n: number) => boolean) => (req: Request) => {
       calls += 1;
       const offset = Number(new URL(req.url).searchParams.get("offset") ?? 0);
       const items = all.slice(offset, offset + 2);
       const headers = new Headers(link(offset, items.length) ? { Link: `<${url}?offset=${offset + 2}&limit=2>; rel="next"` } : {});
-      const count = total(offset, items.length);
-      if (count !== undefined) headers.set("X-Total-Count", String(count));
       return Promise.resolve(envelope(items, { headers }));
     };
-    const whole = async (answer: (req: Request) => Promise<Response>): Promise<string[]> => {
+    const whole = async (link: (offset: number, n: number) => boolean): Promise<[string[], number]> => {
       calls = 0;
-      return [...new Set(await listedBy(answer, url))];
+      const ids = await listedBy(platform(link), url);
+      return [ids, calls];
     };
     const ids = ["A", "B", "C", "D", "E", "F"];
-    // The count of the page, and what is left of the list from it on.
-    assert.deepEqual(
-      await whole(
-        platform(
-          (_offset, n) => n,
-          (_offset, n) => n === 2,
-        ),
-      ),
-      ids,
-    );
-    assert.ok(calls <= 6, `${calls} requests`);
-    assert.deepEqual(
-      await whole(
-        platform(
-          (offset) => all.length - offset,
-          (offset) => offset + 2 < all.length,
-        ),
-      ),
-      ids,
-    );
-    assert.ok(calls <= 5, `${calls} requests`);
-    // One more page is always linked: an empty page past the end is the last.
-    assert.deepEqual(
-      await whole(
-        platform(
-          () => all.length,
-          () => true,
-        ),
-      ),
-      ids,
-    );
-    assert.equal(calls, 4);
-    // When nothing says where the end is, empty pages in a row make the answer unreadable in the end.
-    await assert.rejects(
-      whole(
-        platform(
-          () => undefined,
-          () => true,
-        ),
-      ),
-      /unreadable: 100 pages in a row are empty and link one more/,
-    );
-    assert.equal(calls, 103);
+    assert.deepEqual(await whole((offset) => offset + 2 < all.length), [ids, 3]);
+    // A full page links one more, and the empty one after the last is the end.
+    assert.deepEqual(await whole((_offset, n) => n === 2), [ids, 4]);
+    // One more page is always linked: the empty page past the end is the last.
+    assert.deepEqual(await whole(() => true), [ids, 4]);
   });
 
   test("a list that is null is an empty one, and a filter that is null is one left out", async () => {
@@ -790,7 +691,7 @@ describe("lists", () => {
     assert.deepEqual(none.issues, [{ path: "", rule: "no_data", message: "the response to getLocation carries no data" }]);
   });
 
-  test("a list read past 100000 pages is unreadable, by its own rule, so that a loop over page.next always ends", async () => {
+  test("a list read past 10000 pages is unreadable, by its own rule, so that a loop over page.next always ends", async () => {
     const server = ocpi({
       baseUrl: "https://emsp.test/ocpi",
       ocpiVersion: "2.2.1",
@@ -813,18 +714,16 @@ describe("lists", () => {
       next.hash = said.toString();
       return next.href;
     };
-    // Page 100000, as page.next names it after 99999 pages.
-    const { issues } = await outcomeOf(listLocations({ next: changed("page", "100000") }), "unreadable");
-    assert.deepEqual(issues, [{ path: "", rule: "too_many_pages", message: "the list has more than 100000 pages: page 100000 links one more" }]);
-    // The counts in page.next are what end a list: changed, they could read it forever.
+    // Page 10000, as page.next names it after 9999 pages.
+    const { issues } = await outcomeOf(listLocations({ next: changed("page", "10000") }), "unreadable");
+    assert.deepEqual(issues, [{ path: "", rule: "too_many_pages", message: "the list has more than 10000 pages: page 10000 links one more" }]);
+    // The count in page.next is what ends a list: changed, it could read it forever.
     const refused = (err: unknown) => hasCode("invalid_param")(err) && /next was changed/.test(err.message);
     for (const [field, value] of [
       ["page", "0"],
       ["page", "-1"],
       ["page", "1.5"],
       ["page", "x"],
-      ["empty", "-1"],
-      ["empty", "x"],
     ] as const) {
       await assert.rejects(listLocations({ next: changed(field, value) }), refused, `${field}=${value}`);
     }
@@ -2358,7 +2257,7 @@ describe("a call names no side", () => {
     const both = serving("2.2.1", ["CPO", "EMSP"], ["CPO", "EMSP"], sides("locations"));
     await readOf(both.party(them).locations.listLocations());
     await readOf(both.party({ ...them, role: "EMSP" }).locations.getLocation({ location_id: "L1" }));
-    assert.deepEqual(both.sent, ["GET sender/locations", "GET receiver/locations/IN/CPO/L1"]);
+    assert.deepEqual(both.sent, ["GET sender/locations?limit=20", "GET receiver/locations/IN/CPO/L1"]);
     await assert.rejects(
       both.party(them).locations.getLocation({ location_id: "L1" }),
       (err: unknown) =>
@@ -2368,7 +2267,7 @@ describe("a call names no side", () => {
     // A hub itself is found in its role too.
     const hub = serving("2.2.1", ["CPO"], ["HUB"], sides("locations"));
     await readOf(hub.party(them).locations.listLocations());
-    assert.deepEqual(hub.sent, ["GET sender/locations"]);
+    assert.deepEqual(hub.sent, ["GET sender/locations?limit=20"]);
     const unknown = (err: unknown) => hasCode("unknown_party")(err) && err.message === "NL-XXX is on no platform connected to IN-CPO";
     await assert.rejects(cpo.party({ ...them, party_id: "XXX" }).locations.listLocations(), unknown);
   });
@@ -2431,7 +2330,7 @@ describe("a call names no side", () => {
     await assert.rejects(both.as("HUB").locations.getLocation({ location_id: "L1" }), unsaid);
     // A name on one side needs none of this.
     await readOf(both.as("HUB").locations.listLocations());
-    assert.deepEqual(both.sent, ["GET sender/locations"]);
+    assert.deepEqual(both.sent, ["GET sender/locations?limit=20"]);
     // A platform that lists neither side.
     const none = serving("2.2.1", ["CPO"], ["HUB"], []);
     await assert.rejects(none.as("HUB").locations.getLocation({ location_id: "L1" }), hasCode("no_endpoint"));
@@ -2480,7 +2379,7 @@ describe("what a call sends", () => {
     await readOf(platform.tokens.listTokens());
     await readOf(platform.cdrs.postCdr(cdr("IN", "CPO")));
     // Only what has a body names a type for it.
-    assert.deepEqual(sent, ["GET https://platform.test/ocpi/tokens/ null", "POST https://platform.test/ocpi/cdrs/ application/json"]);
+    assert.deepEqual(sent, ["GET https://platform.test/ocpi/tokens/?limit=20 null", "POST https://platform.test/ocpi/cdrs/ application/json"]);
   });
 
   test("an id a URL cannot carry is refused, and nothing is sent", async () => {

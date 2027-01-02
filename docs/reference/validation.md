@@ -59,9 +59,8 @@ A call's result has these rules for a response that cannot be used. The outcome 
 | `not_a_list` | The `data` of the response to a list call is not a list |
 | `too_many_issues` | The objects of one page of a list have more than 10,000 issues together. ocpikit stops reading the page there |
 | `bad_link` | The next page in the `Link` header is not a URL |
-| `too_many_pages` | The list has more than 100,000 pages: page 100,000 links one more |
+| `too_many_pages` | The list has more than 10,000 pages: page 10,000 links one more |
 | `link_loop` | The next page in the `Link` header is a page that was already read |
-| `empty_pages` | 100 pages in a row are empty, and each links one more |
 | `owner` | The object belongs to [another company](client.md#ownership-of-objects-in-a-response). Its path is `party_id`. In a list, the object is in `page.rejected`, and the outcome does not change |
 
 ### Issue.of

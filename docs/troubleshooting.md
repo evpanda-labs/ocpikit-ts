@@ -185,7 +185,7 @@ Each row is the code of an `OcpikitError` that a call throws, or the [outcome](r
 | `invalid_param`, `correlationId must be` | The `correlationId` option is not 1 to 255 printable ASCII characters | Use an id that a header can contain |
 | `invalid_param`, `is not a hub` | `syncParties` was called for a platform that is not a hub | Its parties come from its credentials. `updateCredentials` reads them again |
 | `invalid_param`, `next is not a page of this list` | `next` comes from another call or party, or was changed | Pass `page.next` to the same call, for the same party |
-| `invalid_param`, `next was changed` | The page number or count of empty pages in the fragment of `next` was changed | Pass `page.next` as the call returned it |
+| `invalid_param`, `next was changed` | The page number in the fragment of `next` was changed | Pass `page.next` as the call returned it |
 | `invalid_param`, `its last argument is its options` | A call received one argument too many, such as ids that it reads from the object | A `put` call takes only the object. See [Calls by module and operation](reference/client.md#calls-by-module-and-operation) |
 | `invalid_param`, `its parameters are one object` | The parameters of a call are a string or another value, such as `getLocation("LOC1")` | Pass one object: `getLocation({ location_id: "LOC1" })` |
 | `invalid_param`, `and none was given` | A call that sends an object received none | Pass the object |
@@ -203,9 +203,8 @@ Each row is the code of an `OcpikitError` that a call throws, or the [outcome](r
 | `unreadable`, rule `not_a_list` | The partner's response to a list call contains no list | Check the partner's endpoint |
 | `unreadable`, rule `too_many_issues`, `more than 10000 issues` | The objects of one page have more than 10,000 issues together, so ocpikit stopped reading it | Inform the partner. A smaller `limit` can get the valid objects through |
 | `unreadable`, rule `bad_link`, `is not a URL` | The partner's `Link` header names a next page that is not a URL | Inform the partner. The pages read before it are complete |
-| `unreadable`, rule `too_many_pages`, `more than 100000 pages` | The partner's list has more than 100,000 pages, or its `Link` header never ends | Inform the partner. Read the list in parts, with `date_from` and `date_to` |
+| `unreadable`, rule `too_many_pages`, `more than 10000 pages` | The partner's list has more than 10,000 pages, or its `Link` header never ends | Inform the partner. Read the list in parts, with `date_from` and `date_to` |
 | `unreadable`, rule `link_loop`, `was already read` | The partner's `Link` header leads back to a page that you read | Inform the partner |
-| `unreadable`, rule `empty_pages`, `pages in a row are empty` | The partner returned 100 empty pages in a row, each linking one more | Inform the partner |
 | `page` is `undefined`, or `result.page.next` does not compile | The outcome is not `valid` or `invalid`, so the call has no page | Check `outcome` first. See [Read a list](guides/send-requests.md#read-a-list) |
 
 - **A rule that you do not want:** replace it or turn it off, as [Add your own rules](guides/objects.md#add-your-own-rules) shows.

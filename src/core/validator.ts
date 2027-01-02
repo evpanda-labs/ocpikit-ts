@@ -98,7 +98,6 @@ export const RESPONSE_RULES = [
   "too_many_pages",
   "bad_link",
   "link_loop",
-  "empty_pages",
   "owner",
 ] as const;
 

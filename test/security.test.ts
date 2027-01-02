@@ -1343,8 +1343,8 @@ describe("tokens stay between ocpikit, the platform and the registry", () => {
       network((req) => {
         sent.push(req.url);
         if (req.url.startsWith(next)) return new Response("", { status: 503 });
-        // At another host, which is a warning too.
-        return envelope([], { headers: { Link: `<${next.replace("cpo.test", "elsewhere.test")}>; rel="next"` } });
+        // At another host, which is a warning too. Not empty: an empty page is the last.
+        return envelope([{}], { headers: { Link: `<${next.replace("cpo.test", "elsewhere.test")}>; rel="next"` } });
       });
       const { listLocations } = server.party(cpo).locations;
       const { page } = await readOf(listLocations());

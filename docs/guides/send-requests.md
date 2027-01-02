@@ -203,8 +203,8 @@ await db.runs.save("locations", started);
 
 - **`date_from`** limits the list to objects that changed since then. Omit it for the first run, to read everything.
 - **Save the start time only after the last page.** A run that fails is then repeated in full.
-- **The loop always ends.** A partner whose `Link` header goes round, links empty pages without end, or links more than 100,000 pages makes the outcome `unreadable`, and the loop stops.
-- **`limit`** sets the number of objects on a page. The partner can return fewer.
+- **The loop always ends.** An empty page is the last, even if it links one more. A partner whose `Link` header goes round, or links more than 10,000 pages, makes the outcome `unreadable`, and the loop stops.
+- **`limit`** sets the number of objects on a page: 20 if you set none. The partner can return fewer.
 - **`issues`** of a page name the object that they are in: `item` is its index in `data`, and `path` is a field of that object. The outcome is `invalid` if any object in `data` has issues.
 - **`page.rejected`** contains the objects of a company that the partner does not represent, each with its issues. ocpikit keeps them out of `data`, so that a partner cannot replace another company's data in your database. They do not change the outcome.
 

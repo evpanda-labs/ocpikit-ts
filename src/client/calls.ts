@@ -544,14 +544,12 @@ const NOTHING = { data: undefined, page: undefined };
 /**
  * One request and its answer, through your beforeCall hooks, logging and your
  * middleware. Anything but a success is returned as what the call cannot use.
- * again is for a page asked for once more: the call is the same, so its hooks
- * have run.
  */
 async function exchange(
   ctx: Context,
   { platform, identity }: Peer,
   target: Target,
-  { url, body, params = {}, again = false }: { url: string; body?: unknown; params?: Record<string, string>; again?: boolean },
+  { url, body, params = {} }: { url: string; body?: unknown; params?: Record<string, string> },
 ): Promise<Answer | Unusable> {
   const { module, side, op, party, options } = target;
   const from = asParty(identity, ctx.config.ocpiVersion, module, otherSide(side));
@@ -580,7 +578,7 @@ async function exchange(
     body: op.request ? body : undefined,
   } as ClientCall;
   // The JSON is written by now, and the headers are a copy: a hook looks at the call, and changes nothing of it.
-  if (!again) await runHooks(ctx.beforeCall, { ...call, headers: new Headers(headers) });
+  await runHooks(ctx.beforeCall, { ...call, headers: new Headers(headers) });
   // What the platform answered, and the same as middleware sees it (they differ only when the answer repeats our token), with its envelope's timestamp and whether its body was not JSON at all.
   let got: { answered: Shown; shown: Shown; timestamp: string | undefined; notJson: boolean } | undefined;
   // What your middleware is thrown when no answer can be read, as it always has been (none came, or one too large), and what the call returns then.
@@ -873,14 +871,8 @@ function retryAfter(res: Response): number | undefined {
 // after it must know in its fragment, which is never sent: the list it belongs
 // to, how many objects the list had, and what finds a list that never ends.
 
-/** How often an answer whose X-Total-Count dropped is asked for again: a few times, so that a platform cannot keep a call busy with it. */
-const REREADS = 3;
-
-/** How many pages in a row may be empty and link one more. */
-const EMPTY_PAGES = 100;
-
-/** The date_from that asks for everything. */
-const THE_BEGINNING = "1970-01-01T00:00:00Z";
+/** The most objects asked for on a page, when the call gives no limit. */
+const PAGE_LIMIT = 20;
 
 /** One page of a list, as it was read. */
 interface PageRead {
@@ -910,11 +902,8 @@ export async function listPage(ctx: Context, peer: Peer, target: Target, params:
 
 /**
  * Reads one page of a platform's list: the first, with the filters given, or
- * the one page.next names. When objects left the list since the page before
- * (X-Total-Count dropped), every later one moved as many places earlier and
- * this page may have stepped over some. It is asked for again that much
- * earlier, as OCPI advises: an object read twice is harmless, one never read
- * is not.
+ * the one page.next names. An empty page is the last, also when the platform
+ * links one more.
  */
 async function pageOf(ctx: Context, peer: Peer, target: Target, { next, ...filters }: Params): Promise<PageRead | Unusable> {
   const { platform } = peer;
@@ -923,41 +912,25 @@ async function pageOf(ctx: Context, peer: Peer, target: Target, { next, ...filte
   if (!endpoint) throw noEndpoint(platform, module, side);
   const first = new URL(operationUrl(endpoint.url, op.path));
   const list = [platform.id, partyText(party), op.name].join(" ");
-  const asked: Named =
-    next === undefined || next === null ? { url: first, total: undefined, page: 1, mark: undefined, empty: 0 } : pageNamed(next, list, first.origin, op);
+  const asked: Named = next === undefined || next === null ? { url: first, page: 1, mark: undefined } : pageNamed(next, list, first.origin, op);
   const { url, page } = asked;
-  let { total: before, mark } = asked;
+  let { mark } = asked;
   if (url === first) {
-    // OCPI requires a date_from when Sessions are listed, so one is always sent: the beginning asks for every session.
-    addQuery(url, op, module === "sessions" ? { ...filters, date_from: filters.date_from ?? THE_BEGINNING } : filters);
+    // OCPI requires a date_from when Sessions are listed: it is yours to choose, as where the sessions start.
+    if (module === "sessions" && filters.date_from === undefined) {
+      throw new OcpikitError("invalid_param", `${op.name}: date_from is required, because OCPI requires it when Sessions are listed`);
+    }
+    addQuery(url, op, { ...filters, limit: filters.limit ?? PAGE_LIMIT });
   }
-  // Asking for a page again is part of the same call, so it carries the same correlation id.
-  const same: Target = { ...target, options: { ...target.options, correlationId: correlationOf(target.options.correlationId) } };
-  let answer = await exchange(ctx, peer, same, { url: url.href });
+  const answer = await exchange(ctx, peer, target, { url: url.href });
   if (isUnusable(answer)) return answer;
-  let total = numberIn(answer.headers, "X-Total-Count");
-  for (let i = 0; i < REREADS && before !== undefined && total !== undefined && total < before; i++) {
-    const offset = Number(url.searchParams.get("offset") ?? "0");
-    if (!Number.isInteger(offset) || offset <= 0) break;
-    url.searchParams.set("offset", String(Math.max(0, offset - (before - total))));
-    before = total;
-    mark = undefined;
-    answer = await exchange(ctx, peer, same, { url: url.href, again: true });
-    if (isUnusable(answer)) return answer;
-    total = numberIn(answer.headers, "X-Total-Count");
-  }
   if (answer.data !== undefined && !Array.isArray(answer.data))
     return wrongIn(answer, "not_a_list", `a list response must carry a list, not ${typeof answer.data}`);
   if (answer.cut) return wrongIn(answer, "too_many_issues", `the page has more than ${PAGE_ISSUES} issues, so it was not read to its end`);
-  // Asked for again, and the total is back where it was: this platform counts something else, such as the page, so its total is not looked at again.
-  const counts = page === 1 || (asked.total !== undefined && (before === asked.total || total === undefined || total < asked.total));
-  const empty = answer.data === undefined || answer.data.length === 0 ? asked.empty + 1 : 0;
-  // An empty page past the end is the last, also when the platform links one more.
-  const over = empty > 0 && total !== undefined && Number(url.searchParams.get("offset") ?? "0") >= total;
-  const reference = over ? undefined : nextReference(answer.headers);
+  const empty = answer.data === undefined || answer.data.length === 0;
+  const reference = empty ? undefined : nextReference(answer.headers);
   if (reference !== undefined && !URL.canParse(reference, answer.from.url)) return wrongIn(answer, "bad_link", "the next page in the Link header is not a URL");
   const link = reference === undefined ? undefined : onPlatformHost(platform, new URL(reference, answer.from.url), first.origin, "a platform's Link");
-  if (link && empty >= EMPTY_PAGES) return wrongIn(answer, "empty_pages", `${empty} pages in a row are empty and link one more`);
   if (link && page >= MAX_PAGES) return wrongIn(answer, "too_many_pages", `the list has more than ${MAX_PAGES} pages: page ${page} links one more`);
   // Pages that go round come back to one of them, however long the round is, when the one to look for moves on at pages 1, 2, 4, 8 and so on.
   if (mark === undefined || Number.isInteger(Math.log2(page))) mark = url.href;
@@ -970,8 +943,8 @@ async function pageOf(ctx: Context, peer: Peer, target: Target, { next, ...filte
     issues: read.issues,
     rejected: read.rejected,
     page: {
-      next: link && nameOfPage(list, { url: new URL(link), total: counts ? total : undefined, page: page + 1, mark, empty }),
-      total,
+      next: link && nameOfPage(list, { url: new URL(link), page: page + 1, mark }),
+      total: numberIn(answer.headers, "X-Total-Count"),
       limit: numberIn(answer.headers, "X-Limit"),
     },
   };
@@ -980,25 +953,15 @@ async function pageOf(ctx: Context, peer: Peer, target: Target, { next, ...filte
 /** A page of a list, as page.next names it. */
 interface Named {
   url: URL;
-  /** How many objects the list had at the page before. Undefined when the platform's count is not to be relied on. */
-  total: number | undefined;
   /** Which page this is, from 1. */
   page: number;
   /** The URL of a page read before: a Link that leads to it means that the pages go round. */
   mark: string | undefined;
-  /** How many pages before this one were empty, in a row. */
-  empty: number;
 }
 
 /** A page as page.next carries it: its URL, with the rest in the fragment. */
-function nameOfPage(list: string, { url, total, page, mark, empty }: Named): string {
-  const said = {
-    list,
-    page: String(page),
-    ...(total === undefined ? {} : { total: String(total) }),
-    ...(mark === undefined ? {} : { mark }),
-    ...(empty === 0 ? {} : { empty: String(empty) }),
-  };
+function nameOfPage(list: string, { url, page, mark }: Named): string {
+  const said = { list, page: String(page), ...(mark === undefined ? {} : { mark }) };
   url.hash = new URLSearchParams(said).toString();
   return url.href;
 }
@@ -1011,14 +974,12 @@ function pageNamed(next: unknown, list: string, origin: string, op: OperationRul
     throw new OcpikitError("invalid_param", `${op.name}: next is not a page of this list; give page.next as the same call on the same party returned it`);
   }
   url.hash = "";
-  const total = said.get("total");
   const page = Number(said.get("page"));
-  const empty = Number(said.get("empty"));
-  // The counts that end a list: a next whose counts were changed could read forever.
-  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(empty) || empty < 0) {
+  // The count that ends a list: a next whose count was changed could read forever.
+  if (!Number.isInteger(page) || page < 1) {
     throw new OcpikitError("invalid_param", `${op.name}: next was changed; give page.next as the same call on the same party returned it`);
   }
-  return { url, total: total === null ? undefined : Number(total), page, mark: said.get("mark") ?? undefined, empty };
+  return { url, page, mark: said.get("mark") ?? undefined };
 }
 
 /**

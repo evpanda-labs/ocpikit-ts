@@ -697,41 +697,31 @@ describe("hooks around a call", () => {
     await assert.rejects(failing.listLocations(), (err: unknown) => err === own);
   });
 
-  test("run once for a call, however often its GET is tried again and its page asked for again", async () => {
+  test("run once for a call, however often its GET is tried again", async () => {
     const urls: string[] = [];
     const asked: (string | null)[] = [];
     const ran: string[] = [];
-    const total = { value: 4 };
     let failures = 1;
     network((req) => {
       urls.push(req.url);
       asked.push(req.headers.get("OCPI-to-party-id"));
       if (failures-- > 0) return new Response("", { status: 503 });
-      const offset = Number(new URL(req.url).searchParams.get("offset") ?? "0");
-      const Link = `<${url(`locations?offset=${offset + 2}`)}>; rel="next"`;
-      return envelope([theirs(`LOC${offset + 1}`)], { headers: { "X-Total-Count": String(total.value), ...(offset + 2 < total.value ? { Link } : {}) } });
+      return envelope([theirs("LOC1")]);
     });
     const { party } = both({
       retry: { delayMs: 0 },
       beforeCall: [
         (call) => {
           ran.push(`before ${call.url}`);
-          // Its own copy: the page asked for again goes to the same party.
+          // Its own copy: the call tried again goes to the same party.
           Object.assign(call.toParty ?? {}, { party_id: "BAD" });
         },
       ],
       afterCall: [(call) => void ran.push(`after ${call.url}`)],
     });
-    const { listLocations } = party(theirCpo).locations;
-    const { page } = await readOf(listLocations());
-    assert.deepEqual([urls.length, ran.length], [2, 2]);
-    // An object left the list, so the second page is asked for again, one place earlier.
-    total.value = 3;
-    ran.length = 0;
-    await readOf(listLocations({ next: page.next }));
-    assert.deepEqual(urls.slice(2), [url("locations?offset=2"), url("locations?offset=1")]);
-    assert.deepEqual([...new Set(asked)], ["EMS"]);
-    assert.deepEqual(ran, [`before ${url("locations?offset=2")}`, `after ${url("locations?offset=1")}`]);
+    await readOf(party(theirCpo).locations.listLocations());
+    assert.deepEqual([urls.length, [...new Set(asked)]], [2, ["EMS"]]);
+    assert.deepEqual(ran, [`before ${url("locations?limit=20")}`, `after ${url("locations?limit=20")}`]);
   });
 
   test("run for a call to a URL the platform gave, too", async () => {

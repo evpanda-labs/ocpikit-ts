@@ -5,7 +5,7 @@
 // read too: all of it the first time, then only what changed since. Run it
 // from a timer or a queue; ocpikit keeps nothing between runs.
 
-import type { ClientResult, Issue, ListPage, PageQuery, Party } from "@evpanda/ocpikit";
+import type { ClientResult, Issue, ListPage, Party } from "@evpanda/ocpikit";
 import { DateTime } from "@evpanda/ocpikit";
 import { db, type Kind, type ObjectOf, save } from "./db.ts";
 import { isOurs } from "./hooks.ts";
@@ -13,7 +13,10 @@ import { errorText, failed, issuesText, party } from "./ocpi.ts";
 import { connectedCpos } from "./registry.ts";
 
 /** What one page is asked for with: OCPI's filters, and page.next of the page before. */
-type Asked = Pick<PageQuery, "date_from" | "date_to"> & { next?: string | undefined };
+type Asked = { date_from: DateTime; date_to: DateTime; next?: string | undefined };
+
+/** The date_from of a first pull: it asks for everything. */
+const THE_BEGINNING = DateTime.of("1970-01-01T00:00:00Z");
 
 /** The lists a CPO has for us. Each call answers with one page. */
 const LISTS: { [K in Exclude<Kind, "tokens">]: (cpo: Party, asked: Asked) => Promise<ClientResult<ObjectOf<K>[], ListPage<ObjectOf<K>>>> } = {
@@ -50,8 +53,8 @@ async function read<K extends ListName>(name: K, cpo: Party): Promise<Pulled> {
   const mark = await marks.findOne({ _id: pulled.id });
   const until = DateTime.now();
   // From a minute before the mark: the CPO's clock is not ours, and reading an object twice changes nothing.
-  // The first time, everything. (OCPI wants a date_from on the sessions list: ocpikit sends the beginning then.)
-  const from = mark ? DateTime.from(new Date(DateTime.toDate(mark.until).getTime() - 60_000)) : undefined;
+  // The first time, everything: OCPI requires a date_from on the sessions list, so the beginning is sent.
+  const from = mark ? DateTime.from(new Date(DateTime.toDate(mark.until).getTime() - 60_000)) : THE_BEGINNING;
   try {
     let next: string | undefined;
     do {
