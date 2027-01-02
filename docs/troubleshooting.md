@@ -13,7 +13,7 @@ To see refused requests as they happen, listen to the [`request.refused`](refere
 | 1000 | Success |
 | 2xxx | A problem with the request |
 | 3xxx | A problem on your server |
-| 4xxx | A problem at a hub. ocpikit never sends these codes, but a call through a hub can receive one |
+| 4xxx | A problem at a hub. A call through a hub can receive one. As a hub, ocpikit sends 4001 itself, and your handlers the others with `OcpiError.forwarded` |
 
 The specification's [Status Codes chapter](https://github.com/ocpi/ocpi/blob/release-2.2.1-bugfixes/status_codes.asciidoc) lists every code. [Responses to errors](reference/errors.md#responses-to-errors) lists the codes that ocpikit sends, with their HTTP status.
 
@@ -47,6 +47,7 @@ A partner can send its token Base64-encoded, as OCPI requires, or unencoded. ocp
 | OCPI 2001, `OCPI-from names` | The partner is a hub, but did not register as one | Unregister it and register it again |
 | OCPI 2001, on `OCPI-from`, from a hub | The hub's `OCPI-from` headers are not a valid country code and party id | The hub sends the codes of the party behind it |
 | OCPI 2001, `is the company this platform is connected to` | A hub names your own identity as the owner or the sender | The hub names the party that the request is about |
+| OCPI 4001, `Unknown receiver` | For a hub of yours: the `OCPI-to` headers name a party that the platform does not reach through it, or not in a role on that side of the module | If the platform may reach the party, return it from [`listConnectedClients`](reference/platform-registry.md#listconnectedclients) |
 | OCPI 2001, `is already connected another way` | A hub sends a request for a party that is connected through another of your platforms | The party uses its own connection. Or [move it](concepts/platforms-and-parties.md#one-platform-for-each-party) behind the hub |
 
 `is not a party of the calling platform` comes with HTTP 404 if the URL names the party, and with HTTP 200 if the body does. The role that owns such objects is a CPO for locations, sessions, CDRs and tariffs, and an eMSP for tokens.
@@ -127,9 +128,10 @@ A party is on one platform. See [One platform for each party](concepts/platforms
 | `needs its role: give one party for each role` | One of your parties has no `role`, or has a list of `roles` | Set one role, such as `role: "CPO"`. For a company with two roles, list two parties with the same codes |
 | `config.identities[0] is not valid` | One of your parties has a missing or invalid field | Use `country_code`, `party_id`, `role` and `business_details: { name }`. The message lists each problem |
 | `is listed twice` | Two of your parties have the same codes and the same role | Remove one of them |
-| `is a HUB, which ocpikit does not act as` | One of your parties has the role `HUB` | Remove that party |
+| `is a HUB and also` | A company of yours has the role `HUB` and another role | A hub has no other role. Give the other role to a company with other codes |
+| `has no listConnectedClients, which a hub needs` | A company of yours has the role `HUB`, and the registry has no `listConnectedClients` | Add it. See [Act as a hub](guides/hub.md#configure-the-hub) |
 | A warning, `no handler serves the EMSP role of NL-EXA` | One of your parties has a role without handlers, so its partners see no module for it | Add the handlers, or remove the party |
-| `only a hub serves the hubclientinfo sender side` | You set a handler for the sender side of Hub Client Info, which only a hub implements | Remove it. To receive the parties of a hub, set a `hubclientinfo` receiver |
+| `ocpikit serves the hubclientinfo sender side itself` | You set a handler for the sender side of Hub Client Info, which ocpikit serves for a hub of yours | Remove it. A hub lists its parties with `listConnectedClients`. To receive the parties of a hub, set a `hubclientinfo` receiver |
 | `config: unknown setting` | A typo, or a setting of the other object: [`handlers`](reference/configuration.md#handlers) exists only on the server, and [`beforeCall`](reference/configuration.md#beforecall) only on the client. `client` is not a setting: pass `ocpiVersion`, `identities` and `registry` to the server | The message lists the existing settings |
 | `authentication must be a function` | `authentication` is `false`, or another value that is not a function | Remove it to use the default. You can replace authentication, but not turn it off |
 | `the OCPI 2.2.1 tariffs receiver handler needs putTariff` | A handler has no method that the specification requires | Add the named methods |
@@ -175,6 +177,7 @@ Each row is the code of an `OcpikitError` that a call throws, or the [outcome](r
 | `missing_party`, `give the role you mean` | You gave no role, and the party was found in several roles: on different platforms, or for a `GET` that exists on both sides of a module | Give the role, such as `party({ country_code, party_id, role: "CPO" })`. The message names the roles that were found |
 | `missing_party`, `is on both sides of` | You called a `GET` that exists on both sides of a module, for a party whose role does not determine the side | Call a CPO or an eMSP. For a hub, call the party behind it |
 | `foreign_party`, `the identity this platform is connected to` | The `country_code` and `party_id` of the object are not those of your identity | Send it as the owner: `party(..., { identity })`. You may not send the objects of another company |
+| `foreign_party`, `fromParty` | The `fromParty` option names a party that is not your identity and, for a hub, not one that the platform reaches through it | Send as your identity. A hub sends as a party only what that party sent |
 | `foreign_party`, `is not one of the parties of platform` | The [`toParty`](reference/client.md#calloptions) option names a party that is not in the partner's credentials, and the partner is not a hub | Remove `toParty`, because `party(...)` already names the party |
 | `missing_param`, `the path parameter location_id is missing or empty` | An id that the URL needs is missing or empty | Add it to the parameters |
 | `invalid_param`, `a URL cannot carry it` | An id in the parameters is `.` or `..` | No URL can contain this id. Give the object another id |
@@ -183,13 +186,14 @@ Each row is the code of an `OcpikitError` that a call throws, or the [outcome](r
 | `invalid_param`, `getCdr takes the URL` | `getCdr` received something other than a complete URL, such as the id of the CDR | Pass the URL that `postCdr` returned |
 | `invalid_param`, `takes the response_url` | The first argument of `postCommandResult` or `postChargingProfileResult` is not a complete URL | Pass the `response_url` of the partner's request, then the result |
 | `invalid_param`, `correlationId must be` | The `correlationId` option is not 1 to 255 printable ASCII characters | Use an id that a header can contain |
+| `invalid_param`, `only a hub sends ClientInfo` | `putClientInfo` was called by a company that is not a hub | Only a hub tells others of a party. Remove the call |
 | `invalid_param`, `is not a hub` | `syncParties` was called for a platform that is not a hub | Its parties come from its credentials. `updateCredentials` reads them again |
 | `invalid_param`, `next is not a page of this list` | `next` comes from another call or party, or was changed | Pass `page.next` to the same call, for the same party |
 | `invalid_param`, `next was changed` | The page number in the fragment of `next` was changed | Pass `page.next` as the call returned it |
 | `invalid_param`, `its last argument is its options` | A call received one argument too many, such as ids that it reads from the object | A `put` call takes only the object. See [Calls by module and operation](reference/client.md#calls-by-module-and-operation) |
 | `invalid_param`, `its parameters are one object` | The parameters of a call are a string or another value, such as `getLocation("LOC1")` | Pass one object: `getLocation({ location_id: "LOC1" })` |
 | `invalid_param`, `and none was given` | A call that sends an object received none | Pass the object |
-| `invalid_param`, naming `signal`, `toParty` or `identity` | The `signal` option is not an `AbortSignal`, or `toParty` or the `identity` option of `party`, `createInvite` or `acceptInvite` has no `country_code` or `party_id` | Pass an `AbortSignal`, and both codes of the party |
+| `invalid_param`, naming `signal`, `toParty`, `fromParty` or `identity` | The `signal` option is not an `AbortSignal`, or `toParty`, `fromParty` or the `identity` option of `party`, `createInvite` or `acceptInvite` has no `country_code` or `party_id` | Pass an `AbortSignal`, and both codes of the party |
 | `invalid_middleware` | A client middleware called `next()` twice, or returned no response | The message names it, such as `middleware[0]` |
 | `unsafe_url`, `it is not https` | A URL of the partner uses HTTP, and [`httpsOnly`](reference/configuration.md#httpsonly) is on | The partner fixes its URL |
 | `unsafe_url`, `its host is localhost` | A URL of the partner is on `localhost`, and `httpsOnly` is on | For local development, leave `httpsOnly` off |

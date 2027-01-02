@@ -105,7 +105,13 @@ describe("the settings a client and a server both have", () => {
       refused({ identities: [{ ...ours, [key]: undefined }] }, new RegExp(`^config\\.identities\\[0\\] is not valid: ${key}: is required`));
     }
     refused({ identities: [{ ...ours, role: undefined }] }, /^config\.identities\[0\] needs its role: give one party for each role/);
-    refused({ identities: [{ ...ours, role: "HUB" }] }, /^config\.identities\[0\] is a HUB, which ocpikit does not act as$/);
+    // A hub has no other role, and needs a registry that lists its connected clients.
+    refused({ identities: [ours, { ...ours, role: "HUB" }] }, /^config\.identities\[1\]: NL-EMS is a HUB and also EMSP: a hub has no other role$/);
+    refused(
+      { identities: [{ ...ours, role: "HUB" }], registry: { ...memoryPlatformRegistry(), listConnectedClients: undefined } },
+      /^config\.registry has no listConnectedClients, which a hub needs: NL-EMS is one$/,
+    );
+    refused({ registry: { ...memoryPlatformRegistry(), listConnectedClients: "all" } }, /^config\.registry\.listConnectedClients must be a function$/);
     refused({ identities: [{ ...ours, role: "CHARGER" }] }, /^config\.identities\[0\] is not valid: role/);
     refused({ identities: [{ ...ours, country_code: "NLD" }] }, /^config\.identities\[0\] is not valid: country_code/);
     // The same party twice, its codes written in another case.

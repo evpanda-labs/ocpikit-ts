@@ -199,7 +199,7 @@ export function createOcpiServer<V extends VersionNumber>(config: OcpiServerConf
     maxPageSize,
   };
   const served = servedSides(ocpiVersion, config.handlers ?? {});
-  for (const h of served) if (!h.hubOnly) checkHandler(ocpiVersion, h);
+  for (const h of served) if (!h.builtIn) checkHandler(ocpiVersion, h);
   const ctx: ServerContext = {
     ...sharedContext(config, settings),
     // The calls a server makes itself are logged, and run no code of yours: that is for the client's.
@@ -247,15 +247,17 @@ function servedSides(version: VersionNumber, handlers: object): Served[] {
       if (side !== "sender" && side !== "receiver") throw configError(`handlers.${module} takes { sender, receiver }, and ${side} is neither`);
       if (!TABLES[version][module]?.[side]) throw configError(`handlers: OCPI ${version} ${module} has no ${side} side`);
       if (module === "hubclientinfo" && side === "sender")
-        throw configError("handlers: only a hub serves the hubclientinfo sender side, and ocpikit does not act as one");
+        throw configError("handlers: ocpikit serves the hubclientinfo sender side itself, for a hub, from the registry's listConnectedClients");
       if (typeof handler !== "object" || handler === null) throw configError(`handlers.${module}.${side} must be an object`);
       out.push({ module, side, handler: handler as Record<string, unknown> });
     }
   }
   // A hub pushes its Hub Client Info whether or not you want to see it.
   if (!out.some((h) => h.module === "hubclientinfo" && h.side === "receiver")) {
-    out.push({ module: "hubclientinfo", side: "receiver", handler: {}, hubOnly: true });
+    out.push({ module: "hubclientinfo", side: "receiver", handler: {}, hubOnly: true, builtIn: true });
   }
+  // And a hub of yours lists the parties each platform reaches through it: only a hub's platforms see it.
+  out.push({ module: "hubclientinfo", side: "sender", handler: {}, builtIn: true });
   return out;
 }
 

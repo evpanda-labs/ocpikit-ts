@@ -161,7 +161,7 @@ These are the properties of `req` that most methods need. [`OcpiRequest`](../ref
 | [`req.params`](../reference/request.md#ocpirequest) | The ids in the URL, such as `tariff_id` |
 | [`req.query`](../reference/request.md#ocpirequest) | The query parameters, such as `offset` and `limit` |
 | [`req.fromParty`](../reference/request.md#fromparty) | The party that sent the request |
-| [`req.toParty`](../reference/request.md#toparty) | Your identity that the request is for |
+| [`req.toParty`](../reference/request.md#toparty) | Your identity that the request is for. For a hub of yours, the connected client named in `OCPI-to`, or the hub itself |
 | [`req.platform`](../reference/request.md#exchange) | The platform that the request came through |
 
 ### Return a result

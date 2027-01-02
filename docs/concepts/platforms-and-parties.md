@@ -43,6 +43,7 @@ You define your identities in the [configuration](../guides/configure.md#define-
 | An eMSP | One party, with the role `EMSP` | One for each CPO or hub |
 | A company that is both | Two parties with the same codes, with the roles `CPO` and `EMSP` | One for each partner, whatever its roles |
 | A charging management system (CMS) that hosts several CPOs | One party for each CPO | Separate connections for each CPO, each with its own tokens |
+| A hub | One party, with the role `HUB` | One for each platform that it connects |
 
 One client and one server are enough for each of these setups. In a CMS, the token of a request determines which CPO the request is for. See [Host several CPOs](../guides/configure.md#host-several-cpos).
 
@@ -129,6 +130,17 @@ You can send the invite or accept one from the partner. ocpikit runs every step 
 A hub is a platform that forwards messages between many parties. You connect to it once, and can then reach every party behind it.
 
 ocpikit recognizes a hub during registration, stores the parties behind it, and applies the status updates that the hub sends. You send requests to a party behind a hub in the same way as to any other party, so your code does not depend on how a partner is connected. See [Connect through a hub](../guides/registration.md#connect-through-a-hub).
+
+### Your own hub
+
+ocpikit can also act as a hub: an identity with the role `HUB`, and no other role. On each connection, the hub then has two sets of parties:
+
+| Set | Comes from | A request or call |
+|---|---|---|
+| The platform's own parties | Its credentials, as for any partner | A request comes from one of them, and a call is for one of them |
+| The parties that the platform reaches through the hub | Your registry's `listConnectedClients` | A request is for one of them, or for the hub itself, and a call comes from one of them, or from the hub itself |
+
+ocpikit checks both, serves the hub's Hub Client Info, and announces the hub in its credentials. Your own code forwards each message with the client. See [Act as a hub](../guides/hub.md).
 
 ## One platform for each party
 

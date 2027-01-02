@@ -53,7 +53,7 @@ A request from a partner, as a handler receives it. Each handler interface sets 
 
 | Field | Description |
 |---|---|
-| [`toParty`](#toparty) | Your identity that the request is for, and its role |
+| [`toParty`](#toparty) | Your identity that the request is for, and its role. For a hub of yours, the connected client named in `OCPI-to`, or the hub itself |
 | [`fromParty`](#fromparty) | The party that sent the request |
 | `params` | The path parameters, with their types |
 | `query` | The query parameters, with their types and OCPI's default values. For a list, a [`PageQuery`](#pagequery) |
@@ -65,6 +65,8 @@ A request from a partner, as a handler receives it. Each handler interface sets 
 - **Type:** [`Party`](platform-registry.md#party): `{ country_code, party_id, role }`
 
 Your party that the request is for: the company that the platform is connected to, in the role of this operation. It is always set. If you represent several companies, a list handler returns only the objects of this one.
+
+For a hub of yours, it is the party in the `OCPI-to` headers, one that the platform reaches through the hub, in its role there. It is the hub itself, with the role `HUB`, when the headers name the hub or nobody. See [Act as a hub](../guides/hub.md).
 
 ### fromParty
 
@@ -147,7 +149,7 @@ A call, as client middleware receives it.
 
 | Field | Description |
 |---|---|
-| `fromParty` | Your identity that sends the call, in the role of this operation |
+| `fromParty` | Your identity that sends the call, in the role of this operation. For a hub of yours, the party of the [`fromParty`](client.md#calloptions) option, if you gave one |
 | `toParty` | The party that receives the call. `undefined` if a hub finds the party |
 | `body` | The object that is sent, or `undefined`. It is already converted to JSON, so changing it has no effect |
 | `headers` | The headers that are sent. You can add headers, except `X-Request-ID` and `X-Correlation-ID`, which ocpikit sets. The token is added after your middleware, unless your middleware sets an `Authorization` header of its own |
@@ -471,7 +473,7 @@ Six results are refused, and the partner receives OCPI status 3000:
 | Nothing, `undefined` or `null`, where OCPI requires an object | Refused with `invalid_result` |
 | Something other than `{ items, total }` for a list | Refused with `invalid_result` |
 | More items than `req.query.limit`, or a `total` that is not a whole number of 0 or more | Refused with `invalid_result` |
-| An object whose `country_code` and `party_id` are not those of `req.toParty` | Refused with `invalid_result`. The object of another company is never sent |
+| An object whose `country_code` and `party_id` are not those of `req.toParty` | Refused with `invalid_result`. The object of another company is never sent. For a hub of yours asked for itself, the objects of the parties that the platform reaches are sent too |
 | For a receiver's `GET`, an object of another party than the one in the URL or, where the URL names none, than the partner's parties | Refused with `invalid_result`. Look the object up by its owner too |
 | An invalid object | Refused with `invalid_result` if `blockInvalidResponses` is `true`. Sent if it is `false` |
 

@@ -53,7 +53,9 @@ ocpikit authenticates every request before your code runs:
 1. **The token identifies the platform.** An unknown or missing token is refused with HTTP 401.
 2. **The platform must be registered.** A platform that is still registering can use only the Versions and Credentials modules.
 3. **The module must be available** to the platform, based on the roles of your identity. The response to any other URL is HTTP 404.
-4. **The sender must be a party of the platform,** and the recipient must be your identity.
+4. **The sender must be a party of the platform,** and the recipient must be your identity. Two cases differ:
+   - **A partner that is a hub** may send for any party behind it, but not for your own company, nor for a party that you are connected to another way.
+   - **A hub of yours** also receives requests for its connected clients, the parties that the platform reaches through it. A request for a party that the platform does not reach is refused with OCPI status 4001. See [Act as a hub](../guides/hub.md).
 5. **The object must belong to the sender.** A CPO cannot update the locations of another CPO.
 
 Your handler therefore receives only requests from a registered partner, for a module that it may use, and only objects that the partner owns. Authentication cannot be turned off, but you can [replace the token lookup](../guides/middleware.md#use-custom-authentication). Tokens never appear in your handlers, logs, events or errors.
@@ -65,7 +67,7 @@ OCPI uses routing headers to state which party a message comes from, and which p
 | Property | Meaning |
 |---|---|
 | [`req.fromParty`](../reference/request.md#fromparty) | The party that sent the request. It is `undefined` only if a platform has several parties and the request does not name one |
-| [`req.toParty`](../reference/request.md#toparty) | Your identity that the request is for |
+| [`req.toParty`](../reference/request.md#toparty) | Your identity that the request is for. For a hub of yours, the connected client named in the `OCPI-to` headers, or the hub itself |
 | [`req.platform`](../reference/request.md#exchange) | The platform that the request came through |
 
 ## Validation

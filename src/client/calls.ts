@@ -12,7 +12,7 @@ import { emit } from "../shared/events.ts";
 import { runHooks } from "../shared/hooks.ts";
 import type { ClientCall, OcpiResponse, OpenLine } from "../shared/middleware.ts";
 import { logged, runMiddleware } from "../shared/middleware.ts";
-import { identityOf, notTheirs, theirParties } from "../shared/parties.ts";
+import { connectedClients, identityOf, isHub, listedClients, notTheirs, partyOnSide, theirParties } from "../shared/parties.ts";
 import type { ClientContext, Context, HttpAnswer } from "../shared/protocol.ts";
 import {
   asParty,
@@ -82,11 +82,13 @@ export async function peerOf(ctx: Context, platform: Platform): Promise<Peer> {
   return { platform, identity: await identityOf(ctx, platform.identity) };
 }
 
-/** The operation of a platform a call is to, the party it is for, and its options. */
+/** The operation of a platform a call is to, the party it is from and the one it is for, and its options. */
 export interface Target {
   module: string;
   side: Side;
   op: OperationRule;
+  /** Your identity in its role on the calling side, or for a hub of yours a client of it that the platform reaches. */
+  from: Party;
   /** Undefined when a hub is to find the party. */
   party: PartyKey | undefined;
   options: CallOptions;
@@ -102,10 +104,12 @@ export type CalledParty = PartyKey & { role?: Role | undefined };
 export function partyCalls(ctx: ClientContext, them: CalledParty, from: PartyKey): Record<string, Record<string, Call>> {
   const modules = Object.entries(TABLES[ctx.config.ocpiVersion]).map(([module, sides]) => {
     const calls: Record<string, Call> = {};
-    // One operation on both sides (getLocation) is one call, so the second is passed over. Only a hub calls Hub Client Info's receiver.
+    // One operation on both sides (getLocation) is one call, so the second is passed over. Of Hub Client Info's receiver, a hub pushes ClientInfo.
     for (const [side, rule] of Object.entries(sides)) {
-      if (module === "hubclientinfo" && side === "receiver") continue;
-      for (const op of rule.operations) calls[op.name] ??= async (...args) => call(ctx, them, from, module, op, args);
+      for (const op of rule.operations) {
+        if (module === "hubclientinfo" && side === "receiver" && op.name !== "putClientInfo") continue;
+        calls[op.name] ??= async (...args) => call(ctx, them, from, module, op, args);
+      }
     }
     return [module, calls];
   });
@@ -126,7 +130,8 @@ async function call(ctx: ClientContext, named: CalledParty, from: PartyKey, modu
   const { them, platform } = await calledParty(ctx, named, from, module, rule.name);
   const peer = await peerOf(ctx, platform);
   const { side, op } = calledSide(ctx, peer, them, module, rule.name);
-  const target: Target = { module, side, op, party: await addressee(ctx, platform, them, op, options.toParty), options };
+  const sender = await senderFor(ctx, peer, module, side, op, options.fromParty);
+  const target: Target = { module, side, op, from: sender, party: await addressee(ctx, platform, them, op, options.toParty), options };
   if (op.paginated) return listResult(await pageOf(ctx, peer, target, params));
   if (given !== undefined) {
     // The URL first: an object that cannot be sent is not checked, and no event says it was.
@@ -134,8 +139,36 @@ async function call(ctx: ClientContext, named: CalledParty, from: PartyKey, modu
     checkBody(ctx, platform, target, body);
     return finished(ctx, peer, target, await exchange(ctx, peer, target, { url, body }));
   }
-  const { url, path } = operationTo(ctx, peer, target, params, body);
+  const { url, path } = await operationTo(ctx, peer, target, params, body);
   return finished(ctx, peer, target, await exchange(ctx, peer, target, { url, body, params: path }));
+}
+
+/**
+ * The party a call is from: your identity, in its role on the side that calls
+ * the operation. fromParty names another only for a hub of yours: a party the
+ * platform called reaches through it, in a role on that side. Only a hub sends
+ * ClientInfo.
+ */
+async function senderFor(
+  ctx: Context,
+  { platform, identity }: Peer,
+  module: string,
+  side: Side,
+  op: OperationRule,
+  given: PartyKey | undefined,
+): Promise<Party> {
+  const version = ctx.config.ocpiVersion;
+  const calling = otherSide(side);
+  if (module === "hubclientinfo" && side === "receiver" && !isHub(identity)) {
+    throw new OcpikitError("invalid_param", `${op.name}: only a hub sends ClientInfo, and ${partyText(identity)} is not one`);
+  }
+  if (!given || sameParty(given, identity)) return asParty(identity, version, module, calling);
+  const reached = isHub(identity) ? partyOnSide(await connectedClients(ctx, platform, identity), version, module, calling, given) : undefined;
+  if (reached) return reached;
+  const why = isHub(identity)
+    ? `a party that platform ${platform.id} reaches through ${partyText(identity)}`
+    : `${partyText(identity)}, the identity this platform is connected to`;
+  throw new OcpikitError("foreign_party", `${op.name}: fromParty ${partyText(given)} is not ${why}`);
 }
 
 /**
@@ -204,7 +237,7 @@ function afterCall(ctx: Context, { seen: { call, response } }: Answer, data: unk
   });
 }
 
-const OPTIONS = ["correlationId", "toParty", "signal", "timeoutMs"];
+const OPTIONS = ["correlationId", "toParty", "fromParty", "signal", "timeoutMs"];
 
 /**
  * A call's arguments, as its type declares them: params, the body and the
@@ -226,12 +259,13 @@ function readArguments(op: OperationRule, args: unknown[]): { url?: unknown; par
   if (!isRecord(options) || rest.length > 0 || Object.keys(options).some((key) => !OPTIONS.includes(key))) {
     throw wrong(`its last argument is its options (${OPTIONS.join(", ")}), and this is something else`);
   }
-  const { correlationId, timeoutMs, toParty, signal } = options as CallOptions;
+  const { correlationId, timeoutMs, toParty, fromParty, signal } = options as CallOptions;
   if (correlationId !== undefined && !carriable(correlationId)) throw wrong("correlationId must be 1 to 255 printable ASCII characters");
   if (timeoutMs !== undefined && !(Number.isInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= LONGEST_WAIT)) {
     throw wrong(`timeoutMs must be a whole number of milliseconds, 1 to ${LONGEST_WAIT}`);
   }
   if (toParty !== undefined && !namedByCodes(toParty)) throw wrong("toParty must be a party's { country_code, party_id }");
+  if (fromParty !== undefined && !namedByCodes(fromParty)) throw wrong("fromParty must be a party's { country_code, party_id }");
   if (signal !== undefined && !(signal instanceof AbortSignal)) throw wrong("signal must be an AbortSignal");
   return { url, params, body, options };
 }
@@ -314,21 +348,22 @@ function noEndpoint(platform: Platform, module: string, side?: Side): OcpikitErr
   return new OcpikitError("no_endpoint", `platform ${platform.id} has no ${module} ${side ? `${side} ` : ""}endpoint in OCPI ${platform.version}`);
 }
 
-/** The URL of an operation at a platform, with its path parameters: those given, the object's own id, and the owner, which is your identity. */
-function operationTo(
+/** The URL of an operation at a platform, with its path parameters: those given, the object's own id, and the owner, the party the call is from unless a hub passes on another's object. */
+async function operationTo(
   ctx: ClientContext,
-  { platform, identity }: Peer,
+  peer: Peer,
   target: Target,
   params: Params,
   body: unknown,
-): { url: string; path: Record<string, string> } {
+): Promise<{ url: string; path: Record<string, string> }> {
+  const { platform } = peer;
   const { module, side, op } = target;
   const endpoint = endpointOf(platform, module, side);
   if (!endpoint) throw noEndpoint(platform, module, side);
-  checkOwner(op, identity, params, body);
+  const owner = await checkOwner(ctx, peer, target, params, body);
   const id = idInObject(op);
   const field = Object.entries(op.alsoInUrl ?? {}).find(([, param]) => param === id)?.[0];
-  const said: Params = { ...params, country_code: identity.country_code, party_id: identity.party_id };
+  const said: Params = { ...params, ...owner };
   if (id && field) said[id] = (body as Params | undefined)?.[field];
   const path = Object.fromEntries(op.pathParams.flatMap(({ name }) => (said[name] === undefined || said[name] === null ? [] : [[name, String(said[name])]])));
   // The URL first: an object that cannot be sent is not checked, and no event says it was.
@@ -349,18 +384,47 @@ function addQuery(url: URL, op: OperationRule, params: Params): void {
 }
 
 /**
- * Nothing goes out under a company you are not at this platform: the owner in
- * the URL, the object's own, and the party a CDR or a command's token is of
- * must be the identity the platform is connected to.
+ * Nothing goes out under a company you do not speak for: the owner in the URL,
+ * the object's own, and the party a CDR or a command's token is of must be the
+ * party the call is from. A hub of yours that calls as itself passes on the
+ * objects of the parties the platform reaches through it, as OCPI's Broadcast
+ * Push does: the owner is one of them. A ClientInfo is of the party it
+ * describes, which a hub tells of whatever its status. Returns the owner the
+ * URL has.
  */
-function checkOwner(op: OperationRule, identity: Identity, params: Params, body: unknown): void {
+async function checkOwner(ctx: Context, { platform, identity }: Peer, { module, side, op, from }: Target, params: Params, body: unknown): Promise<PartyKey> {
   const inUrl = op.pathParams.some((p) => p.name === "country_code");
-  const { country_code = identity.country_code, party_id = identity.party_id } = params as Partial<PartyKey>;
-  for (const owner of [{ country_code, party_id }, inUrl ? ownerOf(body) : senderOf(op, body)]) {
-    if (owner && !sameParty(owner, identity)) {
-      throw new OcpikitError("foreign_party", `${op.name}: ${partyText(owner)} is not ${partyText(identity)}, the identity this platform is connected to`);
+  const { country_code, party_id } = params as Partial<PartyKey>;
+  const given =
+    country_code !== undefined || party_id !== undefined ? { country_code: country_code ?? from.country_code, party_id: party_id ?? from.party_id } : undefined;
+  const owners = [given, inUrl ? ownerOf(body) : senderOf(op, body)];
+  const [first = codesOf(from)] = owners.filter((owner) => owner !== undefined);
+  if (module === "hubclientinfo") {
+    // Only a hub calls this side: it tells a platform of the parties it reaches, as listConnectedClients gives them.
+    const role = isRecord(body) ? body.role : undefined;
+    const about = codesOf(first);
+    const listed = await listedClients(ctx, platform, identity);
+    if (!listed.some((p) => sameParty(p, about) && (role === undefined || p.role === role))) {
+      throw new OcpikitError(
+        "foreign_party",
+        `${op.name}: ${partyText(about)} is not a party that platform ${platform.id} reaches through ${partyText(identity)}`,
+      );
     }
+    return about;
   }
+  const forAll = isHub(identity) && sameParty(from, identity);
+  for (const owner of owners) {
+    if (!owner || sameParty(owner, from)) continue;
+    if (forAll && partyOnSide(await connectedClients(ctx, platform, identity), ctx.config.ocpiVersion, module, otherSide(side), owner)) continue;
+    const who = sameParty(from, identity)
+      ? `${partyText(identity)}, the identity this platform is connected to`
+      : `${partyText(from)}, the party this call is from`;
+    throw new OcpikitError(
+      "foreign_party",
+      `${op.name}: ${partyText(owner)} is not ${who}${forAll ? `, nor a party that platform ${platform.id} reaches through it` : ""}`,
+    );
+  }
+  return codesOf(first);
 }
 
 /** Validates an object that is about to be sent. With issues it is not, unless blockInvalidRequests is false. */
@@ -547,12 +611,11 @@ const NOTHING = { data: undefined, page: undefined };
  */
 async function exchange(
   ctx: Context,
-  { platform, identity }: Peer,
+  { platform }: Peer,
   target: Target,
   { url, body, params = {} }: { url: string; body?: unknown; params?: Record<string, string> },
 ): Promise<Answer | Unusable> {
-  const { module, side, op, party, options } = target;
-  const from = asParty(identity, ctx.config.ocpiVersion, module, otherSide(side));
+  const { module, side, op, from, party, options } = target;
   const token = platform.outgoingToken ?? "";
   const hide = tokenHider(token, platform.incomingToken);
   await checkUrl(ctx, url, token, platform.incomingToken);

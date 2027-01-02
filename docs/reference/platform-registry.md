@@ -1,6 +1,6 @@
 # Platform registry interface
 
-This page lists the six methods of the `PlatformRegistry` interface, and every field of a platform and a party. ocpikit calls the methods itself, during registration and for each request and call, and decides what to save: your implementation stores and finds the records.
+This page lists the six methods of the `PlatformRegistry` interface, the seventh that a hub adds, and every field of a platform and a party. ocpikit calls the methods itself, during registration and for each request and call, and decides what to save: your implementation stores and finds the records.
 
 For an introduction and an example, see [Implement the platform registry](../guides/platform-registry.md).
 
@@ -18,6 +18,7 @@ interface PlatformRegistry {
   savePlatform(platform: Platform): void | Promise<void>;
   listParties(platformId: string): Party[] | Promise<Party[]>;
   saveParties(platformId: string, parties: Party[]): void | Promise<void>;
+  listConnectedClients?(platformId: string): Party[] | Promise<Party[]>;
 }
 ```
 
@@ -38,6 +39,7 @@ The type of the [`registry`](configuration.md#registry) setting, which the serve
 | [`savePlatform`](#saveplatform) | Nothing | During registration |
 | [`listParties`](#listparties) | The parties of a platform | For requests, for some calls, and during registration |
 | [`saveParties`](#saveparties) | Nothing | During registration, and when a hub reports its parties |
+| [`listConnectedClients`](#listconnectedclients) | The parties that a platform reaches through your hub | Only for a hub of yours, which requires it |
 
 ### getPlatformById
 
@@ -76,6 +78,7 @@ declare function getPlatformByParty(
 Returns the platform of a party, among the platforms of one of your identities. The party is a `{ country_code, party_id, role }`, and the identity a `{ country_code, party_id }`, all in upper case.
 
 - **Ignore `SUSPENDED` records:** both a suspended party and a suspended platform. There is then at most one match.
+- **The identity matters with several identities,** such as a CMS with several CPOs: one partner party can then be on one platform for each of them. With one identity, it is always the same.
 - Called for every call, to find its destination. Also called before a new party of a platform is saved: from its credentials, or from the Hub Client Info of a hub, the module in which a hub reports the parties behind it.
 - If it returns another platform for a new party, the party is already taken, and is refused or skipped. See [A party is on one platform](#a-party-is-on-one-platform).
 
@@ -110,6 +113,16 @@ Inserts each party of the platform, or replaces the complete party with the same
 ocpikit always sets `status` and `last_updated` on the parties that it saves. Store them, and return them unchanged.
 
 Called during registration, by `unregister` and `syncParties`, and when a hub sends Hub Client Info. It is never called with an empty list.
+
+### listConnectedClients
+
+```ts
+declare function listConnectedClients(platformId: string): Party[] | Promise<Party[]>;
+```
+
+Only for an identity of yours with the role `HUB`, and required then. Returns the hub's connected clients that this platform is told of in Hub Client Info, with any status, as they were saved: the parties of your other platforms that this one may exchange messages with, never its own. The name follows Hub Client Info, whose objects describe a hub's clients. Hub Client Info lists the `SUSPENDED` ones with that status, and ocpikit refuses requests and calls for them. A party with the role `HUB` is left out, because OCPI 2.3.0 has no such role. `putClientInfo` sends only the ClientInfo of a party in this list.
+
+Called for a request or a call that names another party than the hub, for a list or a push of the hub itself that contains the objects of other parties, for the hub's Hub Client Info, and for its credentials in OCPI 2.3.0. A list of identities with a hub and a registry without this method throws `invalid_config` at creation. With an `identities` function, a call that needs the method throws it, and a request that needs it is answered with OCPI status 3000, with the error in the log. See [Act as a hub](../guides/hub.md).
 
 ## Platform
 
@@ -288,7 +301,7 @@ import type { Party, Platform, PlatformRegistry } from "@evpanda/ocpikit";
 declare function memoryPlatformRegistry(platforms?: Platform[], parties?: Record<string, Party[]>): PlatformRegistry;
 ```
 
-A platform registry in memory, for development and tests. It loses its data when the process ends. See [Test your handlers](../guides/production.md#test-your-handlers).
+A platform registry in memory, for development and tests. It loses its data when the process ends. See [Test your handlers](../guides/production.md#test-your-handlers). As the registry of a hub, it lets each platform reach every party of the hub's other platforms that are not `SUSPENDED`.
 
 ```ts
 const at = "2026-01-31T10:00:00Z";

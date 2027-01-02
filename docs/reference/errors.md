@@ -49,7 +49,7 @@ declare class OcpikitError extends Error {
 ### OcpiError
 
 ```ts
-import { OcpikitError } from "@evpanda/ocpikit";
+import { type ClientResult, OcpikitError } from "@evpanda/ocpikit";
 
 declare class OcpiError extends OcpikitError {
   constructor(ocpiStatus: number, message: string, httpStatus?: number);
@@ -58,6 +58,7 @@ declare class OcpiError extends OcpikitError {
   static invalid(message?: string): OcpiError;
   static notFound(message?: string): OcpiError;
   static notEnoughInformation(message?: string): OcpiError;
+  static forwarded(result: ClientResult<unknown, unknown>): OcpiError;
 }
 ```
 
@@ -82,6 +83,8 @@ Three helpers create the common errors, each with an optional message:
 | `OcpiError.invalid()` | 2001 | 200 | `Invalid or missing parameters` |
 | `OcpiError.notFound()` | 2000, sent as 2003 in Locations and 2004 in Tokens | 404 | `Not found` |
 | `OcpiError.notEnoughInformation()` | 2002 | 200 | `Not enough information` |
+
+For a hub of yours, `OcpiError.forwarded(result)` is the error for a request that it forwarded, from the result of the call that did not succeed. It passes on the party's own status from 2000 to 4999 with its message, and HTTP 404 when the party answered so. What went wrong on the way has OCPI's hub codes: 4003 when the party did not answer or refused the hub's token, 4002 when it did not answer in time, and 4000 for any other answer that cannot be used. A result that was read throws a `TypeError`: return its data. See [Forward a request](../guides/hub.md#forward-a-request).
 
 > **Note:** ocpikit throws an `OcpiError` to your code in one case: `acceptInvite` and `updateCredentials` throw one with `ocpiStatus` 3002 if the partner does not support your `ocpiVersion`.
 
@@ -172,7 +175,7 @@ Every value of `ErrorCode`, the type of the `code` of an error.
 | `missing_party` | The role of the party is needed: it was found in several roles, on different platforms, or the side of a `GET` that exists on both sides is unclear | A call |
 | `missing_param` | A path parameter is missing or empty | A call, `responseUrl` |
 | `invalid_param` | An argument is invalid. See [invalid_param](#invalid_param) | `party`, `on`, a call, `createInvite`, `acceptInvite`, `responseUrl`, `syncParties` |
-| `foreign_party` | An owner is not your identity, or `toParty` is not one of the platform's parties | A call |
+| `foreign_party` | An owner is not your identity, `fromParty` is not a party that you may send as, or `toParty` is not one of the platform's parties | A call |
 | `party_taken` | A party of the partner is already connected to the same identity through another platform | `acceptInvite` |
 | `unsafe_url` | A URL is not allowed under `httpsOnly` | A call, `acceptInvite`, `updateCredentials`, `unregister`, `syncParties` |
 | `validator_failed` | One of your validators threw, or returned something other than issues | Every place where the object is validated |
@@ -276,6 +279,7 @@ In OCPI, the response to a readable request has HTTP status 200, and its `status
 | 3001 | 200 | Credentials: the partner's versions or version details could not be read |
 | 3002 | 200 | Credentials: the partner does not support your `ocpiVersion` |
 | 3003 | 200 | Credentials: the partner's version details have no Credentials endpoint |
+| 4001 | 200 | For a hub of yours: `OCPI-to` names a party that the platform does not reach, or not in a role on that side |
 
 These are the responses when your handler, server hook or server middleware throws an `OcpiError`:
 
@@ -306,9 +310,9 @@ The codes that OCPI defines in its [Status Codes chapter](https://github.com/ocp
 | 3001 | Unable to use the client's API | Yes, for Credentials |
 | 3002 | Unsupported version | Yes, for Credentials |
 | 3003 | No matching endpoints, or expected endpoints missing | Yes, for Credentials |
-| 4000 | Generic hub error | No |
-| 4001 | Unknown receiver: the hub does not know the recipient of a request | No |
-| 4002 | Timeout on a forwarded request: the recipient did not respond to the hub in time | No |
-| 4003 | Connection problem: the recipient is not connected to the hub | No |
+| 4000 | Generic hub error | With `OcpiError.forwarded` |
+| 4001 | Unknown receiver: the hub does not know the recipient of a request | Yes, for a hub of yours |
+| 4002 | Timeout on a forwarded request: the recipient did not respond to the hub in time | With `OcpiError.forwarded` |
+| 4003 | Connection problem: the recipient is not connected to the hub | With `OcpiError.forwarded` |
 
-ocpikit does not act as a hub, so it never sends a 4xxx code. A call through a hub can receive one.
+ocpikit sends one 4xxx code itself: 4001, for a hub of yours, when `OCPI-to` names a party that the platform does not reach. The others come from your hub's handlers, with [`OcpiError.forwarded`](#ocpierror). A call through a hub can receive any of them.

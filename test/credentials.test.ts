@@ -238,10 +238,11 @@ describe("the identities we announce", () => {
   });
 
   test("what a function gives is checked when it is asked, and a request it fails for is answered as our error", async () => {
-    const hub = making(() => [{ ...exa, role: "HUB" }]);
-    await assert.rejects(hub.createInvite({ identity: exa }), hasCode("invalid_identities"));
+    // A hub in another role too.
+    const both = () => [exa, { ...exa, role: "HUB" }];
+    await assert.rejects(making(both).createInvite({ identity: exa }), hasCode("invalid_identities"));
     const headers = { Authorization: auth("from-x") };
-    for (const identities of [() => [{ ...exa, role: "HUB" }], () => Promise.reject(new Error("database down"))]) {
+    for (const identities of [both, () => Promise.reject(new Error("database down"))]) {
       const server = making(identities, connected("x", exa, [emspThem]));
       const res = await server.fetch(new Request("https://exa.test/ocpi/2.2.1", { headers }));
       assert.deepEqual(await statusesOf(res), [200, 3000]);

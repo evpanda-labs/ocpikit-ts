@@ -277,7 +277,7 @@ ModuleID `hubclientinfo`, at the URL `{baseUrl}/2.3.0/hubclientinfo`.
 
 ### HubClientInfoSender
 
-The sender side, implemented by `HUB`. ocpikit does not act as a hub, so `handlers` does not accept a handler for this side. You call it on a hub, yourself or with [`syncParties`](server.md#syncparties).
+The sender side, implemented by `HUB`. ocpikit implements it for a hub of yours, from your registry's [`listConnectedClients`](platform-registry.md#listconnectedclients), so `handlers` does not accept a handler for this side. You call it on a hub, yourself or with [`syncParties`](server.md#syncparties). See [Act as a hub](../guides/hub.md).
 
 | Operation | Method | Path | Request body | Result | Need | Description |
 |---|---|---|---|---|---|---|
@@ -285,7 +285,7 @@ The sender side, implemented by `HUB`. ocpikit does not act as a hub, so `handle
 
 ### HubClientInfoReceiver
 
-The receiver side, implemented by `CPO`, `EMSP`, `NAP`, `NSP`, `OTHER`, `SCSP`. ocpikit implements it: it saves the parties that a hub reports. A handler of your own is optional: add it as `handlers: { hubclientinfo: { receiver: yourHandler } }`. ocpikit calls `putClientInfo` after it has saved the party, and `getClientInfo` in place of its own lookup.
+The receiver side, implemented by `CPO`, `EMSP`, `NAP`, `NSP`, `OTHER`, `SCSP`. ocpikit implements it: it saves the parties that a hub reports. A handler of your own is optional: add it as `handlers: { hubclientinfo: { receiver: yourHandler } }`. ocpikit calls `putClientInfo` after it has saved the party, and `getClientInfo` in place of its own lookup. A hub of yours calls `putClientInfo` on its platforms, and does not serve this side.
 
 | Operation | Method | Path | Request body | Result | Need | Description |
 |---|---|---|---|---|---|---|

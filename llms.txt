@@ -109,8 +109,9 @@ do {
 - A platform is always the partner's system. Yours is the server.
 - Two types describe every party: `Role` (`"CPO"`, `"EMSP"`, `"HUB"`, `"NAP"`, `"NSP"`, `"OTHER"`, `"SCSP"`) and `Party`, `{ country_code, party_id, role }` with optional `business_details`, `status` and `last_updated`. Where only a company is meant, a setting takes `{ country_code, party_id }`: the `identity` option, `platform.identity`, `req.fromParty` and the `toParty` option.
 - `identities` lists your own parties, one for each role: `{ country_code: "IN", party_id: "ACM", role: "CPO", business_details: { name: "Acme Charging" } }`. A company that is both is two entries with the same codes and the roles `CPO` and `EMSP`. Parties with the same codes are one company. A CMS lists one party for each CPO that it hosts.
-- `identities` is a list, or a function that returns one. ocpikit calls the function for every request and call, so it must be fast. Your identities are never stored. The role `HUB` is refused, because ocpikit does not act as a hub. If you remove a company, the requests of its platforms receive HTTP 401, as for a platform that is not registered, except a `DELETE` of credentials.
+- `identities` is a list, or a function that returns one. ocpikit calls the function for every request and call, so it must be fast. Your identities are never stored. A company with the role `HUB` is a hub, and has no other role. If you remove a company, the requests of its platforms receive HTTP 401, as for a platform that is not registered, except a `DELETE` of credentials.
 - Each platform is connected to one company of yours, with its own tokens. An eMSP that works with two CPOs of one CMS has two connections.
+- A hub of yours has two sets of parties on each connection: the platform's own, from its credentials, and the parties it reaches through the hub, from the registry's seventh method, `listConnectedClients(platformId)`, which only a hub needs. `OCPI-to` may name the hub or a connected client, as `req.toParty`; another is answered 4001. ocpikit serves the hub's Hub Client Info sender from that method, announces the hub in its credentials (role `HUB` in 2.2.1, `hub_party_id` and the connected clients in 2.3.0), and checks owners against both sets. A call takes `fromParty`, a connected client to send as, and a call from the hub itself may send any reachable party's object (Broadcast Push). `hubclientinfo.putClientInfo` is a hub's call, for a party in that list. Hub Client Info lists a `SUSPENDED` client with that status, a client with the role `HUB` is left out, and no platform may use the hub's own codes, in any role. Your handlers forward with the client; `OcpiError.forwarded(result)` gives the error for a call that did not succeed (the party's 2xxx to 4xxx, else 4000, 4002 or 4003). See docs/guides/hub.md.
 - If all your parties have the same codes, you never name the company. With several companies, or with a function, pass `{ identity: { country_code, party_id } }` to `createInvite`, `acceptInvite` and `party`, or they throw `missing_identity`.
 - A party of a partner is a country code, a party id and a role, which together are unique for each identity.
 - Modules have OCPI's ModuleIDs as names: `locations`, `cdrs`, `chargingprofiles`, `hubclientinfo`.
@@ -257,6 +258,7 @@ do {
 - [Implement the platform registry](docs/guides/platform-registry.md): What the registry is for, how the server, the client and authentication use it, and how to implement it
 - [Implement handlers](docs/guides/handlers.md): What a handler is, the interface of each module, what ocpikit does around it and what you do, with examples
 - [Register with a partner](docs/guides/registration.md): How registration works, create or accept an invite, what ocpikit does and what you do, events, failures, renewal, ending a connection, and hubs
+- [Act as a hub](docs/guides/hub.md): Connect many platforms, and forward, broadcast and list what they send
 - [Send requests](docs/guides/send-requests.md): When to call a partner, the methods of each role, what ocpikit does around a call and what you do, lists, errors and examples
 - [Send and receive commands](docs/guides/commands.md): Send a command as an eMSP, receive one as a CPO, the response and the later result, and charging profiles
 - [Create and validate objects](docs/guides/objects.md): Create objects and exact numbers, what is validated and when, your own rules, updates and storage
@@ -274,7 +276,7 @@ do {
 - [Client API](docs/reference/client.md): Every call, with its arguments, result and errors
 - [Server API](docs/reference/server.md): Every method of the server
 - [Request and handler types](docs/reference/request.md): The types of handlers, middleware, hooks, authentication and logging
-- [Platform registry interface](docs/reference/platform-registry.md): The six methods, and the fields of a platform and a party
+- [Platform registry interface](docs/reference/platform-registry.md): The six methods, the one a hub adds, and the fields of a platform and a party
 - [Types](docs/reference/types.md): OCPI types, and everything you can import
 - [OCPI 2.2.1 modules](docs/reference/modules-2.2.1.md): Every handler interface and operation of OCPI 2.2.1
 - [OCPI 2.3.0 modules](docs/reference/modules-2.3.0.md): Every handler interface and operation of OCPI 2.3.0

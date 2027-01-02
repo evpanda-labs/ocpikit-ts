@@ -601,7 +601,7 @@ describe("nothing is deleted", () => {
   });
 });
 
-// A hub, answered by hand: ocpikit does not act as one.
+// A hub, answered by hand, so that each test sets what it says. test/hub.test.ts has ocpikit as the hub.
 
 interface Hub {
   version: "2.2.1" | "2.3.0";

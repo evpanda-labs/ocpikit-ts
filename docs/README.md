@@ -27,6 +27,7 @@ The documentation of ocpikit for TypeScript, in reading order: how to build a CP
 | [Implement the platform registry](guides/platform-registry.md) | Store your connections, and authenticate partners |
 | [Implement handlers](guides/handlers.md) | Serve your data, and store what partners send |
 | [Register with a partner](guides/registration.md) | Create or accept an invite, renew credentials, end a connection, and use a hub |
+| [Act as a hub](guides/hub.md) | Connect many platforms, and forward, broadcast and list what they send |
 | [Send requests](guides/send-requests.md) | Send objects, read lists and handle errors |
 | [Send and receive commands](guides/commands.md) | Start and stop sessions remotely, and handle the result that arrives later |
 | [Create and validate objects](guides/objects.md) | Create, validate, update and store OCPI objects, and add your own rules |
@@ -46,7 +47,7 @@ The documentation of ocpikit for TypeScript, in reading order: how to build a CP
 | [Client API](reference/client.md) | Every call, with its arguments, result and errors |
 | [Server API](reference/server.md) | Every method of the server |
 | [Request and handler types](reference/request.md) | The types of handlers, middleware, hooks, authentication and logging |
-| [Platform registry interface](reference/platform-registry.md) | The six methods, and the fields of a platform and a party |
+| [Platform registry interface](reference/platform-registry.md) | The six methods, the one a hub adds, and the fields of a platform and a party |
 | [Types](reference/types.md) | OCPI types, and everything you can import |
 | [OCPI 2.2.1 modules](reference/modules-2.2.1.md) | Every handler interface and operation of OCPI 2.2.1 |
 | [OCPI 2.3.0 modules](reference/modules-2.3.0.md) | Every handler interface and operation of OCPI 2.3.0 |

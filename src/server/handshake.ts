@@ -19,7 +19,9 @@ import type { ClientInfo, CredentialsObject } from "../shared/parties.ts";
 import {
   announced,
   chosenIdentity,
+  connectedClients,
   identityOf,
+  isHub,
   keepAnnounced,
   keepClientInfos,
   keyOf,
@@ -34,6 +36,7 @@ import {
 import type { ServerContext } from "../shared/protocol.ts";
 import {
   asOneFlow,
+  asParty,
   authorization,
   correlationOf,
   endpointOf,
@@ -57,16 +60,30 @@ import {
 import type { Answered, Endpoint, Identity, Invite, InviteOptions, NewInvite, Party, Platform } from "../shared/types.ts";
 import { invalidAnswer, OcpiError, OcpikitError, PlatformError, wrongAnswer } from "../shared/types.ts";
 
-/** Our Credentials object for a platform, as OCPI sends it: one role for each party of the identity, with its own business details. */
-export function credentialsObject(ctx: ServerContext, { parties }: Identity, token = ""): CredentialsObject {
-  const roles = parties.map(({ country_code, party_id, role, business_details }) => ({ role, business_details, party_id, country_code }));
-  return { token, url: versionsUrl(ctx), roles };
+/**
+ * Our Credentials object for a platform, as OCPI sends it: one role for each
+ * party of the identity, with its own business details. A hub has the role
+ * HUB in OCPI 2.2.1. OCPI 2.3.0 has no such role: there a hub gives its codes
+ * as hub_party_id, and its roles are the parties the platform reaches through
+ * it, those the registry has the business details of. Its roles must not be
+ * empty, so a hub that reaches nobody yet gives itself, as OTHER.
+ */
+export async function credentialsObject(ctx: ServerContext, identity: Identity, platform: Platform, token = ""): Promise<CredentialsObject> {
+  const rolesOf = (parties: readonly Party[]) =>
+    parties.map(({ country_code, party_id, role, business_details }) => ({ role, business_details, party_id, country_code }));
+  const url = versionsUrl(ctx);
+  const [hub] = identity.parties;
+  if (!hub || !isHub(identity) || ctx.config.ocpiVersion === "2.2.1") return { token, url, roles: rolesOf(identity.parties) };
+  const reached = (await connectedClients(ctx, platform, identity)).filter((p) => p.business_details !== undefined && p.role !== "HUB");
+  const roles = rolesOf(reached.length > 0 ? reached : [{ ...hub, role: "OTHER" }]);
+  return { token, url, hub_party_id: identity.country_code + identity.party_id, roles };
 }
 
 /** Logs each role of these parties of yours that no handler serves: a platform would be told of it, and find nothing there. */
 export function warnUnserved(ctx: ServerContext, parties: readonly Party[]): void {
   for (const role of new Set(parties.map((party) => party.role))) {
-    if (ctx.served.some((s) => !s.hubOnly && onSide([role], ctx.config.ocpiVersion, s.module, s.side))) continue;
+    // A hub is on every side but its own Hub Client Info, which ocpikit serves.
+    if (ctx.served.some((s) => !s.builtIn && (role === "HUB" || onSide([role], ctx.config.ocpiVersion, s.module, s.side)))) continue;
     const having = parties.filter((party) => party.role === role).map(partyText);
     logWarning(`no handler serves the ${role} role of ${having.join(", ")}`);
   }
@@ -154,7 +171,8 @@ async function sendCredentials(ctx: ServerContext, method: "POST" | "PUT", given
   await ctx.registry.savePlatform({ ...platform, incomingToken, last_updated: DateTime.now() });
   let theirToken: string | undefined;
   try {
-    const { data, from } = await request(ctx, platform, method, credentialsUrl, remoteToken, credentialsObject(ctx, ours, incomingToken));
+    const sent = await credentialsObject(ctx, ours, platform, incomingToken);
+    const { data, from } = await request(ctx, platform, method, credentialsUrl, remoteToken, sent);
     const answer = data as CredentialsObject;
     const found = validatorFor(version).validate("Credentials", answer);
     if (isRecord(answer) && !found.some((i) => i.path === "token")) theirToken = answer.token;
@@ -279,6 +297,7 @@ export async function syncParties(ctx: ServerContext, id: string): Promise<Party
     side: "sender",
     // Both versions have it.
     op: TABLES[ctx.config.ocpiVersion].hubclientinfo?.sender?.operations.find((o) => o.paginated) as OperationRule,
+    from: asParty(peer.identity, ctx.config.ocpiVersion, "hubclientinfo", "receiver"),
     // A hub's own party, which its list of parties does not decide.
     party: theirParty(platform, []),
     options: { correlationId: correlationOf() },
@@ -396,6 +415,8 @@ export async function acceptCredentials(ctx: ServerContext, operation: string, p
     throw new OcpiError(3001, "Unable to use the client's API: its versions or version details could not be read");
   }
   const { done, parties } = exchanged(ctx, platform, answer, endpoints, randomUUID());
+  // Our answer is made before anything is saved: a hub's reads its clients, and if that fails, the platform stays as it was.
+  const ourCredentials = await credentialsObject(ctx, ours, done, done.incomingToken);
   await oneAtATime(platform.identity, async () => {
     // Reading the platform's versions takes a while, so a platform that gave up
     // waiting may have sent its credentials again and been answered meanwhile.
@@ -416,7 +437,7 @@ export async function acceptCredentials(ctx: ServerContext, operation: string, p
   warnOfLateHub(done);
   emit(ctx, { type: isRegistered ? "platform.updated" : "platform.registered", ...about, direction: "incoming" });
   if (tellsItsParties(done)) syncAfterAnswer(ctx, platform.id);
-  return credentialsObject(ctx, ours, done.incomingToken);
+  return ourCredentials;
 }
 
 /** Reads a platform's versions, and its endpoints in the version this server speaks. */

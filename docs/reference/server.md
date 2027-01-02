@@ -37,7 +37,7 @@ A request passes through these steps in order. If a step fails, the partner rece
 1. The method and path are matched against the [endpoints](#endpoints).
 2. The token is [authenticated](request.md#authentication), with the platform registry or with your own function. A `SUSPENDED` platform has no access. A `PENDING` platform can only read the versions and send its credentials.
 3. The identity of the platform must be in your `identities`, or the platform may only delete its credentials. For a module, the identity must have a role on the requested side, and the platform must be registered with the OCPI version of the server.
-4. The routing headers are checked: `OCPI-from` must be a party of the platform, and `OCPI-to` your identity. An owner in the URL must be one of the platform's parties, in a role that owns such objects. A hub can name any party that is not connected through another of your platforms, with a valid country code and party id.
+4. The routing headers are checked: `OCPI-from` must be a party of the platform, and `OCPI-to` your identity or, for a hub of yours, a party that the platform reaches through it (else OCPI status 4001). An owner in the URL must be one of the platform's parties, in a role that owns such objects. A hub can name any party that is not connected through another of your platforms, with a valid country code and party id.
 5. Your [middleware](request.md#servermiddleware) runs, in order.
 6. The body is read, up to `maxBodyBytes` and within `timeoutMs`, and validated. The query is read, with OCPI's default values. When one URL matches an operation on each side of a module, the body is read in step 4 instead, with the same limit, to tell which operation is meant.
 7. The `id` and the owner of an object in the body are compared with the URL, and the `type` of a token with the `type` query. If only the body names an owner, such as in a CDR, an invoice reconciliation record, a booking request or the token in a command, it must be one of the platform's parties.
@@ -98,7 +98,7 @@ Every URL starts with `baseUrl`. A request is matched by its method and path, wi
 
 - **Both sides of a module have the same URL.** If a request fits both sides, as a `GET` of a Location does, the roles of the two parties determine the side, and then the owner in the URL.
 - **The version details depend on the partner.** They list Credentials, and each module side that you implement for the roles of the partner's identity.
-- **Hub Client Info.** The version details always list a `hubclientinfo` receiver endpoint, also if you have no handler for it, because a hub reads them before it has identified itself as a hub. Without your handler, a partner that is not a hub receives HTTP 404 there.
+- **Hub Client Info.** The version details always list a `hubclientinfo` receiver endpoint, also if you have no handler for it, because a hub reads them before it has identified itself as a hub. Without your handler, a partner that is not a hub receives HTTP 404 there. For a hub of yours, they list the sender endpoint instead, which ocpikit serves. See [Act as a hub](../guides/hub.md).
 
 One operation has two URLs. OCPI lets the eMSP choose the URL of a stored CDR, and some CPOs use the same format as for every other object. `getCdr` therefore handles both:
 

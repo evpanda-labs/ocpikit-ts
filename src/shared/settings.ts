@@ -108,11 +108,12 @@ export function sharedContext<S extends SharedSettings>(
   settings: S,
 ): Omit<Context, "config" | "middleware" | "beforeCall" | "afterCall"> & { config: S } {
   const { ocpiVersion } = settings;
+  const checked = identitiesFrom(ocpiVersion, identities);
   return {
     // Frozen: a server's routes and a client's checks were made from them, so a change later would hold for only part of it.
     config: Object.freeze({ ...settings, retry: Object.freeze({ ...settings.retry }) }),
-    identities: identitiesFrom(ocpiVersion, identities),
-    registry: quietRegistry(checkedRegistry(registry)),
+    identities: checked,
+    registry: quietRegistry(checkedRegistry(registry, checked)),
     logging: checkedLogging(logging),
     validator: validatorWith(ocpiVersion, checkValidators(ocpiVersion, validators)),
     listeners: new Map(),
@@ -129,20 +130,31 @@ function identitiesFrom(version: VersionNumber, given: unknown): Identities {
   }
 }
 
-/** What a platform registry has to have. */
-const REGISTRY: Record<keyof PlatformRegistry, true> = {
+/** What a platform registry has to have (true), and what only a hub needs (false). */
+const REGISTRY: Record<keyof PlatformRegistry, boolean> = {
   getPlatformById: true,
   getPlatformByToken: true,
   getPlatformByParty: true,
   savePlatform: true,
   listParties: true,
   saveParties: true,
+  listConnectedClients: false,
 };
 
-/** The registry of the configuration. One without a method would fail at the first request, or only at the first handshake. */
-function checkedRegistry(registry: PlatformRegistry): PlatformRegistry {
-  const missing = Object.keys(REGISTRY).filter((method) => typeof registry[method as keyof PlatformRegistry] !== "function");
+/**
+ * The registry of the configuration. One without a method would fail at the
+ * first request, or only at the first handshake. A list of identities with a
+ * hub says now that listConnectedClients is needed; a function, when the hub is used.
+ */
+function checkedRegistry(registry: PlatformRegistry, identities: Identities): PlatformRegistry {
+  const has = (method: string): boolean => typeof registry[method as keyof PlatformRegistry] === "function";
+  const missing = Object.entries(REGISTRY).flatMap(([method, required]) => (required && !has(method) ? [method] : []));
   if (missing.length > 0) throw configError(`config.registry must be a platform registry: it has no ${missing.join(", ")}`);
+  if (registry.listConnectedClients !== undefined && !has("listConnectedClients")) throw configError("config.registry.listConnectedClients must be a function");
+  const hub = Array.isArray(identities) ? identities.find((p) => p.role === "HUB") : undefined;
+  if (hub && !has("listConnectedClients")) {
+    throw configError(`config.registry has no listConnectedClients, which a hub needs: ${hub.country_code}-${hub.party_id} is one`);
+  }
   return registry;
 }
 

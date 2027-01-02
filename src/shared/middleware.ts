@@ -50,7 +50,7 @@ export interface ServerRequest extends Exchange, Pick<OcpiRequest, "toParty" | "
 export interface ClientCall extends Exchange {
   readonly module: ModuleName;
   readonly operation: OperationName;
-  /** Your party the call is from: the identity the platform is connected to, in the role this operation is for. */
+  /** Your party the call is from: the identity the platform is connected to, in the role this operation is for. For a hub of yours, the fromParty option's party, if one was given. */
   readonly fromParty: Party;
   /** The party the call is for. Undefined when a hub is to find it. */
   readonly toParty: Pick<Party, "country_code" | "party_id"> | undefined;

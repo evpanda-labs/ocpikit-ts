@@ -885,7 +885,7 @@ describe("the server", () => {
     }
   });
 
-  test("refuses to start with a hubclientinfo sender handler: only a hub serves that side", () => {
+  test("refuses to start with a hubclientinfo sender handler: ocpikit serves that side for a hub of yours", () => {
     assert.throws(
       () =>
         ocpi({
@@ -895,7 +895,7 @@ describe("the server", () => {
           identities: [cpoUs],
           handlers: { hubclientinfo: { sender: { listClientInfos: unused } } },
         }),
-      /only a hub serves the hubclientinfo sender side/,
+      /ocpikit serves the hubclientinfo sender side itself, for a hub, from the registry's listConnectedClients/,
     );
   });
 
@@ -3140,8 +3140,8 @@ describe("parties and routing headers", () => {
         return envelope([]);
       },
     );
-    // Only a hub tells a party of another, so that side of it is no call of yours.
-    assert.deepEqual(Object.keys(outgoing.party(emspThem).hubclientinfo), ["listClientInfos"]);
+    // Only a hub tells a party of another: that side has the push alone, which a hub of yours sends.
+    assert.deepEqual(Object.keys(outgoing.party(emspThem).hubclientinfo), ["listClientInfos", "putClientInfo"]);
     await readOf(outgoing.party(emspThem).hubclientinfo.listClientInfos());
     await readOf(outgoing.party(emspThem).tokens.listTokens());
     assert.deepEqual(sent, { hubclientinfo: null, tokens: "CPO" });

@@ -54,7 +54,7 @@ It also calculates the cost of a session, checks tariffs and charging periods, a
 
 - **It does not store your data.** Locations, sessions and CDRs remain in your own database.
 - **It does not schedule jobs.** You decide when to read a list or renew your credentials.
-- **It does not act as a hub.** It can connect to one.
+- **It does not route for a hub.** It can connect to one, and act as one: it checks each message, and your code decides where it goes.
 - **It does not support OCPI 2.1.1 or OCPP.** OCPP is the protocol between a CPO's platform and its chargers.
 
 ## Who should use it

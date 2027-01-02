@@ -238,6 +238,8 @@ declare const acme: import("@evpanda/ocpikit").Party;
 declare const volt: import("@evpanda/ocpikit").Party;
 /** Written in docs/guides/send-requests.md, and used by the pages that link to it. */
 declare const worthSendingAgain: (result: import("@evpanda/ocpikit").ClientResult<unknown>) => boolean;
+/** Written in docs/guides/hub.md, and used by its later blocks. */
+declare const forwarded: <T>(result: import("@evpanda/ocpikit").ClientResult<T, unknown>) => T;
 /** One of each object, as your database would give it. */
 declare const location: import("@evpanda/ocpikit").v221.Location;
 declare const evse: import("@evpanda/ocpikit").v221.EVSE;

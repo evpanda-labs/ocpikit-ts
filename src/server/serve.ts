@@ -3,7 +3,7 @@
 // then the body, the handler with your hooks before and after it, and the
 // answer, in OCPI's envelope (with paging headers for lists).
 import { randomUUID } from "node:crypto";
-import { isRecord, parse } from "../core/types.ts";
+import { DateTime, isRecord, parse } from "../core/types.ts";
 import type { Issue } from "../core/validator.ts";
 import { issuesText } from "../core/validator.ts";
 import type { ParamRule } from "../core/versions.ts";
@@ -18,10 +18,14 @@ import {
   activeParties,
   clientInfoOf,
   identityOf,
+  isActive,
+  isHub,
   keepClientInfos,
+  listedClients,
   notTheirs,
   olderPush,
   oneAtATime,
+  partyOnSide,
   takenAnswer,
   theirParties,
   theirParty,
@@ -200,14 +204,23 @@ async function answerTo(ctx: ServerContext, request: Request, line: OpenLine): P
   if (first.served && platform.version !== version) {
     return refuse(401, "not_registered", `The token belongs to a platform registered for OCPI ${platform.version ?? "no version"}`);
   }
-  return answerCaller(ctx, request, { platform, identity, theirs }, open, line);
+  let read: Promise<Party[]> | undefined;
+  const listed = (): Promise<Party[]> => (read ??= listedClients(ctx, platform, identity));
+  const clients = async (): Promise<Party[]> => (await listed()).filter(isActive);
+  return answerCaller(ctx, request, { platform, identity, theirs, clients, listed }, open, line);
 }
 
-/** Who sent a request: the platform, the identity of ours it is connected to, and its parties (none are read for a hub). */
+/**
+ * Who sent a request: the platform, the identity of ours it is connected to,
+ * and its parties (none are read for a hub). For a hub of ours, the parties
+ * the platform reaches through it, read once, when they are needed.
+ */
 interface Caller {
   platform: Platform;
   identity: Identity;
   theirs: Party[];
+  clients: () => Promise<Party[]>;
+  listed: () => Promise<Party[]>;
 }
 
 /** The answer to a platform that may call these routes: through your middleware to the handler. */
@@ -217,6 +230,7 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
   const version = ctx.config.ocpiVersion;
   let route = open[0] as Route;
   let fromParty: PartyKey | undefined;
+  let toParty: Party = asParty(identity, version, route.module, route.side);
   /** Until the handler runs, or an event has said why it does not. */
   let refusable = true;
   let notOwner = false;
@@ -259,10 +273,7 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
     if (open.length > 1) route = await meant(ctx, caller, open, path, fromParty, bodyText);
     line.operation = route.op.name;
     const params = checkedParams(ctx, route, readParams(route, path));
-    const addressed = routedParty(ctx, route, request.headers, "to");
-    if (addressed && !sameParty(addressed, identity)) {
-      throw OcpiError.invalid(`OCPI-to names ${partyText(addressed)}, and this platform is connected to ${partyText(identity)}`);
-    }
+    toParty = await addressee(ctx, caller, route, routedParty(ctx, route, request.headers, "to"));
     if (claimed && platform.hub) await checkOwner(claimed);
     if (route.side === "receiver" && params.country_code && params.party_id) {
       // OCPI's own answer to a URL of someone else's object.
@@ -270,7 +281,7 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
     }
     const req = {
       platform: withoutTokens(platform),
-      toParty: asParty(identity, version, route.module, route.side),
+      toParty: { ...toParty },
       fromParty: fromParty && { ...fromParty },
       module: route.module,
       operation: route.op.name,
@@ -318,7 +329,7 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
         const response = answerWith(ctx, route, given, result, body);
         if (yours) await runHooks(ctx.server.afterHandle, { ...given, body, response });
         await checkTheirs(ctx, route, caller, params, response.data);
-        const done = checked(ctx, route, identity, platform, response);
+        const done = await checked(ctx, route, caller, toParty, response);
         if (route.module !== "credentials" || !isRecord(done.data)) return done;
         token = done.data.token;
         return { ...done, data: { ...done.data, token: HIDDEN } };
@@ -329,8 +340,24 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
   });
   // The request's parties, swapped, on every answer of a functional module, an error as much as a success. What a middleware set stays.
   const headers = new Headers(res.headers);
-  if (!UNROUTED.has(route.module)) setRouting(headers, identity, fromParty);
+  if (!UNROUTED.has(route.module)) setRouting(headers, toParty, fromParty);
   return { ...res, headers };
+}
+
+/**
+ * The party of ours a request is for: the identity, in its role on the module
+ * side. OCPI-to may name another only for a hub of ours: a party the platform
+ * reaches through it, in a role on that side. One it does not reach is OCPI's
+ * 4001, an unknown receiver.
+ */
+async function addressee(ctx: ServerContext, { identity, clients }: Caller, route: Route, addressed: PartyKey | undefined): Promise<Party> {
+  const version = ctx.config.ocpiVersion;
+  if (!addressed || sameParty(addressed, identity)) return asParty(identity, version, route.module, route.side);
+  if (!isHub(identity)) throw OcpiError.invalid(`OCPI-to names ${partyText(addressed)}, and this platform is connected to ${partyText(identity)}`);
+  const reached = partyOnSide(await clients(), version, route.module, route.side, addressed);
+  if (!reached)
+    throw new OcpiError(4001, `Unknown receiver: OCPI-to names ${partyText(addressed)}, which this platform does not reach through ${partyText(identity)}`);
+  return reached;
 }
 
 /**
@@ -349,12 +376,16 @@ function routedParty(ctx: ServerContext, { side }: Route, headers: Headers, dire
 /**
  * The module sides an identity of ours serves, by its roles. OCPI names no
  * role a party can announce for one side of Payments: that one is ours only
- * when our roles do not put us on the other.
+ * when our roles do not put us on the other. A hub is on both sides of every
+ * module, as the hub's clients that this platform may reach are, but for Hub Client Info,
+ * which it sends.
  */
 function sidesOf(ctx: ServerContext, { roles }: Identity): Served[] {
   const version = ctx.config.ocpiVersion;
+  if (isHub({ roles })) return ctx.served.filter((s) => s.module !== "hubclientinfo" || s.side === "sender");
   const named = (s: Served): boolean => sideRoles(version, s.module, s.side).length > 0;
-  const ours = ctx.served.filter((s) => onSide(roles, version, s.module, s.side));
+  // Only a hub lists its clients, whatever OTHER is on.
+  const ours = ctx.served.filter((s) => onSide(roles, version, s.module, s.side) && !(s.builtIn && s.side === "sender"));
   return ours.filter((s) => named(s) || !ours.some((other) => other.module === s.module && named(other)));
 }
 
@@ -525,16 +556,19 @@ function queryValue(p: ParamRule, v: string): unknown {
   return v;
 }
 
-async function invoke(ctx: ServerContext, route: Route, { platform, identity }: Caller, req: OcpiRequest, body: unknown): Promise<unknown> {
+async function invoke(ctx: ServerContext, route: Route, caller: Caller, req: OcpiRequest, body: unknown): Promise<unknown> {
+  const { platform, identity } = caller;
   if (route.module === "versions") {
     return route.op.name === "getVersions" ? [{ version: ctx.config.ocpiVersion, url: versionUrl(ctx) }] : versionDetails(ctx, identity);
   }
   if (route.module === "credentials") {
-    if (route.op.name === "getCredentials") return credentialsObject(ctx, identity, platform.incomingToken);
+    if (route.op.name === "getCredentials") return credentialsObject(ctx, identity, platform, platform.incomingToken);
     return acceptCredentials(ctx, route.op.name, platform, identity, body);
   }
   const handler = route.served?.handler;
   const fn = handler?.[route.op.name];
+  // A hub of ours tells a platform of the parties it reaches through it: ocpikit keeps them, in the registry.
+  if (route.served?.builtIn && route.side === "sender") return clientInfoPage(caller, req);
   if (platform.hub && route.module === "hubclientinfo" && route.side === "receiver") {
     // ocpikit keeps the hub's parties, whether or not you have a handler that sees them too.
     if (route.op.name === "putClientInfo") await receiveClientInfo(ctx, platform, body as ClientInfo);
@@ -554,6 +588,24 @@ async function invoke(ctx: ServerContext, route: Route, { platform, identity }: 
 async function receiveClientInfo(ctx: ServerContext, platform: Platform, info: ClientInfo): Promise<void> {
   const [taken] = await oneAtATime(platform.identity, () => keepClientInfos(ctx, platform, [info], olderPush(platform)));
   if (taken) throw takenAnswer(taken);
+}
+
+/**
+ * A page of the parties a platform reaches through a hub of ours, as OCPI's
+ * ClientInfo: each with its role and its status, CONNECTED when the registry
+ * has none, and those that changed from date_from and before date_to.
+ */
+async function clientInfoPage({ listed }: Caller, req: OcpiRequest): Promise<Page<ClientInfo>> {
+  const { date_from, date_to, offset, limit } = req.query as { date_from?: string; date_to?: string; offset: number; limit: number };
+  const from = date_from === undefined ? undefined : DateTime.toDate(date_from);
+  const to = date_to === undefined ? undefined : DateTime.toDate(date_to);
+  // ocpikit saves the time with every party: one a registry lost counts as changed now.
+  const now = DateTime.now();
+  const infos = (await listed()).flatMap(({ country_code, party_id, role, status = "CONNECTED", last_updated = now }): ClientInfo[] => {
+    const at = DateTime.toDate(last_updated);
+    return (from && at < from) || (to && at >= to) ? [] : [{ party_id, country_code, role, status, last_updated }];
+  });
+  return { items: infos.slice(offset, offset + limit), total: infos.length };
 }
 
 async function storedClientInfo(ctx: ServerContext, platform: Platform, req: OcpiRequest): Promise<ClientInfo> {
@@ -612,7 +664,8 @@ function answerWith(ctx: ServerContext, route: Route, req: OcpiRequest, result: 
 }
 
 /** The answer that is sent: the headers and the data as the handler and your hooks left them, once the data is there, is ours and is valid. */
-function checked(ctx: ServerContext, route: Route, identity: Identity, platform: Platform, { headers, data }: HookResponse<unknown>): OcpiResponse {
+async function checked(ctx: ServerContext, route: Route, caller: Caller, toParty: Party, { headers, data }: HookResponse<unknown>): Promise<OcpiResponse> {
+  const { platform } = caller;
   const { op, module } = route;
   if (!(headers instanceof Headers)) {
     throw new OcpikitError("invalid_result", `an afterHandle hook replaced the headers of the answer to ${op.name}: set them with headers.set()`);
@@ -622,7 +675,7 @@ function checked(ctx: ServerContext, route: Route, identity: Identity, platform:
   if (data === undefined || data === null || (op.paginated && !Array.isArray(data))) {
     throw new OcpikitError("invalid_result", `an afterHandle hook left the answer to ${op.name} without ${op.paginated ? "its list" : "its object"}`);
   }
-  checkOurs(ctx, route, identity, data);
+  await checkOurs(ctx, route, caller, toParty, data);
   const issues = validateBody(validatorOf(ctx, module), op.response, data);
   if (issues.length > 0) {
     emit(ctx, { type: "object.flagged", ...aboutOf(ctx, route, platform), direction: "outgoing", object: op.response.object ?? op.name, issues });
@@ -636,18 +689,22 @@ function checked(ctx: ServerContext, route: Route, identity: Identity, platform:
  * What a sender answers with is its own, so an object of another company in it
  * is never sent: with several identities, a query that forgot to ask for
  * req.toParty's would hand one company's sessions or CDRs to the partner of
- * another. Not on the side of Payments that OCPI names no role for.
+ * another. A hub of ours asked for itself answers with the objects of the
+ * parties the platform reaches through it (GET All via Hubs). Not on the side
+ * of Payments that OCPI names no role for, nor in Hub Client Info, whose
+ * objects are of the parties they describe.
  */
-function checkOurs(ctx: ServerContext, route: Route, identity: Identity, data: unknown): void {
-  if (route.side !== "sender" || sideRoles(ctx.config.ocpiVersion, route.module, "sender").length === 0) return;
+async function checkOurs(ctx: ServerContext, route: Route, { identity, clients }: Caller, toParty: Party, data: unknown): Promise<void> {
+  const version = ctx.config.ocpiVersion;
+  if (route.side !== "sender" || UNROUTED.has(route.module) || sideRoles(version, route.module, "sender").length === 0) return;
+  const forAll = isHub(identity) && sameParty(toParty, identity);
   for (const object of Array.isArray(data) ? data : [data]) {
     const owner = ownerOf(object);
-    if (owner && !sameParty(owner, identity)) {
-      throw new OcpikitError(
-        "invalid_result",
-        `${route.op.name} returned an object of ${partyText(owner)}, and this platform is connected to ${partyText(identity)}: answer with req.toParty's`,
-      );
-    }
+    if (!owner || sameParty(owner, toParty)) continue;
+    if (forAll && partyOnSide(await clients(), version, route.module, "sender", owner)) continue;
+    const party = sameParty(toParty, identity) ? `this platform is connected to ${partyText(identity)}` : `the request is for ${partyText(toParty)}`;
+    const reached = forAll ? ", or of a party the platform reaches through it" : "";
+    throw new OcpikitError("invalid_result", `${route.op.name} returned an object of ${partyText(owner)}, and ${party}: answer with req.toParty's${reached}`);
   }
 }
 

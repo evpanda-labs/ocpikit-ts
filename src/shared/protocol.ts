@@ -121,6 +121,8 @@ export interface Served {
   handler: Record<string, unknown>;
   /** ocpikit's own, for hubs only: where a hub pushes its Hub Client Info when you have no handler for it. */
   hubOnly?: boolean;
+  /** ocpikit's own, with no handler of yours: Hub Client Info, where a hub of yours lists the parties a platform reaches through it, and the receiver when you have no handler for it. */
+  builtIn?: boolean;
 }
 
 /** The settings a server and a client both have, with every default applied. They are fixed once the server or client is made: config shows them and cannot change them. */
@@ -602,6 +604,7 @@ export function quietRegistry(registry: PlatformRegistry): PlatformRegistry {
     savePlatform: (platform) => quiet([platform.incomingToken, platform.outgoingToken], () => registry.savePlatform(platform)),
     listParties: (platformId) => registry.listParties(platformId),
     saveParties: (platformId, parties) => registry.saveParties(platformId, parties),
+    ...(registry.listConnectedClients && { listConnectedClients: (platformId) => registry.listConnectedClients?.(platformId) ?? [] }),
   };
 }
 

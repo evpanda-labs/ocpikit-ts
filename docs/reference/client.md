@@ -113,6 +113,7 @@ The last argument of every call. All options are optional. An unknown option thr
 |---|---|---|
 | `correlationId` | `string` | The `X-Correlation-ID` of the call: 1 to 255 printable ASCII characters. By default, the call uses the correlation id of the request that you are handling, or a new one |
 | `toParty` | `{ country_code, party_id }` | The party in the `OCPI-to` headers. See [The recipient of a call](#the-recipient-of-a-call) |
+| `fromParty` | `{ country_code, party_id }` | For a hub of yours: the party in the `OCPI-from` headers, a party that the platform reaches through the hub. See [The sender of a call](#the-sender-of-a-call) |
 | `signal` | `AbortSignal` | Cancels the call, including its retries. The call throws the reason of the signal |
 | `timeoutMs` | Whole number | How long this call waits for a response. Replaces the [`timeoutMs`](configuration.md#timeoutms) of the client |
 
@@ -172,6 +173,7 @@ A parameter with a question mark is optional. The last column is the `data` of a
 | `commands.sendStopSession` | | `StopSession` | `CommandResponse` |
 | `commands.sendUnlockConnector` | | `UnlockConnector` | `CommandResponse` |
 | `hubclientinfo.listClientInfos` | A list's | | `ClientInfo[]`, one page |
+| `hubclientinfo.putClientInfo` | | `ClientInfo` | `undefined`. Only a hub of yours sends it |
 | `locations.listLocations` | A list's | | `Location[]`, one page |
 | `locations.getLocation` | `location_id` | | `Location` |
 | `locations.getEvse` | `location_id`, `evse_uid` | | `EVSE` |
@@ -324,6 +326,8 @@ Any other object receives an issue with the rule `owner`, and so does an object 
 
 A call is sent by the identity that the platform is connected to. The `OCPI-from` headers, which name the party that sends a request, contain this identity, and it is the owner in the URL. If your object names another owner, the call throws `foreign_party`, and nothing is sent.
 
+A hub of yours can also send a call as a party that the platform reaches through it, with the `fromParty` option, as when it forwards a request. The object must then belong to that party. A call from the hub itself may send the object of any party that the platform reaches, as a Broadcast Push does: the URL contains the owner of the object. A `ClientInfo` belongs to the party that it describes. See [Act as a hub](../guides/hub.md).
+
 ## The recipient of a call
 
 The `OCPI-to` headers of a call, which name the party that receives it, contain the party that you passed to `party(...)`. For a hub, there are several cases:
@@ -356,9 +360,13 @@ What the partner does is the [outcome](#the-result-of-a-call) of a call. A call 
 | `missing_party` | The role is needed: the party was found in several roles, on different platforms, or the side of a `GET` that exists on both sides is unclear. See [The role of a party](#the-role-of-a-party) |
 | `foreign_party` | The object or the parameters name an owner that is not your identity |
 | `foreign_party` | `toParty` is not one of the platform's parties, and the platform is not a hub |
+| `foreign_party` | `fromParty` is not your identity or, for a hub, a party that the platform reaches through it |
+| `foreign_party` | `putClientInfo` sends the ClientInfo of a party that the platform does not reach through your hub |
 | `missing_param` | A path parameter is missing or `""` |
 | `invalid_param` | A path parameter is `"."` or `".."`, which a URL cannot contain |
-| `invalid_param` | An option is unknown or has an invalid value, such as a `signal` that is not an `AbortSignal`, or a `toParty` without a `country_code` or `party_id` |
+| `invalid_param` | An option is unknown or has an invalid value, such as a `signal` that is not an `AbortSignal`, or a `toParty` or `fromParty` without a `country_code` or `party_id` |
+| `invalid_param` | `putClientInfo` was called by a company that is not a hub |
+| `invalid_config` | A call of a hub needs `listConnectedClients`, and the registry has none |
 | `invalid_param` | The parameters are not one object, or a call that sends an object received none |
 | `invalid_param` | An id in the parameters differs from the same id in the object, such as a `location_id` of `"A"` with an object whose `id` is `"B"` |
 | `invalid_param` | The first argument of `getCdr`, `postCommandResult` or `postChargingProfileResult` is not a complete URL |

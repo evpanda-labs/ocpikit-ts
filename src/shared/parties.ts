@@ -43,8 +43,9 @@ export function keyOf(p: PartyKey & { role: string }): string {
 
 /**
  * One of your parties as the configuration gives it, checked: an OCPI
- * CredentialsRole with a name, and not a HUB, which this framework does not
- * act as. where names it in errors.
+ * CredentialsRole with a name. OCPI 2.3.0 has no role HUB, and names a hub in
+ * the hub_party_id of its credentials: there a hub is checked as the rest of a
+ * CredentialsRole. where names it in errors.
  */
 function checkIdentity(version: VersionNumber, given: unknown, where: string): Party {
   const wrong = (what: string): OcpikitError => new OcpikitError("invalid_identities", `${where} ${what}`);
@@ -52,15 +53,15 @@ function checkIdentity(version: VersionNumber, given: unknown, where: string): P
     throw wrong("needs its role: give one party for each role, { country_code, party_id, role, business_details }");
   }
   const { country_code, party_id, role, business_details } = given as unknown as Party;
-  if (role === "HUB") throw wrong("is a HUB, which ocpikit does not act as");
-  const issues = validatorFor(version).validate("CredentialsRole", { role, country_code, party_id, business_details });
+  const checked = role === "HUB" && version !== "2.2.1" ? "OTHER" : role;
+  const issues = validatorFor(version).validate("CredentialsRole", { role: checked, country_code, party_id, business_details });
   if (issues.length > 0) throw wrong(`is not valid: ${issuesText(issues, "(identity)")}`);
   // OCPI takes an empty name. It is one that was never filled in.
   if (business_details?.name.trim() === "") throw wrong("needs a name: its business_details.name is empty");
   return structuredClone({ ...codesOf({ country_code, party_id }), role, business_details });
 }
 
-/** A list of identities, checked: at least one party, and none twice in the same role. */
+/** A list of identities, checked: at least one party, none twice in the same role, and a hub in no other role. */
 export function checkIdentities(version: VersionNumber, given: unknown, where: string): Party[] {
   if (!Array.isArray(given)) throw new OcpikitError("invalid_identities", `${where} must be a list of parties, or a function that gives one`);
   if (given.length === 0) throw new OcpikitError("invalid_identities", `${where}: give at least one`);
@@ -69,8 +70,55 @@ export function checkIdentities(version: VersionNumber, given: unknown, where: s
     if (parties.slice(0, i).some((p) => keyOf(p) === keyOf(party))) {
       throw new OcpikitError("invalid_identities", `${where}[${i}]: ${keyOf(party)} is listed twice`);
     }
+    checkHubAlone(parties.slice(0, i), party, `${where}[${i}]`);
   });
   return parties;
+}
+
+/** A hub has the role HUB and no other: the same codes in another role would make one company both, which OCPI's routing cannot tell apart. */
+function checkHubAlone(before: readonly Party[], party: Party, where: string): void {
+  const other = before.find((p) => sameParty(p, party) && (p.role === "HUB") !== (party.role === "HUB"));
+  if (other)
+    throw new OcpikitError(
+      "invalid_identities",
+      `${where}: ${partyText(party)} is a HUB and also ${other.role === "HUB" ? party.role : other.role}: a hub has no other role`,
+    );
+}
+
+/** Whether a company of yours is a hub: one with the role HUB, which it alone has. */
+export function isHub(identity: Pick<Identity, "roles">): boolean {
+  return identity.roles.includes("HUB");
+}
+
+/**
+ * The parties a platform reaches through a hub of yours, as your registry
+ * gives them, with any status: Hub Client Info lists them all, as OCPI never
+ * deletes a ClientInfo. A party with the role HUB is left out: OCPI 2.3.0 has
+ * no such role, and a hub of yours does not connect other hubs. For any other
+ * identity none: it speaks for itself alone.
+ */
+export async function listedClients(ctx: Context, platform: Platform, identity: Identity): Promise<Party[]> {
+  if (!isHub(identity)) return [];
+  if (!ctx.registry.listConnectedClients) {
+    throw new OcpikitError("invalid_config", `config.registry has no listConnectedClients, which a hub needs: ${partyText(identity)} is one`);
+  }
+  const parties = await ctx.registry.listConnectedClients(platform.id);
+  return parties.flatMap((p) => (p.role === "HUB" ? [] : [{ ...p, ...codesOf(p) }]));
+}
+
+/** The parties a platform reaches through a hub of yours and may deal with: those of listedClients that are not SUSPENDED. */
+export async function connectedClients(ctx: Context, platform: Platform, identity: Identity): Promise<Party[]> {
+  return (await listedClients(ctx, platform, identity)).filter(isActive);
+}
+
+/**
+ * The party of these with a company's codes that is on a module side: in a
+ * role OCPI names there, OTHER, or any role where OCPI names none. The first,
+ * when the company has several roles there.
+ */
+export function partyOnSide(parties: readonly Party[], version: VersionNumber, module: string, side: Side | undefined, key: PartyKey): Party | undefined {
+  const found = parties.find((p) => sameParty(p, key) && p.role !== "HUB" && onSide([p.role], version, module, side));
+  return found && { ...codesOf(found), role: found.role };
 }
 
 /**
@@ -105,6 +153,7 @@ export async function identityOf(ctx: Context, key: PartyKey): Promise<Identity>
     if (parties.slice(0, i).some((p) => p.role === party.role)) {
       throw new OcpikitError("invalid_identities", `identities()[${found[i]}]: ${keyOf(party)} is listed twice`);
     }
+    checkHubAlone(parties.slice(0, i), party, `identities()[${found[i]}]`);
   });
   return { ...codesOf(key), roles: parties.map((p) => p.role), parties };
 }
@@ -184,6 +233,8 @@ export async function notTheirs(
   party: PartyKey,
 ): Promise<string | undefined> {
   const { ocpiVersion } = ctx.config;
+  // A hub of ours has no other role: nobody speaks for its codes, in any role.
+  if (isHub(identity) && sameParty(party, identity)) return `${partyText(party)} is the company this platform is connected to`;
   if (platform.hub) {
     if (sameParty(party, identity) && onSide(identity.roles, ocpiVersion, module, side)) {
       return `${partyText(party)} is the company this platform is connected to, not one behind it`;
@@ -236,13 +287,13 @@ export async function keepAnnounced(
   listed: readonly Party[],
   { since, leaveOut = false }: { since: string; leaveOut?: boolean },
 ): Promise<Taken | undefined> {
-  const [ours, rows] = await Promise.all([ourKeys(ctx, platform), ctx.registry.listParties(platform.id)]);
+  const [ours, rows] = await Promise.all([ourParty(ctx, platform), ctx.registry.listParties(platform.id)]);
   const kept = new Map(rows.map((row) => [keyOf(row), row]));
   const all = [...new Map(listed.map((p) => [keyOf(p), p])).values()];
   // A hub lists us like any other party behind it. Another platform cannot have our party: nothing it sends counts as ours.
-  const parties = all.filter((p) => !ours.has(keyOf(p)));
+  const parties = all.filter((p) => !ours(p));
   if (!platform.hub && parties.length < all.length) {
-    const fields = { platformId: platform.id, parties: all.filter((p) => ours.has(keyOf(p))).map(keyOf) };
+    const fields = { platformId: platform.id, parties: all.filter(ours).map(keyOf) };
     logWarning("a platform lists a party of ours as its own, which was left out", fields);
   }
   // One lookup at a time: the registry is yours, and how it would take many at once is not known.
@@ -302,7 +353,7 @@ export async function oneAtATime<T>(identity: PartyKey, step: () => Promise<T>):
 }
 
 /** Whether a party already kept is still there. One that is gone may be on another platform by now. */
-function isActive(row: Party | undefined): row is Party {
+export function isActive(row: Party | undefined): row is Party {
   return row !== undefined && row.status !== "SUSPENDED";
 }
 
@@ -327,7 +378,7 @@ export async function keepClientInfos(
   infos: readonly ClientInfo[],
   stale: (row: Party, info: ClientInfo) => boolean,
 ): Promise<Taken[]> {
-  const [ours, rows] = await Promise.all([ourKeys(ctx, platform), ctx.registry.listParties(platform.id)]);
+  const [ours, rows] = await Promise.all([ourParty(ctx, platform), ctx.registry.listParties(platform.id)]);
   const kept = new Map(rows.map((row) => [keyOf(row), row]));
   const taken: Taken[] = [];
   const saved: Party[] = [];
@@ -335,7 +386,7 @@ export async function keepClientInfos(
   for (const info of infos) {
     const party = { ...codesOf(info), role: info.role };
     const row = kept.get(keyOf(party));
-    if (ours.has(keyOf(party)) || (row && stale(row, info))) continue;
+    if (ours(party) || (row && stale(row, info))) continue;
     const heldBy = isActive(row) ? undefined : await heldElsewhere(ctx, platform, party);
     if (heldBy !== undefined) {
       taken.push({ party, heldBy });
@@ -404,10 +455,15 @@ export async function suspend(ctx: Context, platform: Platform): Promise<void> {
     );
 }
 
-/** What our own identity is known by, once a role: a hub may list us among its parties, and we are not at its end. */
-async function ourKeys(ctx: Context, platform: Platform): Promise<Set<string>> {
-  const { country_code, party_id, roles } = await identityOf(ctx, platform.identity);
-  return new Set(roles.map((role) => keyOf({ country_code, party_id, role })));
+/**
+ * Whether a party is our own identity, once a role: a hub may list us among
+ * its parties, and we are not at its end. A hub of ours has no other role, so
+ * its codes are ours in every role.
+ */
+async function ourParty(ctx: Context, platform: Platform): Promise<(party: Party) => boolean> {
+  const identity = await identityOf(ctx, platform.identity);
+  const keys = new Set(identity.roles.map((role) => keyOf({ ...codesOf(identity), role })));
+  return (party) => (isHub(identity) && sameParty(party, identity)) || keys.has(keyOf(party));
 }
 
 /** Says which parties were left out: one line for all of them, and an event for each. */

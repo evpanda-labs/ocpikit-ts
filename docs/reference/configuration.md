@@ -124,7 +124,7 @@ If a platform was registered with the other version, its requests are refused, a
 
 - **Type:** a list of [`Party`](platform-registry.md#party), or a function that returns such a list, directly or as a promise
 - **Default:** none. Required.
-- **Limits:** at least one party. Each party has a role other than `HUB`, and `business_details` with a name. A party with the same codes and role occurs once.
+- **Limits:** at least one party. Each party has a role and `business_details` with a name. A party with the same codes and role occurs once. A company with the role `HUB` is a hub and has no other role, and its registry needs [`listConnectedClients`](platform-registry.md#listconnectedclients). See [Act as a hub](../guides/hub.md).
 
 Your own parties: for each company that you represent, one party for each of its roles. A company that is both a CPO and an eMSP is two entries, with the same codes and different roles. Each can have its own business details, as in OCPI's credentials, the object that two platforms exchange when they register.
 
@@ -458,6 +458,9 @@ If a setting is missing, unknown or invalid, `createOcpiClient` and `createOcpiS
 | `config.retry: unknown setting tries (known: attempts, delayMs)` | The property of `retry` does not exist |
 | `config.registry is required`, `config.identities, config.registry are required` | Required settings are missing. The message lists all of them |
 | `config.registry must be a platform registry: it has no ...` | The registry has no such method. This also happens if you pass a promise instead of a registry |
+| `config.registry.listConnectedClients must be a function` | The registry has a `listConnectedClients` that is not a function |
+| `config.registry has no listConnectedClients, which a hub needs` | A company of yours has the role `HUB`, and the registry cannot say what each platform reaches through it |
+| `config.identities[1]: ... is a HUB and also ...` | A company of yours has the role `HUB` and another role |
 | `config.timeoutMs must be integer` | The value has the wrong type |
 | `config.retry.attempts must be >= 1`, `config.retry.attempts must be <= 10` | The number is outside its limits |
 | `config.ocpiVersion must be one of 2.2.1, 2.3.0` | ocpikit does not support this version |

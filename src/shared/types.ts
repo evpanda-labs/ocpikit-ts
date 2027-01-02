@@ -153,7 +153,12 @@ export interface Exchange {
 
 /** One request a platform sent you, as a handler receives it: what server middleware saw, and the query and the issues, read after it. */
 export interface OcpiRequest<Params = Record<string, string>, Query = Record<string, unknown>> extends Omit<Exchange, "params"> {
-  /** Your party the request is for: the identity the platform is connected to, in the role this operation serves. */
+  /**
+   * Your party the request is for: the identity the platform is connected to,
+   * in the role this operation serves. For a hub of yours, the party that
+   * OCPI-to names, one the platform reaches through you, in its role there:
+   * the hub itself when OCPI-to names it or nobody.
+   */
   readonly toParty: Party;
   /** The party the request comes from: the routing headers, or the platform's only party (a hub's own). Undefined when a platform with several parties does not say. */
   readonly fromParty: Pick<Party, "country_code" | "party_id"> | undefined;
@@ -201,7 +206,8 @@ type Found<T> = T | null | undefined | Promise<T | null | undefined>;
  * registers a partner, checks a token or routes a call. Two tables do:
  * platforms, by id, and parties, by the platform's id, country_code, party_id
  * and role together. Nothing is ever deleted: a platform or a party that is
- * gone is saved as SUSPENDED.
+ * gone is saved as SUSPENDED. A hub of yours needs a seventh,
+ * listConnectedClients.
  */
 export interface PlatformRegistry {
   getPlatformById(id: string): Found<Platform>;
@@ -219,6 +225,17 @@ export interface PlatformRegistry {
   listParties(platformId: string): Party[] | Promise<Party[]>;
   /** Adds each party of a platform, or replaces it whole, by the platform's id and the party's country_code, party_id and role. */
   saveParties(platformId: string, parties: Party[]): void | Promise<void>;
+  /**
+   * Only for an identity of yours with the role HUB, and required then: the
+   * hub's connected clients that a platform is told of in Hub Client Info,
+   * whatever their status, each as it was saved. These are the parties of the
+   * hub's other platforms that this one may exchange messages with, and never
+   * its own. ocpikit calls it for requests and calls that name another party
+   * than the hub, for a list or a push of the hub itself that contains other
+   * parties' objects, for the hub's Hub Client Info, and for its credentials
+   * in OCPI 2.3.0: keep it quick.
+   */
+  listConnectedClients?(platformId: string): Party[] | Promise<Party[]>;
 }
 
 /** A platform registry in memory, which starts with these platforms and their parties, by platform id. Everything is lost when the process ends. */
@@ -246,6 +263,12 @@ export function memoryPlatformRegistry(platforms: Platform[] = [], parties: Reco
     listParties: (platformId) => structuredClone([...byKey.values()].filter((row) => row.platformId === platformId).map((row) => row.party)),
     saveParties: (platformId, rows) => {
       for (const party of rows) byKey.set(`${platformId} ${party.country_code}-${party.party_id} ${party.role}`, { platformId, party: structuredClone(party) });
+    },
+    // Every party of the identity's other platforms that are not SUSPENDED: each reaches all the others.
+    listConnectedClients: (platformId) => {
+      const identity = byId.get(platformId)?.identity;
+      const reached = [...byKey.values()].filter((row) => identity && row.platformId !== platformId && active(row.platformId, identity));
+      return structuredClone(reached.map((row) => row.party));
     },
   };
   for (const platform of platforms) void registry.savePlatform(platform);
@@ -333,6 +356,28 @@ export class OcpiError extends OcpikitError {
   /** Not enough information (2002). */
   static notEnoughInformation(message = "Not enough information"): OcpiError {
     return new OcpiError(2002, message);
+  }
+
+  /**
+   * For a hub of yours: the answer to a request it forwarded, when the call
+   * that forwarded it did not succeed. OCPI has a hub pass on the party's own
+   * error, a 2xxx, 3xxx or 4xxx code with its message (and HTTP 404 when the
+   * party answered so), and use its own codes for what went wrong on the way:
+   * 4003 when the party did not answer, or refused the hub's token; 4002 when
+   * it did not answer in time; 4000 for an answer that cannot be used.
+   * @throws TypeError for a call whose answer was read: return its data.
+   */
+  static forwarded(result: ClientResult<unknown, unknown>): OcpiError {
+    if (result.outcome === "unreachable") {
+      const late = (result.cause as { name?: unknown } | undefined)?.name === "TimeoutError";
+      return late ? new OcpiError(4002, "Timeout on forwarded request") : new OcpiError(4003, "Connection problem: the receiving party is not connected");
+    }
+    if (result.outcome === "unreadable") return new OcpiError(4000, "The receiving party's answer could not be used");
+    if (result.outcome !== "refused") throw new TypeError("OcpiError.forwarded: the call succeeded, so return its data");
+    const { httpStatus, ocpiStatus, message } = result;
+    if (httpStatus === 401) return new OcpiError(4003, "Connection problem: the receiving party is not connected");
+    if (ocpiStatus === undefined || ocpiStatus < 2000 || ocpiStatus > 4999) return new OcpiError(4000, `The receiving party answered HTTP ${httpStatus}`);
+    return new OcpiError(ocpiStatus, message ?? "", httpStatus === 404 ? 404 : 200);
   }
 }
 
@@ -474,6 +519,14 @@ export interface CallOptions {
    * any other platform it must be one of its parties.
    */
   toParty?: Pick<Party, "country_code" | "party_id"> | undefined;
+  /**
+   * Another party for OCPI-from than your identity: for a hub of yours, the
+   * party it forwards a request of, one that the platform called reaches
+   * through it. The object sent, and the owner in the URL, are that party's.
+   * Left out, a call is from your identity, and a hub then also passes on the
+   * objects of the hub's clients that this platform may reach (a Broadcast Push).
+   */
+  fromParty?: Pick<Party, "country_code" | "party_id"> | undefined;
   /** Stops the call, its retries included: it throws the signal's reason. */
   signal?: AbortSignal | undefined;
   /** How long to wait for an answer, in whole milliseconds, in place of the client's timeoutMs. */
@@ -654,10 +707,12 @@ type BothSides<A, B> = { [K in keyof A as K extends keyof B ? never : K]: A[K] }
  * Each module as calls to a party, by operation: { locations: { listLocations, putLocation, ... } }.
  * A call does not name the side: the operation says it, and for the few names
  * on both sides the role of the party called does. Of Hub Client Info there is
- * the hub's list: only a hub calls the other side.
+ * the hub's list, and the push of a ClientInfo, which only a hub of yours sends.
  */
 export type CallsOf<M> = {
-  [K in keyof M]: K extends "hubclientinfo" ? SideCalls<M[K], "sender"> : BothSides<SideCalls<M[K], "sender">, SideCalls<M[K], "receiver">>;
+  [K in keyof M]: K extends "hubclientinfo"
+    ? SideCalls<M[K], "sender"> & Pick<SideCalls<M[K], "receiver">, "putClientInfo" & keyof SideCalls<M[K], "receiver">>
+    : BothSides<SideCalls<M[K], "sender">, SideCalls<M[K], "receiver">>;
 };
 
 /** The handlers a server serves: any module, any side. */
