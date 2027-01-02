@@ -241,11 +241,13 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
       return await step();
     } catch (err) {
       if (err instanceof OcpiError) {
-        const { httpStatus, message } = err;
+        const answer = errorAnswer(route, err);
+        const { httpStatus } = answer;
+        const { message } = err;
         if (refusable)
           emit(ctx, { type: "request.refused", ...about(), method, path, httpStatus, reason: notOwner ? "not_owner" : "invalid_request", message });
         refusable = false;
-        return without(httpStatus, errorCode(route.module, err), message);
+        return answer;
       }
       // The one place its stack is told: the event and the platform's answer leave it out.
       const error = err instanceof Error && err.stack ? err.stack : errorText(err);
@@ -745,11 +747,23 @@ function nextPage(route: Route, req: OcpiRequest, offset: number, limit: number)
   return url.toString();
 }
 
-/** Not found answers 2003 for Locations and 2004 for Tokens, as OCPI defines. */
-function errorCode(module: string, err: OcpiError): number {
-  if (err.httpStatus === 404 && err.ocpiStatus === 2000) {
-    if (module === "locations") return 2003;
-    if (module === "tokens") return 2004;
+/** The commands that name a location, which OCPI answers with 2003 when the location is unknown. */
+const LOCATION_COMMANDS = new Set(["sendStartSession", "sendReserveNow", "sendUnlockConnector"]);
+
+/**
+ * An OcpiError as the answer. Not found has OCPI's own code where OCPI gives
+ * one: 2003 in Locations and 2004 in Tokens. A command whose location is
+ * unknown is answered 2003 with the command REJECTED, as OCPI shows it, and
+ * over HTTP 200: a request that reached OCPI gets no HTTP error.
+ */
+function errorAnswer(route: Route, err: OcpiError): OcpiResponse {
+  const { httpStatus, ocpiStatus, message } = err;
+  if (httpStatus === 404 && ocpiStatus === 2000) {
+    if (route.module === "locations") return without(404, 2003, message);
+    if (route.module === "tokens") return without(404, 2004, message);
+    if (route.module === "commands" && LOCATION_COMMANDS.has(route.op.name)) {
+      return { ...without(200, 2003, message), data: { result: "REJECTED", timeout: 0 } };
+    }
   }
-  return err.ocpiStatus;
+  return without(httpStatus, ocpiStatus, message);
 }

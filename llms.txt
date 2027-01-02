@@ -103,6 +103,7 @@ do {
 - To return an OCPI error, throw `OcpiError.notFound()`, `OcpiError.invalid()`, `OcpiError.notEnoughInformation()` (each with an optional message) or `new OcpiError(ocpiStatus, message)`. The HTTP status is 200, unless a third argument sets another, from 400 to 599. `notFound` uses HTTP 404.
 - Return an object where OCPI requires one. Returning nothing results in OCPI status 3000.
 - A `PUT` or `POST` handler that answers with no data, such as `putLocation` and `postCdr`, returns nothing, or `{ created: true }` (the type `Stored`) when the object is new to you. The partner then receives HTTP 201 instead of 200, as OCPI asks.
+- In `sendStartSession`, `sendReserveNow` and `sendUnlockConnector`, throw `OcpiError.notFound()` for an unknown location: the eMSP receives OCPI status 2003 over HTTP 200, with `{ result: "REJECTED", timeout: 0 }`, as OCPI shows it.
 - `getCdr` has two URLs: `{module URL}/{cdr_id}`, which is the `Location` header of a CDR that you receive, and `{module URL}/{country_code}/{party_id}/{cdr_id}`. `req.params.country_code` and `req.params.party_id` are set only for the second, and must be those of one of the partner's parties. Find the CDR by them if they are set, and by `req.fromParty` otherwise. `postCdr` can receive the same CDR twice: keep the first, by the country code, party id and id in the CDR.
 
 ### Identities, parties and the platform registry

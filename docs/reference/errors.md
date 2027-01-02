@@ -81,7 +81,7 @@ Three helpers create the common errors, each with an optional message:
 | Helper | OCPI status | HTTP status | Default message |
 |---|---|---|---|
 | `OcpiError.invalid()` | 2001 | 200 | `Invalid or missing parameters` |
-| `OcpiError.notFound()` | 2000, sent as 2003 in Locations and 2004 in Tokens | 404 | `Not found` |
+| `OcpiError.notFound()` | 2000, sent as 2003 in Locations and Commands, and 2004 in Tokens | 404, or 200 in Commands | `Not found` |
 | `OcpiError.notEnoughInformation()` | 2002 | 200 | `Not enough information` |
 
 For a hub of yours, `OcpiError.forwarded(result)` is the error for a request that it forwarded, from the result of the call that did not succeed. It passes on the party's own status from 2000 to 4999 with its message, and HTTP 404 when the party answered so. What went wrong on the way has OCPI's hub codes: 4003 when the party did not answer or refused the hub's token, 4002 when it did not answer in time, and 4000 for any other answer that cannot be used. A result that was read throws a `TypeError`: return its data. See [Forward a request](../guides/hub.md#forward-a-request).
@@ -288,7 +288,8 @@ These are the responses when your handler, server hook or server middleware thro
 | The error's `ocpiStatus` | The error's `httpStatus` | Any `OcpiError` |
 | 2003 | 404 | `OcpiError.notFound()` in Locations |
 | 2004 | 404 | `OcpiError.notFound()` in Tokens |
-| 2000 | 404 | `OcpiError.notFound()` in every other module |
+| 2003 | 200 | `OcpiError.notFound()` in `sendStartSession`, `sendReserveNow` and `sendUnlockConnector`: the location is unknown. `data` is `{ result: "REJECTED", timeout: 0 }`, as OCPI shows it |
+| 2000 | 404 | `OcpiError.notFound()` in every other module and command |
 
 The message of a 3000 response is `Internal error`. The cause is in your log and in the `handler.failed` event, and is never sent to the partner.
 

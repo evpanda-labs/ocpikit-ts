@@ -4,7 +4,7 @@
 // made of it follows later, at the command's response_url: push/commands.ts.
 
 import type { Party } from "@evpanda/ocpikit";
-import { CiString, notImplemented } from "@evpanda/ocpikit";
+import { CiString, notImplemented, OcpiError } from "@evpanda/ocpikit";
 import type * as ocpi from "@evpanda/ocpikit/v221";
 import { db, find } from "../db.ts";
 import { emspOf } from "./sessions.ts";
@@ -22,7 +22,10 @@ function keep(type: string, emsp: Pick<Party, "country_code" | "party_id">, corr
 
 export const commands: ocpi.CommandsReceiver = {
   sendStartSession(req, command) {
-    const evses = find("locations", command.location_id)?.evses ?? [];
+    const location = find("locations", command.location_id);
+    // OCPI answers a location we do not know with 2003, Unknown Location, and the command REJECTED.
+    if (!location) throw OcpiError.notFound();
+    const evses = location.evses ?? [];
     const known = command.evse_uid ? evses.some((e) => CiString.equals(e.uid, command.evse_uid ?? "")) : evses.length > 0;
     if (!known) return { result: "REJECTED", timeout: 0 };
     keep("START_SESSION", emspOf(req), req.correlationId, command);

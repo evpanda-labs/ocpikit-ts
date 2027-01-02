@@ -117,7 +117,8 @@ Store the command with the data that you need for the result: the eMSP and the c
 const commands: ocpi.CommandsReceiver = {
   async sendStartSession(req, command) {
     const found = await db.locations.findOne({ id: command.location_id });
-    if (!found) return { result: "REJECTED", timeout: 0 };
+    // OCPI status 2003, Unknown Location, with the result REJECTED.
+    if (!found) throw OcpiError.notFound();
 
     const { fromParty: emsp, correlationId } = req;
     await queue.add("start", { emsp, correlationId, command });
@@ -140,6 +141,8 @@ const commands: ocpi.CommandsReceiver = {
   sendUnlockConnector: notImplemented,
 };
 ```
+
+For a location that you do not know, throw [`OcpiError.notFound()`](../reference/errors.md#ocpierror) in `sendStartSession`, `sendReserveNow` and `sendUnlockConnector`. The eMSP then receives OCPI status 2003, Unknown Location, over HTTP 200, with the result `REJECTED`, as OCPI shows it. For its call, the outcome is `refused`.
 
 `timeout` is the number of seconds within which you send the result. Do not start a session after this time, because the driver may have left.
 

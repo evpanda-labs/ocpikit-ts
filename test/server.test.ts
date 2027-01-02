@@ -131,7 +131,7 @@ beforeEach(async () => {
         receiver: {
           ...noCommands,
           sendStartSession(_req, command) {
-            assert.equal(command.location_id, "LOC1");
+            if (command.location_id !== "LOC1") throw OcpiError.notFound();
             commanded.push(command);
             return { result: "ACCEPTED", timeout: 30 };
           },
@@ -374,6 +374,24 @@ describe("sending", () => {
     );
     assert.deepEqual(await statusesOf(res), [200, 2001]);
     assert.match(await res.text(), /NL-OTH is not a party of the calling platform with the role EMSP/);
+    assert.deepEqual(commanded, []);
+  });
+
+  test("a command for a location the CPO does not know is answered 2003 with the command REJECTED, over HTTP 200, as OCPI shows it", async () => {
+    const start = { response_url: emsp.responseUrl("commands", "cmd-3"), token, location_id: CiString.of("NOPE") };
+    const refused = await outcomeOf(emsp.party(cpoThem).commands.sendStartSession(start), "refused");
+    assert.deepEqual([refused.httpStatus, refused.ocpiStatus], [200, 2003]);
+    // On the wire, the data says REJECTED too.
+    const platform = await emspRegistry.getPlatformById(cpoId);
+    const res = await cpo.fetch(
+      new Request("https://cpo.test/ocpi/2.2.1/commands/START_SESSION", {
+        method: "POST",
+        headers: { Authorization: auth(platform?.outgoingToken ?? "") },
+        body: JSON.stringify(start),
+      }),
+    );
+    const { status_code, data } = (await res.json()) as { status_code: number; data: unknown };
+    assert.deepEqual([res.status, status_code, data], [200, 2003, { result: "REJECTED", timeout: 0 }]);
     assert.deepEqual(commanded, []);
   });
 

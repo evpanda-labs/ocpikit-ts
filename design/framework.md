@@ -244,7 +244,8 @@ A platform is always the one at the other end; ours is the server, though OCPI c
    |    notImplemented: charging preferences ........................> 404, 2001
    |    notImplemented: any other method ............................> 501, 2000
    |    throws OcpiError -> its codes, HTTP 200 unless it names another
-   |    (not found: 404, with 2003 for Locations and 2004 for Tokens)
+   |    (not found: 404, with 2003 for Locations and 2004 for Tokens;
+   |    a command's unknown location: 200, 2003, REJECTED)
    |    returns { created: true } from a PUT or a POST ...............> 201, 1000
    |    throws anything else ........................................> 200, 3000
    |
