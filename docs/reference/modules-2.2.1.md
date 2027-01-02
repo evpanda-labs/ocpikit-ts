@@ -15,7 +15,7 @@ Each row of a table is one operation:
 | Operation | The name of the handler method and of the call |
 | Method, Path | The HTTP request, after the URL of the module. Each part in braces is in `req.params` with that name |
 | Request body | The object that your handler receives as its second argument, after it has been validated |
-| Result | The return value of your handler. "nothing" means that it returns no value |
+| Result | The return value of your handler. "nothing" means that it returns no value. A `PUT` or `POST` handler may also return `{ created: true }`, see [Stored](request.md#stored) |
 | Need | `required`, `optional` or `conditional`, as defined by OCPI |
 | Description | The specification's summary of the operation |
 

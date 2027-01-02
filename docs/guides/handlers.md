@@ -172,7 +172,8 @@ Return only the data. [What a handler returns](../reference/request.md#what-a-ha
 |---|---|
 | Read an object | The object |
 | Read a list | One page of objects and the total number: `{ items, total }` |
-| Create, update or delete an object | Nothing |
+| Create or replace an object with `PUT` or `POST` | Nothing, or `{ created: true }` when the object is new to you: the partner then receives HTTP 201, as OCPI asks. See [`Stored`](../reference/request.md#stored) |
+| Update or delete an object | Nothing |
 | [Command](commands.md#accept-a-command) | The first response, such as `{ result: "ACCEPTED", timeout: 30 }` |
 
 ### Return an error

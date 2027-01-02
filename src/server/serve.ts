@@ -327,9 +327,11 @@ async function answerCaller(ctx: ServerContext, request: Request, caller: Caller
         refusable = false;
         const result = await invoke(ctx, route, caller, given, body);
         const response = answerWith(ctx, route, given, result, body);
+        // The handler's word, 200 or 201: a hook does not change the statuses.
+        const { httpStatus } = response;
         if (yours) await runHooks(ctx.server.afterHandle, { ...given, body, response });
         await checkTheirs(ctx, route, caller, params, response.data);
-        const done = await checked(ctx, route, caller, toParty, response);
+        const done = { ...(await checked(ctx, route, caller, toParty, response)), httpStatus };
         if (route.module !== "credentials" || !isRecord(done.data)) return done;
         token = done.data.token;
         return { ...done, data: { ...done.data, token: HIDDEN } };
@@ -629,6 +631,10 @@ function versionDetails(ctx: ServerContext, identity: Identity): unknown {
 
 const SUCCESS = { httpStatus: 200, ocpiStatus: 1000, message: "Success" };
 
+/** A PUT or a POST whose handler says the object is new to it is answered HTTP 201, as OCPI asks. */
+const created = (route: Route, result: unknown): boolean =>
+  isRecord(result) && result.created === true && !route.op.response && (route.op.method === "PUT" || route.op.method === "POST");
+
 /** A handler's result as the answer: the page's items and its paging headers, or the object. */
 function answerWith(ctx: ServerContext, route: Route, req: OcpiRequest, result: unknown, body: unknown): HookResponse<unknown> {
   const headers = new Headers();
@@ -660,7 +666,7 @@ function answerWith(ctx: ServerContext, route: Route, req: OcpiRequest, result: 
   if (route.module === "cdrs" && route.op.name === "postCdr" && isRecord(body) && typeof body.id === "string") {
     headers.set("Location", `${route.moduleUrl}/${encodeURIComponent(body.id)}`);
   }
-  return { ...SUCCESS, headers, data };
+  return { ...SUCCESS, ...(created(route, result) && { httpStatus: 201 }), headers, data };
 }
 
 /** The answer that is sent: the headers and the data as the handler and your hooks left them, once the data is there, is ours and is valid. */

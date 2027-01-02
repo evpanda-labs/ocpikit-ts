@@ -377,6 +377,46 @@ describe("sending", () => {
     assert.deepEqual(commanded, []);
   });
 
+  test("a PUT whose handler says the object is new to it is answered HTTP 201, as OCPI asks; a replaced object, and a PATCH, HTTP 200", async () => {
+    const stored = new Set<string>();
+    const seen: number[] = [];
+    const server = ocpi({
+      baseUrl: "https://emsp.test/ocpi",
+      ocpiVersion: "2.2.1",
+      identities: [emspUs],
+      registry: connected("cpo", emspUs, [cpoThem]),
+      afterHandle: [(req) => void seen.push(req.response.httpStatus)],
+      handlers: {
+        locations: {
+          receiver: {
+            putLocation(req) {
+              const known = stored.has(req.params.location_id);
+              stored.add(req.params.location_id);
+              return { created: !known };
+            },
+            // A PATCH creates nothing, so what it returns is not read.
+            patchLocation: () => ({ created: true }) as unknown as undefined,
+            getLocation: unused,
+            getEvse: unused,
+            putEvse: unused,
+            patchEvse: unused,
+            getConnector: unused,
+            putConnector: unused,
+            patchConnector: unused,
+          },
+        },
+      },
+    });
+    const send = (method: string, body: unknown) =>
+      server.fetch(
+        new Request("https://emsp.test/ocpi/2.2.1/locations/IN/CPO/LOC1", { method, headers: { Authorization: "Token from-cpo" }, body: JSON.stringify(body) }),
+      );
+    assert.deepEqual(await statusesOf(send("PUT", location("LOC1"))), [201, 1000]);
+    assert.deepEqual(await statusesOf(send("PUT", location("LOC1"))), [200, 1000]);
+    assert.deepEqual(await statusesOf(send("PATCH", { last_updated: "2026-10-26T11:00:00Z" })), [200, 1000]);
+    assert.deepEqual(seen, [201, 200, 200]);
+  });
+
   test("a command that is notImplemented is answered NOT_SUPPORTED, as OCPI has it", async () => {
     const answer = await dataOf(
       emsp.party(cpoThem).commands.sendCancelReservation({ response_url: emsp.responseUrl("commands", "cmd-2"), reservation_id: CiString.of("R1") }),

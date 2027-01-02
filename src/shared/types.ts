@@ -457,6 +457,16 @@ export type Handle<Params, Body, Result, Query = None> = (
   ...body: [Body] extends [never] ? [] : undefined extends Body ? [body?: Body] : [body: Body]
 ) => Result | Promise<Result>;
 
+/**
+ * What the handler of a PUT or a POST that answers with no data returns:
+ * { created: true } when the object is new to you, or nothing (or
+ * { created: false }) when it replaces one that you had. The platform is
+ * answered HTTP 201 or 200, as OCPI asks. An object, not a word: a word that
+ * an async method returns is widened to string where strict is off.
+ */
+// biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing is a void function, or declares Promise<void>, which undefined would refuse
+export type Stored = void | { created: boolean };
+
 /** What notImplemented is. */
 export interface NotImplemented {
   readonly notImplemented: true;
@@ -673,7 +683,7 @@ type ListArgument<K, Q> = K extends "listSessions" ? [params: ListParams<Q> & ({
 type ResultPost = "postCommandResult" | "postChargingProfileResult";
 
 /** What a call's result has as its data: the object OCPI defines as the answer, or undefined for an operation that answers with none. */
-type DataOf<R> = R extends void ? undefined : R;
+type DataOf<R> = R extends Stored ? undefined : R;
 
 /**
  * One operation as a call, derived from its handler. Its result has the

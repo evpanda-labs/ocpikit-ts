@@ -19,7 +19,7 @@ import { calculateCostIn, checkPeriodsIn } from "./pricing/cost.ts";
 import type { CdrTotalsOf, CostInputOf, CostResultOf } from "./pricing/types.ts";
 import type { AfterCallOf, AfterHandleOf, BeforeCallOf, BeforeHandleOf, HookFilters } from "./shared/hooks.ts";
 import { hookFilters } from "./shared/hooks.ts";
-import type { CallsOf, Handle, HandlersOf, InPairs, None, OptionalHandle, Page, PageQuery } from "./shared/types.ts";
+import type { CallsOf, Handle, HandlersOf, InPairs, None, OptionalHandle, Page, PageQuery, Stored } from "./shared/types.ts";
 
 export type * from "./gen/v230/types.ts";
 
@@ -101,19 +101,19 @@ export interface BookingsReceiver {
   /** Retrieve a BookingLocation. */
   getBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString }, never, m.BookingLocation>;
   /** Push new or updated BookingLocation. */
-  putBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString }, m.BookingLocation, void>;
+  putBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString }, m.BookingLocation, Stored>;
   /** Partial update of BookingLocation. */
   patchBookingLocation: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString }, m.BookingLocationPatch, void>;
   /** Retrieve a Calendar. */
   getCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString; calendar_id: CiString }, never, m.Calendar>;
   /** Push new or updated Calendar. */
-  putCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString; calendar_id: CiString }, m.Calendar, void>;
+  putCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString; calendar_id: CiString }, m.Calendar, Stored>;
   /** Partial update of Calendar. */
   patchCalendar: Handle<{ country_code: CiString; party_id: CiString; booking_location_id: CiString; calendar_id: CiString }, m.CalendarPatch, void>;
   /** Retrieve a Booking. */
   getBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: CiString }, never, m.Booking>;
   /** Push new or updated Booking. */
-  putBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: CiString }, m.Booking, void>;
+  putBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: CiString }, m.Booking, Stored>;
   /** Partial update of Booking. */
   patchBooking: Handle<{ country_code: CiString; party_id: CiString; booking_id: CiString }, m.BookingPatch, void>;
 }
@@ -129,7 +129,7 @@ export interface CDRsSender {
 /** CDRs, receiver side (EMSP). */
 export interface CDRsReceiver {
   /** Create a new CDR. */
-  postCdr: Handle<None, m.CDR, void>;
+  postCdr: Handle<None, m.CDR, Stored>;
   /** Retrieve an existing CDR. Asked for at your CDRs URL with its id, or with its owner before its id: country_code and party_id are set then. */
   getCdr: Handle<{ cdr_id: string; country_code?: CiString; party_id?: CiString }, never, m.CDR>;
 }
@@ -139,9 +139,9 @@ export interface CDRsReceiver {
 /** ChargingProfiles, sender side (EMSP, SCSP). */
 export interface ChargingProfilesSender {
   /** Receive asynchronous charging profile result. */
-  postChargingProfileResult: Handle<{ ref?: string }, m.ActiveChargingProfileResult | m.ChargingProfileResult | m.ClearProfileResult, void>;
+  postChargingProfileResult: Handle<{ ref?: string }, m.ActiveChargingProfileResult | m.ChargingProfileResult | m.ClearProfileResult, Stored>;
   /** Receive updated ActiveChargingProfile. */
-  putActiveChargingProfile: Handle<{ session_id: CiString }, m.ActiveChargingProfile, void>;
+  putActiveChargingProfile: Handle<{ session_id: CiString }, m.ActiveChargingProfile, Stored>;
 }
 
 /** ChargingProfiles, receiver side (CPO). */
@@ -159,7 +159,7 @@ export interface ChargingProfilesReceiver {
 /** Commands, sender side (EMSP). */
 export interface CommandsSender {
   /** Receive asynchronous command result. */
-  postCommandResult: Handle<{ ref?: string }, m.CommandResult, void>;
+  postCommandResult: Handle<{ ref?: string }, m.CommandResult, Stored>;
 }
 
 /** The methods of the Commands receiver, each on its own. A class that is the handler implements this one. */
@@ -195,7 +195,7 @@ export interface HubClientInfoReceiver {
   /** Get a ClientInfo object. */
   getClientInfo: Handle<{ country_code: CiString; party_id: CiString }, never, m.ClientInfo>;
   /** Push new/updated ClientInfo object to the connect client. */
-  putClientInfo: Handle<{ country_code: CiString; party_id: CiString }, m.ClientInfo, void>;
+  putClientInfo: Handle<{ country_code: CiString; party_id: CiString }, m.ClientInfo, Stored>;
 }
 
 // InvoiceReconciliation
@@ -211,9 +211,9 @@ export interface InvoiceReconciliationReceiver {
   /** Retrieve an existing InvoiceReconciliationRecord. */
   getInvoiceReconciliationRecord: Handle<{ country_code: CiString; party_id: CiString; id: CiString }, never, m.InvoiceReconciliationRecord>;
   /** Send a new InvoiceReconciliationRecord. */
-  postInvoiceReconciliationRecord: Handle<None, m.InvoiceReconciliationRecord, void>;
+  postInvoiceReconciliationRecord: Handle<None, m.InvoiceReconciliationRecord, Stored>;
   /** Update an existing InvoiceReconciliationRecord. */
-  putInvoiceReconciliationRecord: Handle<{ country_code: CiString; party_id: CiString; id: CiString }, m.InvoiceReconciliationRecord, void>;
+  putInvoiceReconciliationRecord: Handle<{ country_code: CiString; party_id: CiString; id: CiString }, m.InvoiceReconciliationRecord, Stored>;
   /** Delete an existing InvoiceReconciliationRecord. */
   deleteInvoiceReconciliationRecord: Handle<{ country_code: CiString; party_id: CiString; id: CiString }, never, void>;
 }
@@ -237,19 +237,19 @@ export interface LocationsReceiver {
   /** Get a Location. */
   getLocation: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString }, never, m.Location>;
   /** Create or replace a Location. */
-  putLocation: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString }, m.Location, void>;
+  putLocation: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString }, m.Location, Stored>;
   /** Partially update a Location. */
   patchLocation: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString }, m.LocationPatch, void>;
   /** Get an EVSE. */
   getEvse: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString; evse_uid: CiString }, never, m.EVSE>;
   /** Create or replace an EVSE. */
-  putEvse: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString; evse_uid: CiString }, m.EVSE, void>;
+  putEvse: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString; evse_uid: CiString }, m.EVSE, Stored>;
   /** Partially update an EVSE. */
   patchEvse: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString; evse_uid: CiString }, m.EVSEPatch, void>;
   /** Get a Connector. */
   getConnector: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString; evse_uid: CiString; connector_id: CiString }, never, m.Connector>;
   /** Create or replace a Connector. */
-  putConnector: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString; evse_uid: CiString; connector_id: CiString }, m.Connector, void>;
+  putConnector: Handle<{ country_code: CiString; party_id: CiString; location_id: CiString; evse_uid: CiString; connector_id: CiString }, m.Connector, Stored>;
   /** Partially update a Connector. */
   patchConnector: Handle<
     { country_code: CiString; party_id: CiString; location_id: CiString; evse_uid: CiString; connector_id: CiString },
@@ -267,7 +267,7 @@ export interface PaymentsSender {
   /** Get a Terminal. */
   getTerminal: Handle<{ terminal_id: CiString }, never, m.Terminal>;
   /** Update a Terminal. */
-  putTerminal: Handle<{ terminal_id: CiString }, m.Terminal, void>;
+  putTerminal: Handle<{ terminal_id: CiString }, m.Terminal, Stored>;
   /** Partially update a Terminal. */
   patchTerminal: Handle<{ terminal_id: CiString }, m.TerminalPatch, void>;
   /** Activate a Terminal. */
@@ -285,11 +285,11 @@ export interface PaymentsReceiver {
   /** Retrieve a Terminal. */
   getTerminal: Handle<{ terminal_id: CiString }, never, m.Terminal>;
   /** Create a Terminal. */
-  postTerminal: Handle<None, m.Terminal, void>;
+  postTerminal: Handle<None, m.Terminal, Stored>;
   /** Retrieve a Financial Advice Confirmation. */
   getFinancialAdviceConfirmation: Handle<{ financial_advice_confirmation_id: CiString }, never, m.FinancialAdviceConfirmation>;
   /** Create a Financial Advice Confirmation. */
-  postFinancialAdviceConfirmation: Handle<None, m.FinancialAdviceConfirmation, void>;
+  postFinancialAdviceConfirmation: Handle<None, m.FinancialAdviceConfirmation, Stored>;
 }
 
 // Sessions
@@ -307,7 +307,7 @@ export interface SessionsReceiver {
   /** Get a Session. */
   getSession: Handle<{ country_code: CiString; party_id: CiString; session_id: CiString }, never, m.Session>;
   /** Create or replace a Session. */
-  putSession: Handle<{ country_code: CiString; party_id: CiString; session_id: CiString }, m.Session, void>;
+  putSession: Handle<{ country_code: CiString; party_id: CiString; session_id: CiString }, m.Session, Stored>;
   /** Partially update a Session. */
   patchSession: Handle<{ country_code: CiString; party_id: CiString; session_id: CiString }, m.SessionPatch, void>;
 }
@@ -325,7 +325,7 @@ export interface TariffsReceiver {
   /** Retrieve a Tariff. */
   getTariff: Handle<{ country_code: CiString; party_id: CiString; tariff_id: CiString }, never, m.Tariff>;
   /** Create or update a Tariff. */
-  putTariff: Handle<{ country_code: CiString; party_id: CiString; tariff_id: CiString }, m.Tariff, void>;
+  putTariff: Handle<{ country_code: CiString; party_id: CiString; tariff_id: CiString }, m.Tariff, Stored>;
   /** Delete a Tariff. */
   deleteTariff: Handle<{ country_code: CiString; party_id: CiString; tariff_id: CiString }, never, void>;
 }
@@ -345,7 +345,7 @@ export interface TokensReceiver {
   /** Retrieve a Token. */
   getToken: Handle<{ country_code: CiString; party_id: CiString; token_uid: CiString }, never, m.Token, { type?: m.TokenType }>;
   /** Create or update a Token. */
-  putToken: Handle<{ country_code: CiString; party_id: CiString; token_uid: CiString }, m.Token, void, { type?: m.TokenType }>;
+  putToken: Handle<{ country_code: CiString; party_id: CiString; token_uid: CiString }, m.Token, Stored, { type?: m.TokenType }>;
   /** Partially update a Token. */
   patchToken: Handle<{ country_code: CiString; party_id: CiString; token_uid: CiString }, m.TokenPatch, void, { type?: m.TokenType }>;
 }

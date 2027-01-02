@@ -11,7 +11,7 @@
 import type { Side } from "../core/versions.ts";
 import { TABLES } from "../core/versions.ts";
 import type { ClientCall, OcpiResponse } from "./middleware.ts";
-import type { NotImplemented, OcpiRequest, Page, VersionNumber } from "./types.ts";
+import type { NotImplemented, OcpiRequest, Page, Stored, VersionNumber } from "./types.ts";
 import { OcpikitError } from "./types.ts";
 
 /** A hook. It throws to refuse, and returns nothing: what it finds for a handler goes in req.values. */
@@ -44,7 +44,7 @@ export interface HookResponse<Data> extends Readonly<Pick<OcpiResponse, "httpSta
 }
 
 /** What an answer carries, by what the handler returns: the objects of a page, the object, or nothing. An object is not changed in place: it may be the handler's own copy, and after a call it is what the call answers with. */
-type DataOf<Result> = Result extends Page<infer Item> ? Readonly<Item>[] : Result extends void ? undefined : Readonly<Result>;
+type DataOf<Result> = Result extends Page<infer Item> ? Readonly<Item>[] : Result extends Stored ? undefined : Readonly<Result>;
 
 type BodyOf<Body extends unknown[]> = Body extends [] ? undefined : Body[0];
 

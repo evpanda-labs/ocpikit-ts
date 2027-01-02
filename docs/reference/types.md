@@ -503,6 +503,7 @@ Import every type below from `@evpanda/ocpikit` by name, with `import type`. The
 | `OptionalHandle` | An optional handler method | [Request and handler types](request.md#optionalhandle) |
 | `NotImplemented` | The type of `notImplemented` | [Request and handler types](request.md#notimplemented) |
 | `None` | The `Params` or `Query` of an operation without parameters | [Request and handler types](request.md#none) |
+| `Stored` | What a `PUT` or `POST` handler returns: nothing, or `{ created: true }` | [Request and handler types](request.md#stored) |
 | `Page` | What a list handler returns | [Request and handler types](request.md#page) |
 | `PageQuery` | The `req.query` of a list handler | [Request and handler types](request.md#pagequery) |
 | `Method` | An HTTP method that OCPI uses | [Method](#method) |

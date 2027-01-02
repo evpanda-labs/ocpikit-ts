@@ -245,6 +245,7 @@ A platform is always the one at the other end; ours is the server, though OCPI c
    |    notImplemented: any other method ............................> 501, 2000
    |    throws OcpiError -> its codes, HTTP 200 unless it names another
    |    (not found: 404, with 2003 for Locations and 2004 for Tokens)
+   |    returns { created: true } from a PUT or a POST ...............> 201, 1000
    |    throws anything else ........................................> 200, 3000
    |
  result missing where OCPI has an object ............................> 200, 3000

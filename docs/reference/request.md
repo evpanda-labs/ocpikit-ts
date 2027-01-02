@@ -416,6 +416,30 @@ type None = Record<never, never>;
 
 No parameters: the `Params` or `Query` of an operation without parameters.
 
+### Stored
+
+```ts
+type Stored = void | { created: boolean };
+```
+
+The return value of a `PUT` or `POST` handler whose operation answers with no data, such as `putLocation` and `postCdr`. OCPI asks for HTTP 201 when an object is new to the receiver, and HTTP 200 when it replaces one. Only your handler knows which:
+
+| The handler returns | The partner receives |
+|---|---|
+| `{ created: true }` | HTTP 201 and OCPI status 1000 |
+| Nothing, or `{ created: false }` | HTTP 200 and OCPI status 1000 |
+
+```ts
+const locations: Pick<ocpi.LocationsReceiver, "putLocation"> = {
+  async putLocation(req, location) {
+    const replaced: boolean = await db.locations.upsert(req.params, location);
+    return { created: !replaced };
+  },
+};
+```
+
+An [`afterHandle` hook](#hooks) receives the HTTP status in `response.httpStatus`.
+
 ### Page
 
 ```ts
@@ -462,7 +486,8 @@ A method returns the result that its interface defines, directly or as a promise
 |---|---|
 | An object, such as `getLocation` | The object |
 | A list, such as `listLocations` | A [`Page`](#page): `{ items, total }` |
-| Nothing, such as `putLocation` | Nothing. A return value is not sent |
+| Nothing, for a `PUT` or a `POST`, such as `putLocation` and `postCdr` | [`Stored`](#stored): nothing, or `{ created: true }` when the object is new to you. The partner then receives HTTP 201 instead of 200, as OCPI asks |
+| Nothing, for any other method, such as `patchLocation` | Nothing. A return value is not sent |
 
 For a list, the server sets the pagination headers: `X-Total-Count` is `total`, `X-Limit` is `maxPageSize`, and a `Link` to the next page is set if more objects follow.
 

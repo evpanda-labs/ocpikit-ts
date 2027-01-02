@@ -1,7 +1,7 @@
 // The eMSP's database: MongoDB, through the official driver. The service and
 // the command line tools open the same database.
 
-import type { Page, PageQuery } from "@evpanda/ocpikit";
+import type { Page, PageQuery, Stored } from "@evpanda/ocpikit";
 import { DateTime, Decimal } from "@evpanda/ocpikit";
 import type * as ocpi from "@evpanda/ocpikit/v221";
 import type { Document, Filter } from "mongodb";
@@ -26,7 +26,7 @@ export type Kind = keyof typeof OBJECTS;
 export type ObjectOf<K extends Kind> = ocpi.Objects[(typeof OBJECTS)[K]];
 
 /** One OCPI object, kept whole under `object`, next to the fields it is found by. */
-interface Stored {
+interface Entry {
   /** Its owner and its id, such as IN/ACM/BLR-01. In upper case: OCPI compares ids without regard to case. */
   _id: string;
   /** The party it belongs to: a CPO, or for our tokens, us. In upper case, like the _id. */
@@ -39,7 +39,7 @@ interface Stored {
   object: Document;
 }
 
-const collection = (kind: Kind) => db.collection<Stored>(kind);
+const collection = (kind: Kind) => db.collection<Entry>(kind);
 
 /** The owner of an object and its id, as the parameters of a request or the object itself give them. */
 export interface Key {
@@ -80,7 +80,7 @@ export function find<K extends Kind>(kind: K, key: Key): Promise<ObjectOf<K> | u
 }
 
 /** The first object whose document matches, or undefined. A field of the object itself is under `object`, such as "object.status". */
-export async function first<K extends Kind>(kind: K, filter: Filter<Stored>): Promise<ObjectOf<K> | undefined> {
+export async function first<K extends Kind>(kind: K, filter: Filter<Entry>): Promise<ObjectOf<K> | undefined> {
   const stored = await collection(kind).findOne(filter);
   return stored ? (fromDocument(stored.object) as ObjectOf<K>) : undefined;
 }
@@ -90,8 +90,9 @@ export async function first<K extends Kind>(kind: K, filter: Filter<Stored>): Pr
  * is as new or newer: last_updated decides. So a page that pull read a moment
  * ago never undoes a change a CPO has pushed since. A CDR is never replaced: a
  * CPO may send one twice, but not change it, and the first copy is what we bill.
+ * Says when the object is new, so that the CPO is answered HTTP 201.
  */
-export async function save<K extends Kind>(kind: K, object: ObjectOf<K>): Promise<void> {
+export async function save<K extends Kind>(kind: K, object: ObjectOf<K>): Promise<Stored> {
   const id = "uid" in object ? tokenId(object) : object.id;
   const updated = DateTime.toDate(object.last_updated);
   const fields = {
@@ -103,12 +104,14 @@ export async function save<K extends Kind>(kind: K, object: ObjectOf<K>): Promis
   const older = { _id: keyOf({ ...object, id }), updated: kind === "cdrs" ? { $exists: false } : { $lte: updated } };
   const write = { $set: fields, $inc: { version: 1 } };
   try {
-    await collection(kind).updateOne(older, write, { upsert: true });
+    const { upsertedCount } = await collection(kind).updateOne(older, write, { upsert: true });
+    return { created: upsertedCount > 0 };
   } catch (err) {
     // The object is there after all: the filter passed it over, and the insert that followed met its _id.
     if (!(err instanceof MongoServerError && err.code === 11000)) throw err;
     // It stays as it is, or another write added it a moment ago and may be older: once more, without adding.
     await collection(kind).updateOne(older, write);
+    return undefined;
   }
 }
 
@@ -142,7 +145,7 @@ export async function remove(kind: Kind, key: Key): Promise<void> {
  * handler returns. date_from and date_to are OCPI's filter on last_updated.
  */
 export async function page<K extends Kind>(kind: K, query: PageQuery): Promise<Page<ObjectOf<K>>> {
-  const matching: Filter<Stored> = {};
+  const matching: Filter<Entry> = {};
   if (query.date_from || query.date_to) {
     matching.updated = {
       ...(query.date_from && { $gte: DateTime.toDate(query.date_from) }),

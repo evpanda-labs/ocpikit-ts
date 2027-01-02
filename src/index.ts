@@ -62,6 +62,7 @@ export type {
   Platform,
   PlatformRegistry,
   Role,
+  Stored,
   VersionNumber,
 } from "./shared/types.ts";
 export { memoryPlatformRegistry, notImplemented, OcpiError, OcpikitError, PlatformError } from "./shared/types.ts";
