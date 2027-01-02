@@ -436,7 +436,7 @@ describe("nothing is deleted", () => {
     assert.deepEqual([(await registry.getPlatformById(id))?.status, (await registry.getPlatformById(id))?.outgoingToken], ["REGISTERED", "renewed"]);
   });
 
-  test("a registration that announces many parties asks the registry about eight of them at a time, and keeps them in their order", async () => {
+  test("a registration that announces many parties asks the registry about one of them at a time, and keeps them in their order", async () => {
     const registry = testRegistry();
     let running = 0;
     let most = 0;
@@ -461,7 +461,7 @@ describe("nothing is deleted", () => {
     const res = server.fetch(new Request("https://emsp.test/ocpi/2.2.1/credentials", { method: "POST", headers: authorized(token), body }));
     assert.deepEqual(await statusesOf(res), [200, 1000]);
     assert.ok(asked >= ids.length, `${asked} asked`);
-    assert.equal(most, 8);
+    assert.equal(most, 1);
     assert.deepEqual(
       (await registry.listParties(platformId)).map((p) => p.party_id),
       ids,

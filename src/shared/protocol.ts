@@ -78,22 +78,6 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/**
- * Runs fn for each item, at most limit at a time, and returns the results in
- * the items' order. For a list whose length a platform decides: all at once
- * would ask the registry for thousands of things in the same moment.
- */
-export async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  // The workers share one iterator, so each item is taken once.
-  const queue = items.entries();
-  const work = async (): Promise<void> => {
-    for (const [i, item] of queue) results[i] = await fn(item);
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, work));
-  return results;
-}
-
 /** A list's issues by the index of their object, read once: a page can hold thousands of each. */
 export function issuesByItem(issues: readonly Issue[]): Map<number, Issue[]> {
   const by = new Map<number, Issue[]>();
