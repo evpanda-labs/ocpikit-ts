@@ -178,6 +178,8 @@ await client.party(hub).tokens.putToken(card);
 
 In a handler, [`req.fromParty`](../reference/request.md#fromparty) is the party behind the hub that sent the request, and `req.platform` is the hub.
 
+A party is reached through one connection. If the hub lists a party that you are already connected to another way, such as directly, that party stays on its connection and is skipped for the hub. [One platform for each party](../concepts/platforms-and-parties.md#one-platform-for-each-party) lists each case, and how to move a party.
+
 ## Complete examples
 
 In the example applications, the CPO [creates an invite](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/cpo/src/cli/invite.ts), and the eMSP [accepts it](https://github.com/evpanda-labs/ocpikit-ts/blob/master/examples/emsp/src/cli/connect.ts).

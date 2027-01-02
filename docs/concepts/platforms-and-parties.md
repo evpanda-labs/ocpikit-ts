@@ -132,12 +132,17 @@ ocpikit recognizes a hub during registration, stores the parties behind it, and 
 
 ## One platform for each party
 
-For each of your identities, a party belongs to one active platform, so a request always has exactly one destination. If a second platform lists the same party, ocpikit refuses it:
+For each of your identities, a party belongs to one active platform, so a request always has exactly one destination. A `SUSPENDED` party does not count. If a second platform names the same party, the party stays where it is:
 
 | Situation | Result |
 |---|---|
-| A partner registers with a party that another platform already has | Registration is refused |
-| A hub reports a party that you are connected to directly | That party is skipped. The other parties of the hub are not affected |
+| A partner registers with a party that another platform already has | Registration is refused, with `party_taken` |
+| A hub's credentials list a party that you are connected to directly | That party is skipped. The hub's other parties are saved |
+| A hub pushes the Hub Client Info of a party that you are connected to directly | The push is answered with OCPI status 2000, and nothing is saved |
+| ocpikit reads a hub's list of parties, after registration or in `syncParties` | That party is skipped, with a warning and a `party.refused` event. The hub's other parties are saved |
+| A hub sends a request for a party that you are connected to directly | The request is refused, with OCPI status 2001 |
+
+The first connection keeps the party. If you joined a hub first, a party behind it that then registers with you directly is refused.
 
 To move a party to another platform, [end its current connection](../guides/registration.md#end-a-connection) first. If the party is behind a hub, set only that party to `SUSPENDED` in your platform registry instead.
 
