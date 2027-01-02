@@ -36,6 +36,7 @@ The documentation of ocpikit for TypeScript, in reading order: how to build a CP
 | [Check a tariff](guides/check-tariffs.md) | Find the problems in a tariff that validation cannot see, before you publish it |
 | [Check charging periods](guides/check-charging-periods.md) | Find the problems in the charging periods of a session or a CDR, before you send or price it |
 | [Calculate CDR costs](guides/costs.md) | Every step of the calculation, rounding, assumptions, options, examples and use in production |
+| [Follow the OCPI rules for your data](guides/ocpi-rules.md) | The basic OCPI rules that ocpikit cannot check for you: times, `last_updated`, `PUT` and `PATCH`, ids, objects taken out of use, CDRs, the order of lists and missed updates |
 | [Production checklist](guides/production.md) | What to check before you go live, how to monitor events, and how to test your handlers |
 
 ## API reference
