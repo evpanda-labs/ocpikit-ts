@@ -149,7 +149,7 @@ assert.equal(status_code, 1000);
 
 ## Reference
 
-- [Follow the OCPI rules for your data](ocpi-rules.md): the OCPI rules that your own data must follow
+- [OCPI best practices](ocpi-best-practices.md): the OCPI rules that your own data must follow
 - [Configuration options](../reference/configuration.md): every setting and its default
 - [Events](../reference/events.md): every event and its fields
 - [Troubleshooting](../troubleshooting.md): common errors and their solutions

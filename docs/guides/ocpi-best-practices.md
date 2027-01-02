@@ -1,4 +1,4 @@
-# Follow the OCPI rules for your data
+# OCPI best practices
 
 ocpikit checks the shape of every object: its fields, types and formats, and the [rules between its fields](../reference/validation.md). Some OCPI rules depend on your database or on the history of an object, so ocpikit cannot check them. This page lists the basic ones. Each rule is the same in OCPI 2.2.1 and 2.3.0.
 
