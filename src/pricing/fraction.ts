@@ -12,6 +12,13 @@ const JSON_NUMBER = /^(-?)([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/;
  */
 export const RANGE = 1000;
 
+/**
+ * The greatest common divisor, by Euclid's algorithm. Its loop ends: y gets
+ * smaller at every step, and Lamé's theorem bounds the steps to five for each
+ * decimal digit of the smaller number, so 5,000 steps for a number of 1,000
+ * digits. How many digits a number has is bounded by the JSON it was read
+ * from and by RANGE.
+ */
 function gcd(a: bigint, b: bigint): bigint {
   let x = a < 0n ? -a : a;
   let y = b < 0n ? -b : b;

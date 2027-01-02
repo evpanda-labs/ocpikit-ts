@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { CiString, DateTime, Decimal, type Issue, OcpikitError, v221, v230 } from "../src/index.ts";
 import { costDetailIn } from "../src/pricing/cost.ts";
+import { Fraction, RANGE } from "../src/pricing/fraction.ts";
 import type { CostDetailOf } from "../src/pricing/types.ts";
 
 type Version = "2.2.1" | "2.3.0";
@@ -1241,6 +1242,17 @@ describe("checkChargingPeriods", () => {
       const late = [period(at(T0, 30), { TIME: 0.5 }), period(at(T0), { TIME: 0.5 })];
       assert.deepEqual(found(thrown(() => cost(version, { tariffs, periods: late, end: at(T0, 60) }))), [["periods[1].start_date_time", "out_of_order"]]);
     }
+  });
+});
+
+describe("exact numbers", () => {
+  test("a fraction is reduced by Euclid's algorithm, which ends even in its slowest case, two neighbouring Fibonacci numbers of RANGE digits", () => {
+    let [a, b] = [1n, 1n];
+    while (b.toString().length < RANGE) [a, b] = [b, a + b];
+    const started = performance.now();
+    const reduced = Fraction.of(3n * b, 3n * a);
+    assert.deepEqual([reduced.n, reduced.d], [b, a]);
+    assert.ok(performance.now() - started < 1000);
   });
 });
 
